@@ -79,7 +79,7 @@ public enum SubscriptionParser {
             let tls = m["tls"] as? Map
             let tr = m["transport"] as? Map
             var opts = [String:String]()
-            for key in ["sni","alpn","fp","pbk","sid","flow","path","host","serviceName","method","encryption","udp","scy","aid","spx"] {
+            for key in ["sni","alpn","fp","pbk","sid","flow","path","host","serviceName","method","encryption","udp","scy","aid","spx","mode"] {
                 if !str(key).isEmpty { opts[key] = str(key) }
             }
             if let serverName = tls?["server_name"] as? String { opts["sni"] = serverName }
@@ -87,6 +87,7 @@ public enum SubscriptionParser {
             let net = tr?["type"] as? String ?? (str("network").isEmpty ? "tcp" : str("network"))
             let secure = str("security").isEmpty ? ((tls?["enabled"] as? Bool == true || ["1","true","tls"].contains(str("tls"))) ? "tls" : "none") : str("security")
             var reason: String?
+            if m["blocked"] != nil { reason = "Неизвестные параметры профиля" }
             if complex { reason = "Только просмотр конфигурации" }
             if !["vless","vmess","trojan","ss","shadowsocks"].contains(kind) { reason = "Протокол не поддержан" }
             else if auth.isEmpty || (["vmess","vless"].contains(kind) && UUID(uuidString:auth) == nil) { reason = "Проверьте учётные данные" }
@@ -165,6 +166,8 @@ public enum SubscriptionParser {
             guard m[item.name] == nil else { throw ImportError.invalid }
             m[item.name] = item.value ?? ""
         }
+        let allowed = Set(["type","security","sni","alpn","fp","pbk","sid","flow","path","host","serviceName","encryption","spx","mode","allowInsecure","headerType"])
+        if !Set(m.keys).isSubset(of:allowed) || (m["headerType"] as? String ?? "none") != "none" { m["blocked"] = true }
         m["network"] = m["type"] ?? "tcp"; m["type"] = kind; m["server"] = host; m["port"] = port
         m["name"] = c.fragment ?? host
         m["uuid"] = nil; m["id"] = nil

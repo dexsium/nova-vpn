@@ -1,0 +1,226 @@
+import SwiftUI
+import NovaCore
+import NetworkExtension
+import UniformTypeIdentifiers
+import VisionKit
+
+@main struct Nova: App {
+    @StateObject private var model = Model()
+    var body: some Scene {
+        WindowGroup {
+            Root().environmentObject(model)
+                .task { await model.restore() }
+                .alert("Nova VPN",isPresented:Binding(get:{model.message != nil},set:{if !$0 {model.message = nil}})) { Button("OK") {} } message: {Text(model.message ?? "")}
+        }
+    }
+}
+
+struct Root: View {
+    @EnvironmentObject var m:Model
+    @State var tab = 0
+    var body: some View {
+        Group {
+            if m.library.accepted {
+                TabView(selection:$tab) {
+                    Home(tab:$tab).tabItem { Label("VPN",systemImage:"power") }.tag(0)
+                    Servers(tab:$tab).tabItem { Label("Подписки",systemImage:"server.rack") }.tag(1)
+                    Diagnostics().tabItem { Label("Проверка",systemImage:"waveform.path.ecg") }.tag(2)
+                    History().tabItem { Label("История",systemImage:"clock") }.tag(3)
+                    Settings().tabItem { Label("Настройки",systemImage:"gear") }.tag(4)
+                }
+                .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
+                .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync() }
+            } else {
+                NavigationStack {
+                    Privacy().safeAreaInset(edge:.bottom) {
+                        Button("Продолжить") { m.library.accepted = true;m.save() }
+                            .buttonStyle(.borderedProminent).controlSize(.large).padding().disabled(m.locked)
+                    }
+                }
+            }
+        }.tint(.indigo)
+    }
+}
+struct Privacy:View {
+    var body:some View {
+        List {
+            Section("На устройстве") {
+                Text("Ссылки, ключи и профили хранятся зашифрованными до удаления. Локальная история проверок хранится до 7 дней. Экспорт запускаете только вы.")
+            }
+            Section("Сеть") {
+                Text("При обновлении поставщик подписки видит ваш IP, адрес запроса и версию клиента. Выбранный узел передаёт трафик и видит сетевые назначения. Для DNS используется Cloudflare через туннель. Сроки хранения зависят от этих сервисов.")
+            }
+            Section("По желанию") {
+                Text("После привязки и запуска проверки сервер диагностики получает случайные идентификаторы и время запроса. История хранится 24 часа, доступ устройства — до отзыва. Журналы посещений не отправляются.")
+            }
+        }.navigationTitle("Конфиденциальность").navigationBarTitleDisplayMode(.inline)
+    }
+}
+struct Home:View {
+    @EnvironmentObject var m:Model
+    @Binding var tab:Int
+    func amount(_ n:UInt64) -> String { ByteCountFormatter.string(fromByteCount:Int64(clamping:n),countStyle:.file) }
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing:24) {
+                    Button { if m.current == nil && m.idle {tab = 1} else {Task {await m.toggle()}} } label: {
+                        Image(systemName:"power").font(.system(size:66,weight:.medium))
+                            .foregroundStyle(.white).frame(width:164,height:164)
+                            .background(LinearGradient(colors:m.idle ? [.indigo,.blue] : [.teal,.cyan],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
+                            .padding(12).background(.indigo.opacity(0.08),in:Circle())
+                    }.disabled(m.busy || m.status == .disconnecting).accessibilityLabel(m.idle ? "Подключить" : "Отключить")
+                    Text(m.busy ? "Подготовка" : m.state).font(.headline).multilineTextAlignment(.center)
+                    if let date = m.since { Text(date,style:.timer).monospacedDigit() }
+                    Button {tab = 1} label:{
+                        HStack {
+                            Image(systemName:"globe")
+                            VStack(alignment:.leading) {
+                                Text(m.current?.1.name ?? "Выбрать сервер").bold()
+                                if let node = m.current?.1 { Text(node.kind.uppercased()+" · "+node.address).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer();Image(systemName:"chevron.right")
+                        }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:20))
+                    }
+                    HStack {
+                        ForEach(0..<2,id:\.self) { i in
+                            VStack(spacing:6) {
+                                Label(i == 0 ? "Отправлено" : "Получено",systemImage:i == 0 ? "arrow.up" : "arrow.down")
+                                Text(amount(m.bytes[i])).bold()
+                                Text(amount(m.speed[i])+"/с").foregroundStyle(.secondary)
+                            }.frame(maxWidth:.infinity)
+                        }
+                    }.font(.subheadline)
+                    Button("История подключений") {tab = 3}
+                }.padding()
+            }.navigationTitle("Nova VPN")
+        }
+    }
+}
+struct Servers:View {
+    @EnvironmentObject var m:Model
+    @Binding var tab:Int
+    @State var search = ""
+    @State var input = ""
+    @State var add = false
+    @State var file = false
+    @State var scan = false
+    @State var favorite = false
+    @State var rename:UUID?
+    @State var title = ""
+    @State var work:Task<Void,Never>?
+    func load(_ text:String) { add = false;input = "";work = Task {await m.load(text)} }
+    var body:some View {
+        NavigationStack {
+            List {
+                if m.busy { Button("Остановить") { work?.cancel() } }
+                if m.library.records.isEmpty {
+                    Button("Добавить подписку") { add = true }
+                    Text("Вставьте HTTPS-ссылку поставщика или импортируйте файл. Здесь появятся адреса серверов.").foregroundStyle(.secondary)
+                } else {
+                    Toggle("Только избранные",isOn:$favorite)
+                    Button("Обновить все") {
+                        work = Task {
+                            for sub in m.library.records {
+                                if Task.isCancelled {return}
+                                if let url = sub.source {await m.load(url.absoluteString,replacing:sub)}
+                            }
+                        }
+                    }.disabled(m.busy || !m.idle)
+                }
+                ForEach(m.library.records) { sub in
+                    Section {
+                        if sub.revoked { Text("Подписка отозвана").foregroundStyle(.red) }
+                        if let usage = sub.usage {Text(usage).font(.caption)}
+                        if sub.snapshot.skipped > 0 {Text("Пропущено строк: \(sub.snapshot.skipped)")}
+                        ForEach(sub.snapshot.nodes.filter { n in
+                            (!favorite || m.library.favorites.contains(n.id)) && (search.isEmpty || (n.name+" "+n.address+" "+n.kind).localizedCaseInsensitiveContains(search))
+                        }) { node in
+                            Button {
+                                if let reason = node.restriction {m.message = reason;return}
+                                m.library.selected = node.id;m.save();tab = 0
+                            } label: {
+                                VStack(alignment:.leading,spacing:4) {
+                                    HStack {
+                                        if m.library.selected == node.id { Image(systemName:"checkmark.circle.fill") }
+                                        Text(node.name).font(.headline)
+                                        if m.library.favorites.contains(node.id) {Image(systemName:"star.fill")}
+                                    }
+                                    Text(node.address).font(.subheadline).foregroundStyle(.primary)
+                                    Text([node.kind.uppercased(),node.transport,node.security].joined(separator:" · ")).font(.caption)
+                                    if let reason = node.restriction { Text(reason).font(.caption).foregroundStyle(.secondary) }
+                                }
+                            }.disabled(!m.idle || m.busy || sub.revoked)
+                            .swipeActions { Button("Избранное") {
+                                if !m.library.favorites.insert(node.id).inserted {m.library.favorites.remove(node.id)}
+                                m.save()
+                            }.tint(.orange) }
+                        }
+                    } header: {
+                        HStack {
+                            Text(sub.title+" · \(sub.snapshot.nodes.count)");Spacer()
+                            Menu {
+                                if let url = sub.source { Button("Обновить") {work = Task {await m.load(url.absoluteString,replacing:sub)}} }
+                                Button("Переименовать") {title = sub.title;rename = sub.id}
+                                Button("Удалить",role:.destructive) {Task {await m.remove(sub)}}
+                            } label: { Image(systemName:"ellipsis.circle").font(.title3) }.disabled(!m.idle || m.busy)
+                        }
+                    }
+                }
+            }.navigationTitle("Подписки").searchable(text:$search,prompt:"Имя или адрес")
+            .toolbar { Button {add = true} label:{ Image(systemName:"plus") }.disabled(m.busy) }
+            .alert("Название",isPresented:Binding(get:{rename != nil},set:{_ in})) {
+                TextField("Название",text:$title)
+                Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.save()};rename = nil }
+                Button("Отмена",role:.cancel) {rename = nil}
+            }
+            .sheet(isPresented:$add,onDismiss:{input = ""}) {
+                NavigationStack {
+                    Form {
+                        SecureField("Ссылка подписки или узла",text:$input).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Добавить") {load(input)}.disabled(input.isEmpty)
+                        Button("Открыть файл") {file = true}
+                        Button("Сканировать QR") {scan = true}.disabled(!DataScannerViewController.isSupported || !DataScannerViewController.isAvailable)
+                    }.navigationTitle("Новая подписка").navigationBarTitleDisplayMode(.inline)
+                    .toolbar {Button("Закрыть"){add = false}}
+                    .sheet(isPresented:$scan) { Scanner { text in scan = false;input = text } }
+                    .fileImporter(isPresented:$file,allowedContentTypes:[.data]) { v in
+                        do {
+                            let url = try v.get()
+                            let access = url.startAccessingSecurityScopedResource()
+                            defer { if access {url.stopAccessingSecurityScopedResource()} }
+                            let f = try FileHandle(forReadingFrom:url)
+                            defer {try? f.close()}
+                            let data = try f.read(upToCount:SubscriptionParser.limit+1) ?? Data()
+                            guard data.count <= SubscriptionParser.limit, let text = String(data:data,encoding:.utf8) else {throw ImportError.invalid}
+                            load(text)
+                        } catch {add = false;m.message = "Файл недоступен или слишком большой."}
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct Scanner:UIViewControllerRepresentable {
+    let found:(String)->Void
+    func makeCoordinator()->Delegate {Delegate(found)}
+    func makeUIViewController(context:Context)->DataScannerViewController {
+        let v = DataScannerViewController(recognizedDataTypes:[.barcode(symbologies:[.qr])])
+        v.delegate = context.coordinator
+        DispatchQueue.main.async {try? v.startScanning()}
+        return v
+    }
+    func updateUIViewController(_ v:DataScannerViewController,context:Context){}
+    class Delegate:NSObject,DataScannerViewControllerDelegate {
+        var found:((String)->Void)?
+        init(_ found:@escaping(String)->Void){self.found = found}
+        func dataScanner(_ scanner:DataScannerViewController,didAdd addedItems:[RecognizedItem],allItems:[RecognizedItem]) {
+            for item in addedItems {
+                if case .barcode(let code) = item,let text = code.payloadStringValue {
+                    scanner.stopScanning();found?(text);found = nil;return
+                }
+            }
+        }
+    }
+}

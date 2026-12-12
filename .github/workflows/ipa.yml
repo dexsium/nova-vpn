@@ -1,0 +1,36 @@
+name: Unsigned iPhone
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**','packages/**','scripts/ipa.sh','.github/workflows/ipa.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: release-iphone
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+      - uses: ./.github/actions/engine
+      - run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - run: swift test --package-path packages/NovaCore
+      - name: Package Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ipa.yml/runs?status=success&per_page=1" --jq .total_count)
+          bash scripts/ipa.sh "$((count+1))"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NovaVPN
+          path: Builds/*.ipa
+          compression-level: 0
+          if-no-files-found: error

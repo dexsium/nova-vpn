@@ -1,0 +1,141 @@
+import SwiftUI
+import Network
+import VisionKit
+import NovaCore
+
+struct Diagnostics:View {
+    @EnvironmentObject var m:Model
+    @State var work:Task<Void,Never>?
+    @State var path = "Не определено"
+    @State var monitor = NWPathMonitor()
+    var body:some View {
+        NavigationStack {
+            List {
+                Section("iPhone") {
+                    Text(path)
+                    Text(m.idle ? "Прямая проверка по команде" : "Маршрут неизвестен")
+                    Button(work == nil ? "Проверить" : "Остановить") {
+                        if let work {work.cancel();return}
+                        work = Task {
+                            defer {work = nil}
+                            m.diagnostic = "Проверка…"
+                            if let node = m.current?.1, m.idle {
+                                let start = ProcessInfo.processInfo.systemUptime
+                                let c = NWConnection(host:NWEndpoint.Host(node.host),port:NWEndpoint.Port(rawValue:UInt16(node.port))!,using:.tcp)
+                                c.start(queue:.global())
+                                var result = "Лимит 8 с"
+                                for _ in 0..<80 {
+                                    if Task.isCancelled {result = "Отменено";break}
+                                    if case .ready = c.state { result = "Соединение установлено";break }
+                                    if case .failed(let e) = c.state { result = code(e);break }
+                                    if case .waiting(let e) = c.state {result = code(e)}
+                                    try? await Task.sleep(nanoseconds:100_000_000)
+                                }
+                                c.cancel()
+                                m.log("tcp",result,start)
+                            }
+                            if Task.isCancelled {m.diagnostic = "Отменено";return}
+                            guard let agent = m.library.agent else {m.diagnostic = "Агент не привязан. Состояние VPN-ноды неизвестно.";return}
+                            let start = ProcessInfo.processInfo.systemUptime
+                            do {
+                                let seen = try await agent.probe()
+                                m.diagnostic = "Агент ответил. Состояние VPN-ноды неизвестно."
+                                m.log("agent.http",seen ? "Сервер подтвердил получение" : "Ответ получен, нет события сервера",start)
+                            } catch {
+                                m.diagnostic = Task.isCancelled ? "Отменено" : "Нет подтверждения от агента. Состояние VPN неизвестно."
+                                m.log("agent.http",m.diagnostic,start)
+                            }
+                        }
+                    }.disabled(m.current == nil && m.library.agent == nil)
+                }
+                Section("Сервер") {Text(m.diagnostic.isEmpty ? "Не выполнялось" : m.diagnostic)}
+                Section("Последние события") {ForEach(m.library.history.prefix(12)) { event in Row(event:event) }}
+            }.navigationTitle("Диагностика")
+            .onAppear {
+                monitor = NWPathMonitor()
+                monitor.pathUpdateHandler = { p in
+                    let name = p.usesInterfaceType(.wifi) ? "Wi-Fi" : p.usesInterfaceType(.cellular) ? "Сотовая сеть" : "Другая сеть"
+                    DispatchQueue.main.async {path = p.status == .satisfied ? name : "Нет маршрута"}
+                }
+                monitor.start(queue:.global())
+            }.onDisappear {monitor.cancel()}
+        }
+    }
+    func code(_ e:NWError)->String {
+        switch e {case .dns:return "Ошибка DNS";case .posix(.ECONNREFUSED):return "Отказ TCP";case .posix(.ECONNRESET):return "Сброс TCP";default:return "Соединение недоступно"}
+    }
+}
+struct Row:View {
+    let event:Entry
+    var body:some View {
+        DisclosureGroup {
+            Text(event.time.formatted());Text(event.result)
+        } label: { HStack {Text(event.stage);Spacer();Text("\(event.milliseconds) мс").foregroundStyle(.secondary)} }
+    }
+}
+struct History:View {
+    @EnvironmentObject var m:Model
+    @State var filter = ""
+    var events:[Entry] {m.library.history.filter {filter.isEmpty || ($0.stage+$0.result).localizedCaseInsensitiveContains(filter)}}
+    var body:some View {
+        NavigationStack {
+            List {
+                if events.isEmpty {Text("Событий пока нет")}
+                ForEach(events) {e in Row(event:e).swipeActions {Button("Удалить",role:.destructive){m.library.history.removeAll{$0.id == e.id};m.save()}}}
+            }.navigationTitle("История").searchable(text:$filter,prompt:"Этап или результат")
+            .toolbar {
+                NavigationLink("Экспорт") {
+                    let txt = events.map {"\($0.time.ISO8601()) · \($0.stage) · \($0.milliseconds) мс · \($0.result)"}.joined(separator:"\n")
+                    let json = events.compactMap {try? JSONEncoder().encode($0)}.map {String(decoding:$0,as:UTF8.self)}.joined(separator:"\n")
+                    ScrollView {Text(txt).padding()}.toolbar {ShareLink("TXT",item:txt); ShareLink("JSONL",item:json)}
+                }
+                Button("Очистить",role:.destructive){m.library.history = [];m.save()}
+            }
+        }
+    }
+}
+struct Settings:View {
+    @EnvironmentObject var m:Model
+    @State var scan = false
+    @State var pairing:Pairing?
+    var body:some View {
+        NavigationStack {
+            Form {
+                Section("VPN") {
+                    Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}
+                }
+                Section("Сервер диагностики") {
+                    if let a = m.library.agent {
+                        Text(a.origin.host ?? "")
+                        Button("Отозвать доступ",role:.destructive) {
+                            Task {
+                                do {_ = try await a.call("device",verb:"DELETE");m.library.agent = nil;m.save()}
+                                catch {m.message = "Не удалось подтвердить отзыв."}
+                            }
+                        }
+                    } else {
+                        Text("Необязательно. Сервер получает случайные идентификаторы диагностики и время запроса. Срок хранения — 24 часа.")
+                        Button("Привязать по QR") {scan = true}.disabled(!DataScannerViewController.isSupported || !DataScannerViewController.isAvailable)
+                        if let p = pairing {
+                            Button("Разрешить связь с "+(p.origin.host ?? "")) {
+                                Task {
+                                    defer {pairing = nil}
+                                    do {
+                                        var a = Agent(origin:p.origin,token:"")
+                                        let reply = try await a.call("pair",body:["secret":p.secret])
+                                        guard let token = reply["token"] as? String,!token.isEmpty else {throw ImportError.invalid}
+                                        a.token = token;m.library.agent = a;m.save()
+                                    } catch {m.message = "Проверьте адрес и срок действия QR-кода."}
+                                }
+                            }
+                        }
+                    }
+                }
+                NavigationLink("Конфиденциальность") {Privacy()}
+                Text("Nova VPN 1.0.0 · Xray 26.3.27")
+            }.navigationTitle("Настройки").sheet(isPresented:$scan) {
+                Scanner { text in scan = false;pairing = try? JSONDecoder().decode(Pairing.self,from:Data(text.utf8));if pairing == nil {m.message = "Неверный код привязки."} }
+            }
+        }
+    }
+}

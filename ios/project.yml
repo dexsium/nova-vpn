@@ -1,0 +1,68 @@
+name: NovaVPN
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  NovaCore:
+    path: ../packages/NovaCore
+settings:
+  base:
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    SWIFT_VERSION: 5.0
+    TARGETED_DEVICE_FAMILY: 1
+    ARCHS: arm64
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  NovaVPN:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.dexsium.novavpn
+        INFOPLIST_KEY_CFBundleDisplayName: Nova VPN
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSCameraUsageDescription: Камера считывает QR-коды подписки или привязки диагностики.
+        CODE_SIGN_ENTITLEMENTS: NovaVPN.entitlements
+    dependencies:
+      - package: NovaCore
+      - target: PacketTunnel
+        embed: true
+        codeSign: false
+  PacketTunnel:
+    type: app-extension
+    platform: iOS
+    sources: [Tunnel, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.dexsium.novavpn.PacketTunnel
+        CODE_SIGN_ENTITLEMENTS: PacketTunnel.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: ["$(inherited)", "-lresolv"]
+    dependencies:
+      - framework: Engine.xcframework
+        embed: false
+        codeSign: false
+    info:
+      path: Tunnel/Info.plist
+      properties:
+        CFBundleDisplayName: Nova VPN Tunnel
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+schemes:
+  NovaVPN:
+    build:
+      targets:
+        NovaVPN: all
+    run:
+      config: Release
+    archive:
+      config: Release

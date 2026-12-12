@@ -1,0 +1,76 @@
+import Foundation
+import NetworkExtension
+import Engine
+
+final class PacketTunnelProvider: NEPacketTunnelProvider {
+    private let queue = DispatchQueue(label:"nova.control")
+    private var engine: EngineTunnel?
+    private var sent: UInt64 = 0
+    private var received: UInt64 = 0
+
+    override func startTunnel(options: [String:NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        queue.async {
+            do {
+                guard self.engine == nil,
+                      let configuration = self.protocolConfiguration as? NETunnelProviderProtocol,
+                      let id = configuration.providerConfiguration?["id"] as? String, UUID(uuidString:id) != nil
+                else { throw CocoaError(.fileReadCorruptFile) }
+                let data = try Vault.read(id)
+                var error:NSError?
+                guard let core = EngineStart(data,&error) else { throw error ?? NSError(domain:"Nova.Core",code:1) }
+                self.engine = core
+                self.sent = 0
+                self.received = 0
+                let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress:"192.0.2.1")
+                settings.mtu = 1280
+                let v4 = NEIPv4Settings(addresses:["198.18.0.2"], subnetMasks:["255.255.255.0"])
+                v4.includedRoutes = [.default()]
+                settings.ipv4Settings = v4
+                let v6 = NEIPv6Settings(addresses:["fd72:6e6f:7661::2"], networkPrefixLengths:[64])
+                v6.includedRoutes = [.default()]
+                settings.ipv6Settings = v6
+                let dns = NEDNSSettings(servers:["1.1.1.1","2606:4700:4700::1111"])
+                dns.matchDomains = [""]
+                settings.dnsSettings = dns
+                self.setTunnelNetworkSettings(settings) { failure in
+                    self.queue.async {
+                        guard self.engine === core else { completionHandler(CancellationError()); return }
+                        if let failure { core.stop(); self.engine = nil; completionHandler(failure); return }
+                        self.input(core)
+                        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                            while let packet = core.read(), !packet.isEmpty {
+                                let family = packet[0] >> 4 == 6 ? AF_INET6 : AF_INET
+                                guard let self else { core.stop(); break }
+                                let ok = self.queue.sync { () -> Bool in
+                                    guard self.engine === core else { return false }
+                                    if self.packetFlow.writePackets([packet],withProtocols:[NSNumber(value:family)]) {
+                                        self.received &+= UInt64(packet.count)
+                                    }
+                                    return true
+                                }
+                                if !ok { break }
+                            }
+                        }
+                        completionHandler(nil)
+                    }
+                }
+            } catch { completionHandler(error) }
+        }
+    }
+    private func input(_ core: EngineTunnel) {
+        packetFlow.readPackets { [weak self] packets,_ in
+            guard let self else { return }
+            self.queue.async {
+                guard self.engine === core else { return }
+                for packet in packets { core.input(packet); self.sent &+= UInt64(packet.count) }
+                self.input(core)
+            }
+        }
+    }
+    override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        queue.async { completionHandler?(try? JSONEncoder().encode([self.sent,self.received])) }
+    }
+    override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        queue.async { self.engine?.stop(); self.engine = nil; completionHandler() }
+    }
+}

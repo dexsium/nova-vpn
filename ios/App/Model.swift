@@ -1,0 +1,171 @@
+import Foundation
+import NetworkExtension
+import NovaCore
+import SwiftUI
+
+struct Library: Codable {
+    var records:[Subscription] = []
+    var favorites:Set<UUID> = []
+    var selected:UUID?
+    var history:[Entry] = []
+    var accepted = false
+    var agent:Agent?
+    var onDemand = false
+}
+struct Entry: Codable, Identifiable {
+    var id = UUID()
+    var time = Date()
+    let stage:String
+    let result:String
+    let milliseconds:Int
+}
+
+@MainActor final class Model: ObservableObject {
+    @Published var library = Library()
+    @Published var status = NEVPNStatus.invalid
+    @Published var busy = false
+    @Published var message:String?
+    @Published var bytes:[UInt64] = [0,0]
+    @Published var speed:[UInt64] = [0,0]
+    @Published var since:Date?
+    @Published var diagnostic = ""
+    var manager:NETunnelProviderManager?
+    var locked = false
+    var lastState:NEVPNStatus?
+    var current:(Subscription,Endpoint)? {
+        for sub in library.records {
+            if let node = sub.snapshot.nodes.first(where:{$0.id == library.selected}) { return (sub,node) }
+        }
+        return nil
+    }
+    var provider:String { (Bundle.main.bundleIdentifier ?? "") + ".PacketTunnel" }
+    var state:String {
+        switch status {
+        case .connected:return "Туннель запущен · связь не подтверждена"
+        case .connecting:return "Подключение"
+        case .reasserting:return "Переподключение"
+        case .disconnecting:return "Отключение"
+        default:return "Отключено"
+        }
+    }
+    var idle:Bool { status == .invalid || status == .disconnected }
+    func restore() async {
+        do {
+            if FileManager.default.fileExists(atPath:try Vault.folder().appendingPathComponent("library").path) {
+                library = try JSONDecoder().decode(Library.self,from:Vault.read("library"))
+            }
+        } catch { locked = true; message = "Хранилище недоступно. Проверьте App Groups и Keychain Sharing при подписи." }
+        do {
+            manager = try await NETunnelProviderManager.loadAllFromPreferences().first {
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == provider
+            }
+            sync()
+        } catch { message = "iOS не разрешила загрузить VPN-профиль. Проверьте права подписи." }
+    }
+    func save() {
+        guard !locked else { return }
+        do { try Vault.put(JSONEncoder().encode(library),id:"library") }
+        catch { message = "Не удалось сохранить данные. Проверьте права общей группы." }
+    }
+    func log(_ stage:String,_ result:String,_ start:TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        library.history.removeAll { $0.time < Date().addingTimeInterval(-604800) }
+        library.history.insert(Entry(stage:stage,result:result,milliseconds:Int(max(0,ProcessInfo.processInfo.systemUptime-start)*1000)),at:0)
+        library.history = Array(library.history.prefix(1500))
+        save()
+    }
+    func sync() {
+        status = manager?.connection.status ?? .invalid
+        since = manager?.connection.connectedDate
+        if status != lastState {
+            if lastState != nil { log("vpn.session",state) }
+            lastState = status
+        }
+        guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else {
+            bytes = [0,0]; speed = [0,0];return
+        }
+        try? session.sendProviderMessage(Data([1])) { [weak self] data in
+            guard let data, let values = try? JSONDecoder().decode([UInt64].self,from:data),values.count == 2 else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                self.speed = zip(values,self.bytes).map { $0 >= $1 ? $0 - $1 : 0 }
+                self.bytes = values
+            }
+        }
+    }
+    func load(_ input:String, replacing old:Subscription? = nil) async {
+        guard !busy,!locked else { return }
+        busy = true;defer { busy = false }
+        let start = ProcessInfo.processInfo.systemUptime
+        do {
+            let item = try await Subscription.load(input,previous:old)
+            if let old {
+                guard let i = library.records.firstIndex(where:{$0.id == old.id}) else { return }
+                if let (_,previous) = current,old.snapshot.nodes.contains(previous) {
+                    let matches = item.snapshot.nodes.filter { $0.address == previous.address && $0.kind == previous.kind && $0.transport == previous.transport && $0.security == previous.security && $0.options == previous.options && item.snapshot.credentials[$0.id] == old.snapshot.credentials[previous.id] }
+                    library.selected = matches.count == 1 ? matches.first?.id : nil
+                }
+                library.records[i] = item
+            } else { library.records.append(item) }
+            log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start)
+        } catch {
+            if case ImportError.expired = error, let i = library.records.firstIndex(where:{$0.id == old?.id}) { library.records[i].revoked = true }
+            message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."
+            log("subscription","Ошибка импорта",start)
+        }
+    }
+    func toggle() async {
+        guard !busy,!locked else { return }
+        busy = true;defer { busy = false }
+        do {
+            if !idle {
+                if let m = manager, m.isOnDemandEnabled {
+                    m.isOnDemandEnabled = false
+                    try await m.saveToPreferences()
+                }
+                manager?.connection.stopVPNTunnel()
+                sync();return
+            }
+            guard let (record,node) = current,!record.revoked else { message = "Сначала выберите доступный узел.";return }
+            let data = try record.snapshot.configuration(for:node)
+            let m = manager ?? NETunnelProviderManager()
+            let former = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String
+            let id = UUID().uuidString
+            try Vault.put(data,id:id)
+            let proto = NETunnelProviderProtocol()
+            proto.providerBundleIdentifier = provider
+            proto.serverAddress = "Nova VPN"
+            proto.providerConfiguration = ["id":id]
+            proto.includeAllNetworks = true
+            m.protocolConfiguration = proto
+            m.localizedDescription = "Nova VPN"
+            m.isEnabled = true
+            m.onDemandRules = library.onDemand ? [NEOnDemandRuleConnect()] : []
+            m.isOnDemandEnabled = library.onDemand
+            try await m.saveToPreferences()
+            try await m.loadFromPreferences()
+            manager = m
+            if let former,UUID(uuidString:former) != nil { try? Vault.remove(former) }
+            log("vpn.session","Запуск расширения")
+            try m.connection.startVPNTunnel()
+            sync()
+        } catch {
+            message = (error as? ImportError)?.errorDescription ?? "iOS не запустила VPN. Разрешите создание профиля и проверьте подпись обоих компонентов."
+            log("vpn.session","Ошибка запуска")
+        }
+    }
+    func remove(_ item:Subscription) async {
+        guard idle,!busy else {return}
+        busy = true;defer { busy = false }
+        do {
+            if let m = manager, let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
+                try await m.removeFromPreferences()
+                manager = nil
+                try? Vault.remove(id)
+            }
+            if current?.0.id == item.id { library.selected = nil }
+            library.records.removeAll { $0.id == item.id }
+            library.favorites.subtract(item.snapshot.nodes.map(\.id))
+            save()
+        } catch { message = "Не удалось удалить VPN-профиль." }
+    }
+}
