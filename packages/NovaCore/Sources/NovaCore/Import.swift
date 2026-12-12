@@ -187,6 +187,18 @@ public enum SubscriptionParser {
             guard m[item.name] == nil else { throw ImportError.invalid }
             m[item.name] = item.value ?? ""
         }
+        // Some VLESS/TCP links carry unused XHTTP settings. Never execute arbitrary JSON
+        // or silently discard settings for the active transport.
+        if kind == "vless", (m["type"] as? String) == "tcp", (m["security"] as? String) == "reality",
+           let extra = m["extra"] as? String, extra.utf8.count <= 16384 {
+            try checkDepth(extra)
+            let inert:Set<String> = ["path","xmux","seqKey","sessionKey","xPaddingKey","seqPlacement","xPaddingHeader",
+                                     "xPaddingMethod","sessionPlacement","uplinkHTTPMethod","xPaddingObfsMode","xPaddingPlacement"]
+            if let fields = (try? JSONSerialization.jsonObject(with:Data(extra.utf8))) as? Map,
+               fields["xmux"] is Map, Set(fields.keys).isSubset(of:inert) {
+                m.removeValue(forKey:"extra")
+            }
+        }
         let allowed = Set(["type","security","sni","alpn","fp","pbk","sid","flow","path","host","serviceName","encryption","spx","mode","allowInsecure","headerType"])
         if !Set(m.keys).isSubset(of:allowed) || (m["headerType"] as? String ?? "none") != "none" { m["blocked"] = true }
         m["network"] = m["type"] ?? "tcp"; m["type"] = kind; m["server"] = host; m["port"] = port

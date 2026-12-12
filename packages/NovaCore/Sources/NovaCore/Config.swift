@@ -84,8 +84,10 @@ public struct Subscription: Codable, Identifiable {
             return value == "true" || value == "1"
         }
         if (300...399).contains(response.statusCode),response.statusCode != 304 { throw ImportError.redirect }
-        if enabled("x-hwid-max-devices-reached") || enabled("x-hwid-limit") { throw ImportError.deviceLimit }
+        // Remnawave can set the legacy limit flag together with not-supported on the first request.
+        if enabled("x-hwid-max-devices-reached") { throw ImportError.deviceLimit }
         if enabled("x-hwid-not-supported") { throw ImportError.deviceRequired }
+        if enabled("x-hwid-limit") { throw ImportError.deviceLimit }
     }
 
     public static func load(_ input:String, previous:Subscription? = nil, access:SourceAccess = SourceAccess()) async throws -> Subscription {

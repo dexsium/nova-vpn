@@ -116,6 +116,32 @@ struct ExportPreview: View {
         }.padding().navigationTitle("Экспорт")
     }
 }
+private struct InstallationInfo:View {
+    @EnvironmentObject var m:Model
+    private let app = Bundle.main
+    private var version:String {
+        let name = app.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
+        let number = app.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
+        return name + " · b" + (Int(number).map { String(format:"%03d",$0) } ?? "?")
+    }
+    private var shared:Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:Vault.group) != nil
+    }
+    var body:some View {
+        Section {
+            LabeledContent("Nova VPN",value:version)
+            LabeledContent("App Group приложения",value:shared ? "Доступна" : "Нет доступа")
+            LabeledContent("PacketTunnel.appex",value:m.provider == nil ? "Не найдено" : "Найдено")
+            Text(app.bundleIdentifier ?? "Нет Bundle ID").font(.caption).textSelection(.enabled)
+            if let provider = m.provider {
+                Text(provider).font(.caption).textSelection(.enabled)
+            }
+        } header: { Text("Установленная версия") } footer: {
+            Text("Наличие расширения не подтверждает права его подписи. Для проверки запустите VPN из приложения.")
+        }
+    }
+}
+
 struct Settings:View {
     @EnvironmentObject var m:Model
     @State var scan = false
@@ -130,6 +156,7 @@ struct Settings:View {
                     }
                     if let notice = m.vpnNotice { Text(notice).font(.footnote) }
                 }
+                InstallationInfo()
                 if !m.access.allowedOrigins.isEmpty {
                     Section {
                         ForEach(m.access.allowedOrigins,id:\.self) { origin in

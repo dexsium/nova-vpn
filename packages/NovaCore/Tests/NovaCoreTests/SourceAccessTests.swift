@@ -55,6 +55,35 @@ final class SourceAccessTests:XCTestCase {
         XCTAssertNil(recovered.sentHWID)
     }
 
+    func testMixedSubscription() throws {
+        let base = "vless://\(UUID())@node.test:443?encryption=none&"
+        let extra = "&extra=%7B%22xmux%22%3A%7B%7D%2C%22path%22%3A%22%2F%22%7D"
+        let tcp = base + "type=tcp&security=reality&sni=node.test&pbk=example"
+        let xhttp = base + "type=xhttp&security=tls&mode=auto"
+        let rows = (1...8).map { index -> String in
+            let link = index > 6 ? xhttp : (index == 1 ? tcp + extra : tcp)
+            return link + "#Node%20\(index)"
+        }
+        let snapshot = try SubscriptionParser.parse(Data(rows.joined(separator:"\n").utf8).base64EncodedData())
+        XCTAssertEqual(snapshot.nodes.count,8)
+        XCTAssertEqual(snapshot.nodes.last?.name,"Node 8")
+        for node in snapshot.nodes {XCTAssertNoThrow(try snapshot.configuration(for:node))}
+        for link in [xhttp + extra, tcp + "&extra=%7B%22unexpected%22%3A1%7D"] {
+            let parsed = try SubscriptionParser.parse(Data(link.utf8))
+            XCTAssertNotNil(parsed.nodes.first?.restriction)
+        }
+    }
+
+    func testOverlappingRemnawaveFlags() throws {
+        let response = HTTPURLResponse(url:source,statusCode:200,httpVersion:nil,headerFields:[
+            "x-hwid-active":"true","x-hwid-limit":"true","x-hwid-not-supported":"true"
+        ])!
+        do {
+            try Subscription.validate(response)
+            XCTFail("Permission is required before interpreting the legacy limit flag")
+        } catch ImportError.deviceRequired {}
+    }
+
     func testDeviceResponseHeaders() throws {
         func response(_ code:Int,_ header:String) -> HTTPURLResponse {
             HTTPURLResponse(url:source,statusCode:code,httpVersion:nil,headerFields:[header:"true"])!
