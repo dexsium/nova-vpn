@@ -50,7 +50,7 @@ struct SourcePrompt:Identifiable {
     @Published private(set) var available = false
     private var lastNetwork:JournalNetwork?
 
-    private func updateNetwork(_ p:NWPath) {
+    private func updateNetwork(_ p:Network.NWPath) {
         let online = p.status == .satisfied
         let link = JournalNetwork(online:online,wifi:p.usesInterfaceType(.wifi),
                                   cellular:p.usesInterfaceType(.cellular),wired:p.usesInterfaceType(.wiredEthernet))
