@@ -1,0 +1,14 @@
+.cache/
+.npm-cache/
+node_modules/
+.env*
+*.db*
+*.p8
+*.p12
+*.mobileprovision
+.build/
+DerivedData/
+*.ipa
+*.xcarchive/
+xcuserdata/
+server/agent*

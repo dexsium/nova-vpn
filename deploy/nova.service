@@ -1,0 +1,29 @@
+[Unit]
+Description=Nova VPN diagnostic agent
+After=network.target
+
+[Service]
+User=nova-agent
+Group=nova-agent
+StateDirectory=nova-agent
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/nova-agent
+ExecStart=/opt/nova-agent/current serve
+UMask=0077
+Restart=on-failure
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

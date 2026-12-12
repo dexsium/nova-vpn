@@ -1,0 +1,179 @@
+import Foundation
+import Yams
+
+public enum ImportError: LocalizedError {
+    case invalid, limit, html, denied, expired, redirect, http(Int), unsupported
+    public var errorDescription: String? {
+        switch self {
+        case .invalid: return "Список пуст или повреждён."
+        case .limit: return "Превышен лимит размера, вложенности или числа узлов."
+        case .html: return "Получена веб-страница. Проверьте ссылку и правила выдачи подписки."
+        case .denied: return "Доступ запрещён."
+        case .expired: return "Подписка отозвана или истекла."
+        case .redirect: return "Перенаправление остановлено. Проверьте новый адрес."
+        case .http(let code): return "Ошибка HTTP \(code)"
+        case .unsupported: return "Формат или параметры не поддерживаются."
+        }
+    }
+}
+
+public struct Endpoint: Codable, Identifiable, Hashable {
+    public let name, host, kind, transport, security: String
+    public let port: Int
+    public let options: [String:String]
+    public let authRef: UUID
+    public let restriction: String?
+    public var id: UUID { authRef }
+    public var address: String { (host.contains(":") ? "[\(host)]" : host) + ":\(port)" }
+}
+public struct Snapshot: Codable {
+    public var nodes: [Endpoint] = []
+    public var credentials: [UUID:String] = [:]
+    public var skipped = 0
+}
+public enum SubscriptionParser {
+    typealias Map = [String:Any]
+    public static let limit = 5 * 1024 * 1024
+    static func decode(_ s: String) throws -> String {
+        var b = s.components(separatedBy: .whitespacesAndNewlines).joined()
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        b += String(repeating: "=", count: (4 - b.count % 4) % 4)
+        guard let d = Data(base64Encoded: b), let text = String(data:d, encoding:.utf8) else { throw ImportError.invalid }
+        return text
+    }
+    static func checkDepth(_ s: String) throws {
+        var depth = 0, quoted = false, escaped = false
+        for c in s.utf8 {
+            if escaped { escaped = false; continue }
+            if quoted && c == 92 { escaped = true; continue }
+            if c == 34 { quoted.toggle() }
+            if !quoted {
+                if c == 91 || c == 123 { depth += 1 }
+                if c == 93 || c == 125 { depth -= 1 }
+                if depth > 32 || depth < 0 { throw ImportError.limit }
+            }
+        }
+    }
+    public static func parse(_ data: Data) throws -> Snapshot {
+        guard data.count <= limit else { throw ImportError.limit }
+        guard let raw = String(data:data, encoding:.utf8) else { throw ImportError.invalid }
+        var result = Snapshot()
+        let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"\u{feff}"))
+        var s = raw.trimmingCharacters(in: trim)
+        if !s.contains("://") && !s.hasPrefix("{") && !s.hasPrefix("[") && !s.contains("proxies:") && !s.hasPrefix("<") {
+            s = try decode(s).trimmingCharacters(in:trim)
+        }
+        if s.hasPrefix("<") { throw ImportError.html }
+        var count = 0
+        func add(_ m: Map, complex: Bool = false) throws {
+            count += 1
+            guard count <= 2000 else { throw ImportError.limit }
+            func str(_ key:String) -> String { (m[key] as? String) ?? (m[key] as? NSNumber)?.stringValue ?? "" }
+            let kind = str("type").lowercased()
+            let host = str("server").trimmingCharacters(in:CharacterSet(charactersIn:"[]"))
+            guard !kind.isEmpty, !host.isEmpty, host.count <= 255,
+                  host.rangeOfCharacter(from: .whitespacesAndNewlines.union(.init(charactersIn:"/@?#"))) == nil,
+                  let port = Int(str("port")), (1...65535).contains(port) else { result.skipped += 1; return }
+            let id = UUID()
+            let auth = ["uuid","password","id"].map(str).first(where:{ !$0.isEmpty }) ?? ""
+            let tls = m["tls"] as? Map
+            let tr = m["transport"] as? Map
+            var opts = [String:String]()
+            for key in ["sni","alpn","fp","pbk","sid","flow","path","host","serviceName","method","encryption","udp","scy","aid","spx"] {
+                if !str(key).isEmpty { opts[key] = str(key) }
+            }
+            if let serverName = tls?["server_name"] as? String { opts["sni"] = serverName }
+            if let path = tr?["path"] as? String { opts["path"] = path }
+            let net = tr?["type"] as? String ?? (str("network").isEmpty ? "tcp" : str("network"))
+            let secure = str("security").isEmpty ? ((tls?["enabled"] as? Bool == true || ["1","true","tls"].contains(str("tls"))) ? "tls" : "none") : str("security")
+            var reason: String?
+            if complex { reason = "Только просмотр конфигурации" }
+            if !["vless","vmess","trojan","ss","shadowsocks"].contains(kind) { reason = "Протокол не поддержан" }
+            else if auth.isEmpty || (["vmess","vless"].contains(kind) && UUID(uuidString:auth) == nil) { reason = "Проверьте учётные данные" }
+            if !["tcp","raw","ws","grpc","httpupgrade","xhttp"].contains(net) { reason = "Неизвестный транспорт" }
+            if ["1","true"].contains(str("allowInsecure")) || tls?["insecure"] as? Bool == true { reason = "Проверка TLS отключена в профиле" }
+            result.credentials[id] = auth
+            result.nodes.append(Endpoint(name:str("name").isEmpty ? host : str("name"), host:host, kind:kind,
+                transport:net, security:secure, port:port, options:opts, authRef:id, restriction:reason))
+        }
+        if s.hasPrefix("{") || s.hasPrefix("[") {
+            try checkDepth(s)
+            let json = try JSONSerialization.jsonObject(with: Data(s.utf8))
+            let configs = json as? [Map] ?? (json as? Map).map { [$0] } ?? []
+            for item in configs {
+                for out in item["outbounds"] as? [Map] ?? [item] {
+                    if out["server"] != nil {
+                        var node = out
+                        node["name"] = out["tag"]
+                        node["port"] = out["server_port"] ?? out["port"]
+                        try add(node, complex:true)
+                    } else if let settings = out["settings"] as? Map {
+                        let stream = out["streamSettings"] as? Map ?? [:]
+                        for peer in settings["vnext"] as? [Map] ?? settings["servers"] as? [Map] ?? [] {
+                            for user in peer["users"] as? [Map] ?? [peer] {
+                                var node = user
+                                node["server"] = peer["address"]; node["port"] = peer["port"]
+                                node["name"] = item["remarks"] ?? out["tag"]; node["type"] = out["protocol"]
+                                node["security"] = stream["security"]; node["network"] = stream["network"]
+                                try add(node, complex:true)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if s.contains("proxies:") && !s.lowercased().hasPrefix("vless://") {
+            guard !s.contains("!"), !s.contains("&"), !s.contains("*"), !s.contains("<<:") else { throw ImportError.unsupported }
+            try checkDepth(s)
+            var levels = [Int]()
+            for line in s.split(whereSeparator:\.isNewline) {
+                let indent = line.prefix(while:{$0 == " "}).count
+                while let last = levels.last, last >= indent { levels.removeLast() }
+                levels.append(indent)
+                guard levels.count <= 32 else { throw ImportError.limit }
+            }
+            guard let root = try Yams.load(yaml:s) as? Map, let nodes = root["proxies"] as? [Map] else { throw ImportError.invalid }
+            for node in nodes { try add(node, complex:true) }
+        } else {
+            for line in s.split(whereSeparator:\.isNewline) {
+                do { try add(uri(String(line).trimmingCharacters(in:trim))) }
+                catch ImportError.limit { throw ImportError.limit }
+                catch { result.skipped += 1 }
+                guard result.nodes.count + result.skipped <= 2000 else { throw ImportError.limit }
+            }
+        }
+        guard !result.nodes.isEmpty else { throw ImportError.invalid }
+        return result
+    }
+    static func uri(_ text: String) throws -> Map {
+        if text.hasPrefix("vmess://") {
+            let payload = try decode(String(text.dropFirst(8).prefix(while:{$0 != "#"})))
+            try checkDepth(payload)
+            guard var m = try JSONSerialization.jsonObject(with:Data(payload.utf8)) as? Map else { throw ImportError.invalid }
+            m["server"] = m["add"]; m["name"] = m["ps"]; m["network"] = m["net"]; m["type"] = "vmess"
+            return m
+        }
+        var link = text
+        if text.hasPrefix("ss://") && !text.contains("@") {
+            let parts = text.dropFirst(5).split(separator:"#",maxSplits:1)
+            guard let first = parts.first else { throw ImportError.invalid }
+            link = "ss://" + (try decode(String(first))) + (parts.count == 2 ? "#" + parts[1] : "")
+        }
+        guard let c = URLComponents(string:link), let kind = c.scheme, let host = c.host,
+              let port = c.port, let user = c.user else { throw ImportError.invalid }
+        var m = Map()
+        for item in c.queryItems ?? [] {
+            guard m[item.name] == nil else { throw ImportError.invalid }
+            m[item.name] = item.value ?? ""
+        }
+        m["network"] = m["type"] ?? "tcp"; m["type"] = kind; m["server"] = host; m["port"] = port
+        m["name"] = c.fragment ?? host
+        m["uuid"] = nil; m["id"] = nil
+        if kind == "ss" {
+            let pair = try c.password.map { user + ":" + $0 } ?? decode(user)
+            let parts = pair.split(separator:":",maxSplits:1)
+            guard parts.count == 2 else { throw ImportError.invalid }
+            m["method"] = String(parts[0]); m["password"] = String(parts[1])
+        } else { m["password"] = user }
+        return m
+    }
+}

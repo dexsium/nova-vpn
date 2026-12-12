@@ -1,0 +1,22 @@
+name: Nova
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: cd server && go mod verify && go vet ./... && go test -race ./...
+      - run: bash scripts/linux.sh
+      - run: pipx run openapi-spec-validator server/openapi.yaml
+      - run: go install github.com/xtls/xray-core/main@v1.260327.0 && python3 scripts/loopback.py "$(go env GOPATH)/bin/main"
+  swift:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path packages/NovaCore
