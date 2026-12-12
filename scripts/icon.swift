@@ -1,8 +1,8 @@
 import AppKit
 let directory = URL(fileURLWithPath:"App/Assets.xcassets/AppIcon.appiconset")
 try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-let image = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:1024,pixelsHigh:1024,bitsPerSample:8,samplesPerPixel:3,hasAlpha:false,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
-let context = NSGraphicsContext(bitmapImageRep:image)!
+let bitmap = CGContext(data:nil,width:1024,height:1024,bitsPerComponent:8,bytesPerRow:4096,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)!
+let context = NSGraphicsContext(cgContext:bitmap,flipped:false)
 NSGraphicsContext.current = context
 let bounds = NSRect(x:0,y:0,width:1024,height:1024)
 NSGradient(colors:[NSColor(red:0.06,green:0.05,blue:0.22,alpha:1),NSColor(red:0.22,green:0.14,blue:0.75,alpha:1)])!.draw(in:bounds,angle:55)
@@ -26,7 +26,8 @@ for i in 0..<8 {
 star.close()
 NSColor(red:0.25,green:0.94,blue:1,alpha:1).setFill()
 star.fill()
-context.flushGraphics()
+bitmap.flush()
+let image = NSBitmapImageRep(cgImage:bitmap.makeImage()!)
 try image.representation(using:.png,properties:[:])!.write(to:directory.appendingPathComponent("Nova.png"))
 let contents = #"{"images":[{"filename":"Nova.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}"#
 try Data(contents.utf8).write(to:directory.appendingPathComponent("Contents.json"))
