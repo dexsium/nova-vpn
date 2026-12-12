@@ -6,6 +6,7 @@ version=1.0.0
 root="$PWD"
 mkdir -p Builds
 cd ios
+swift ../scripts/icon.swift
 xcodegen generate
 xcodebuild -project NovaVPN.xcodeproj -scheme NovaVPN -configuration Release \
  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$root/.cache/Derived" \

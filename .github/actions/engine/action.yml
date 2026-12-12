@@ -11,7 +11,7 @@ runs:
       id: lib
       with:
         path: ios/Engine.xcframework
-        key: engine-arm64-v1-${{ hashFiles('packages/engine/**','scripts/engine.sh') }}
+        key: engine-arm64-v1-${{ hashFiles('packages/engine/**','!packages/engine/*_test.go','scripts/engine.sh') }}
     - if: steps.lib.outputs.cache-hit != 'true'
       shell: bash
       run: bash scripts/engine.sh

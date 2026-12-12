@@ -84,14 +84,36 @@ struct History:View {
                 ForEach(events) {e in Row(event:e).swipeActions {Button("Удалить",role:.destructive){m.library.history.removeAll{$0.id == e.id};m.save()}}}
             }.navigationTitle("История").searchable(text:$filter,prompt:"Этап или результат")
             .toolbar {
-                NavigationLink("Экспорт") {
-                    let txt = events.map {"\($0.time.ISO8601()) · \($0.stage) · \($0.milliseconds) мс · \($0.result)"}.joined(separator:"\n")
-                    let json = events.compactMap {try? JSONEncoder().encode($0)}.map {String(decoding:$0,as:UTF8.self)}.joined(separator:"\n")
-                    ScrollView {Text(txt).padding()}.toolbar {ShareLink("TXT",item:txt); ShareLink("JSONL",item:json)}
-                }
+                NavigationLink("Экспорт") { ExportPreview(entries:events) }
                 Button("Очистить",role:.destructive){m.library.history = [];m.save()}
             }
         }
+    }
+}
+struct ExportPreview: View {
+    let entries:[Entry]
+    @State var machine = false
+    var report:String {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .sortedKeys
+        return entries.compactMap { item -> String? in
+            if machine {
+                guard let data = try? encoder.encode(item) else {return nil}
+                return String(decoding:data,as:UTF8.self)
+            }
+            return "\(item.time.ISO8601Format()) · \(item.stage) · \(item.milliseconds) мс · \(item.result)"
+        }.joined(separator:"\n")
+    }
+    var body: some View {
+        VStack {
+            Picker("Формат",selection:$machine) {
+                Text("TXT").tag(false)
+                Text("JSONL").tag(true)
+            }.pickerStyle(.segmented)
+            ScrollView { Text(report).textSelection(.enabled) }
+            ShareLink(item:report) {Label("Поделиться",systemImage:"square.and.arrow.up")}
+        }.padding().navigationTitle("Экспорт")
     }
 }
 struct Settings:View {
