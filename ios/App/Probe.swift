@@ -48,12 +48,12 @@ extension Model {
         let agent = library.agent
         let tunnel = manager?.connection as? NETunnelProviderSession
         let clock = ProcessInfo.processInfo
-        diagnosticTask = Task {
+        diagnosticTask = Task { @MainActor in
             defer {diagnosticTask = nil}
-            func record(_ stage:String,_ text:String,_ status:String,_ start:Double? = nil,_ elapsed:Int? = nil) {
+            @MainActor func record(_ stage:String,_ text:String,_ status:String,_ start:Double? = nil,_ elapsed:Int? = nil) {
                 log(stage,text,start ?? clock.systemUptime,target:target,network:path,attempt:attempt,state:status,duration:elapsed)
             }
-            func stopped() -> Bool {
+            @MainActor func stopped() -> Bool {
                 if Task.isCancelled {record("stop","Остановлено или изменился маршрут","cancelled");return true}
                 return false
             }

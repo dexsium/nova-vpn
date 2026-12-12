@@ -1,4 +1,5 @@
 .cache/
+/Nova-QR.lnk
 .playwright-mcp/
 *.cer
 *.key
