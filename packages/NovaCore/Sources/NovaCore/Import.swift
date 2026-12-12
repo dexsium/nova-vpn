@@ -2,7 +2,7 @@ import Foundation
 import Yams
 
 public enum ImportError: LocalizedError {
-    case invalid, limit, html, denied, expired, redirect, http(Int), unsupported
+    case invalid, limit, html, denied, expired, redirect, http(Int), unsupported, deviceRequired, deviceLimit
     public var errorDescription: String? {
         switch self {
         case .invalid: return "Список пуст или повреждён."
@@ -13,6 +13,8 @@ public enum ImportError: LocalizedError {
         case .redirect: return "Перенаправление остановлено. Проверьте новый адрес."
         case .http(let code): return "Ошибка HTTP \(code)"
         case .unsupported: return "Формат или параметры не поддерживаются."
+        case .deviceRequired: return "Провайдер требует идентификатор устройства (HWID). В этой версии Nova VPN не передаёт его."
+        case .deviceLimit: return "Достигнут лимит устройств подписки. Управление устройствами доступно у провайдера."
         }
     }
 }
@@ -30,8 +32,19 @@ public struct Snapshot: Codable {
     public var nodes: [Endpoint] = []
     public var credentials: [UUID:String] = [:]
     public var skipped = 0
+    public var profileTitle:String?
 }
 public enum SubscriptionParser {
+    static func title(_ field:String?) -> String? {
+        guard var value = field?.trimmingCharacters(in:.whitespacesAndNewlines) else { return nil }
+        if value.lowercased().hasPrefix("base64:") {
+            guard let decoded = try? decode(String(value.dropFirst(7))) else { return nil }
+            value = decoded
+        } else { value = value.removingPercentEncoding ?? value }
+        value = value.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty,!value.contains("://") else { return nil }
+        return String(value.prefix(160))
+    }
     typealias Map = [String:Any]
     public static let limit = 5 * 1024 * 1024
     static func decode(_ s: String) throws -> String {
@@ -105,7 +118,7 @@ public enum SubscriptionParser {
                 for out in item["outbounds"] as? [Map] ?? [item] {
                     if out["server"] != nil {
                         var node = out
-                        node["name"] = out["tag"]
+                        node["name"] = out["tag"] ?? out["name"] ?? item["remarks"]
                         node["port"] = out["server_port"] ?? out["port"]
                         try add(node, complex:true)
                     } else if let settings = out["settings"] as? Map {
@@ -135,8 +148,16 @@ public enum SubscriptionParser {
             guard let root = try Yams.load(yaml:s) as? Map, let nodes = root["proxies"] as? [Map] else { throw ImportError.invalid }
             for node in nodes { try add(node, complex:true) }
         } else {
-            for line in s.split(whereSeparator:\.isNewline) {
-                do { try add(uri(String(line).trimmingCharacters(in:trim))) }
+            for rawLine in s.split(whereSeparator:\.isNewline) {
+                let line = String(rawLine).trimmingCharacters(in:trim)
+                if line.hasPrefix("#") {
+                    let parts = line.dropFirst().split(separator:":",maxSplits:1)
+                    if parts.count == 2, parts[0].trimmingCharacters(in:.whitespaces).lowercased() == "profile-title" {
+                        result.profileTitle = title(String(parts[1]))
+                    }
+                    continue
+                }
+                do { try add(uri(line)) }
                 catch ImportError.limit { throw ImportError.limit }
                 catch { result.skipped += 1 }
                 guard result.nodes.count + result.skipped <= 2000 else { throw ImportError.limit }
@@ -146,18 +167,18 @@ public enum SubscriptionParser {
         return result
     }
     static func uri(_ text: String) throws -> Map {
-        if text.hasPrefix("vmess://") {
-            let payload = try decode(String(text.dropFirst(8).prefix(while:{$0 != "#"})))
+        let parts = text.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false)
+        let fragment = parts.count == 2 ? title(String(parts[1])) : nil
+        var link = String(parts[0])
+        if link.hasPrefix("vmess://") {
+            let payload = try decode(String(link.dropFirst(8)))
             try checkDepth(payload)
             guard var m = try JSONSerialization.jsonObject(with:Data(payload.utf8)) as? Map else { throw ImportError.invalid }
-            m["server"] = m["add"]; m["name"] = m["ps"]; m["network"] = m["net"]; m["type"] = "vmess"
+            m["server"] = m["add"]; m["name"] = fragment ?? title(m["ps"] as? String); m["network"] = m["net"]; m["type"] = "vmess"
             return m
         }
-        var link = text
-        if text.hasPrefix("ss://") && !text.contains("@") {
-            let parts = text.dropFirst(5).split(separator:"#",maxSplits:1)
-            guard let first = parts.first else { throw ImportError.invalid }
-            link = "ss://" + (try decode(String(first))) + (parts.count == 2 ? "#" + parts[1] : "")
+        if link.hasPrefix("ss://") && !link.contains("@") {
+            link = "ss://" + (try decode(String(link.dropFirst(5))))
         }
         guard let c = URLComponents(string:link), let kind = c.scheme, let host = c.host,
               let port = c.port, let user = c.user else { throw ImportError.invalid }
@@ -169,7 +190,7 @@ public enum SubscriptionParser {
         let allowed = Set(["type","security","sni","alpn","fp","pbk","sid","flow","path","host","serviceName","encryption","spx","mode","allowInsecure","headerType"])
         if !Set(m.keys).isSubset(of:allowed) || (m["headerType"] as? String ?? "none") != "none" { m["blocked"] = true }
         m["network"] = m["type"] ?? "tcp"; m["type"] = kind; m["server"] = host; m["port"] = port
-        m["name"] = c.fragment ?? host
+        m["name"] = fragment ?? host
         m["uuid"] = nil; m["id"] = nil
         if kind == "ss" {
             let pair = try c.password.map { user + ":" + $0 } ?? decode(user)

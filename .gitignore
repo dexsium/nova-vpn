@@ -1,4 +1,9 @@
 .cache/
+.playwright-mcp/
+*.cer
+*.key
+*.pem
+*.dpapi
 Builds/
 *.xcframework/
 *.xcodeproj/

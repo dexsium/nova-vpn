@@ -74,11 +74,13 @@ public struct Subscription: Codable, Identifiable {
     public var snapshot: Snapshot
     public var etag, modified, usage: String?
     public var revoked = false
+    public var renamed: Bool?
 
     public static func load(_ input:String, previous:Subscription? = nil) async throws -> Subscription {
         let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
         var record = previous ?? Subscription(title:"Подписка",snapshot:Snapshot())
         let body: Data
+        var titleHeader:String?
         if text.lowercased().hasPrefix("https://") {
             guard let url = URL(string:text), url.host != nil, url.user == nil, url.password == nil, url.fragment == nil else { throw ImportError.invalid }
             var req = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
@@ -91,6 +93,9 @@ public struct Subscription: Codable, Identifiable {
             defer { session.invalidateAndCancel() }
             let (bytes,response) = try await session.bytes(for:req,delegate:NoRedirect())
             guard let http = response as? HTTPURLResponse else { throw ImportError.invalid }
+            func enabled(_ field:String) -> Bool { http.value(forHTTPHeaderField:field)?.lowercased() == "true" }
+            if enabled("x-hwid-max-devices-reached") || enabled("x-hwid-limit") { throw ImportError.deviceLimit }
+            if enabled("x-hwid-not-supported") { throw ImportError.deviceRequired }
             switch http.statusCode {
             case 200: break
             case 304 where previous != nil: return record
@@ -110,12 +115,12 @@ public struct Subscription: Codable, Identifiable {
             record.etag = http.value(forHTTPHeaderField:"ETag")
             record.modified = http.value(forHTTPHeaderField:"Last-Modified")
             record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
-            if previous == nil {
-                let name = http.value(forHTTPHeaderField:"profile-title") ?? url.host ?? "Подписка"
-                record.title = name.hasPrefix("base64:") ? (try? SubscriptionParser.decode(String(name.dropFirst(7)))) ?? "Подписка" : name
-            }
+            titleHeader = SubscriptionParser.title(http.value(forHTTPHeaderField:"profile-title"))
         } else { body = Data(text.utf8) }
         let parsed = try SubscriptionParser.parse(body)
+        if record.renamed != true {
+            record.title = titleHeader ?? parsed.profileTitle ?? previous?.title ?? record.source?.host ?? parsed.nodes.first?.name ?? "Подписка"
+        }
         record.snapshot = parsed
         record.revoked = false
         return record

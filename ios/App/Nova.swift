@@ -66,7 +66,7 @@ struct Privacy:View {
 struct Home:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
-    func amount(_ n:UInt64) -> String { ByteCountFormatter.string(fromByteCount:Int64(clamping:n),countStyle:.file) }
+    func amount(_ n:UInt64) -> String { n == 0 ? "0 Б" : ByteCountFormatter.string(fromByteCount:Int64(clamping:n),countStyle:.file) }
     var body:some View {
         NavigationStack {
             ScrollView {
@@ -87,10 +87,15 @@ struct Home:View {
                         HStack {
                             Image(systemName:"globe")
                             VStack(alignment:.leading) {
+                                if let sub = m.current?.0 { Text(sub.title).font(.caption).foregroundStyle(.secondary) }
                                 Text(m.current?.1.name ?? "Выбрать сервер").bold()
                                 if let node = m.current?.1 { Text(node.kind.uppercased()+" · "+node.address).font(.caption).foregroundStyle(.secondary) }
                             }
-                            Spacer();Image(systemName:"chevron.right")
+                            Spacer()
+                            if let id = m.current?.1.id,let latency = m.latency[id] {
+                                Text(latency.label).font(.caption.monospacedDigit())
+                            }
+                            Image(systemName:"chevron.right")
                         }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:20))
                     }
                     HStack {
@@ -145,26 +150,13 @@ struct Servers:View {
                 ForEach(m.library.records) { sub in
                     Section {
                         if sub.revoked { Text("Подписка отозвана").foregroundStyle(.red) }
-                        if let usage = sub.usage {Text(usage).font(.caption)}
+                        SubscriptionSummary(sub:sub)
                         if sub.snapshot.skipped > 0 {Text("Пропущено строк: \(sub.snapshot.skipped)")}
                         ForEach(sub.snapshot.nodes.filter { n in
                             (!favorite || m.library.favorites.contains(n.id)) && (search.isEmpty || (n.name+" "+n.address+" "+n.kind).localizedCaseInsensitiveContains(search))
                         }) { node in
-                            Button {
-                                if let reason = node.restriction {m.message = reason;return}
-                                m.library.selected = node.id;m.save();tab = 0
-                            } label: {
-                                VStack(alignment:.leading,spacing:4) {
-                                    HStack {
-                                        if m.library.selected == node.id { Image(systemName:"checkmark.circle.fill") }
-                                        Text(node.name).font(.headline)
-                                        if m.library.favorites.contains(node.id) {Image(systemName:"star.fill")}
-                                    }
-                                    Text(node.address).font(.subheadline).foregroundStyle(.primary)
-                                    Text([node.kind.uppercased(),node.transport,node.security].joined(separator:" · ")).font(.caption)
-                                    if let reason = node.restriction { Text(reason).font(.caption).foregroundStyle(.secondary) }
-                                }
-                            }.disabled(!m.idle || m.busy || sub.revoked)
+                            ServerRow(node:node,tab:$tab)
+                            .disabled(!m.idle || m.busy || sub.revoked)
                             .swipeActions { Button("Избранное") {
                                 if !m.library.favorites.insert(node.id).inserted {m.library.favorites.remove(node.id)}
                                 m.save()
@@ -172,7 +164,8 @@ struct Servers:View {
                         }
                     } header: {
                         HStack {
-                            Text(sub.title+" · \(sub.snapshot.nodes.count)");Spacer()
+                            Text(sub.title).font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
+                            Spacer()
                             Menu {
                                 if let url = sub.source { Button("Обновить") {work = Task {await m.load(url.absoluteString,replacing:sub)}} }
                                 Button("Переименовать") {title = sub.title;rename = sub.id}
@@ -185,14 +178,23 @@ struct Servers:View {
             .toolbar { Button {add = true} label:{ Image(systemName:"plus") }.disabled(m.busy) }
             .alert("Название",isPresented:Binding(get:{rename != nil},set:{_ in})) {
                 TextField("Название",text:$title)
-                Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.save()};rename = nil }
+                Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.library.records[i].renamed = true;m.save()};rename = nil }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 Button("Отмена",role:.cancel) {rename = nil}
             }
             .sheet(isPresented:$add,onDismiss:{input = ""}) {
                 NavigationStack {
                     Form {
-                        SecureField("Ссылка подписки или узла",text:$input).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Добавить") {load(input)}.disabled(input.isEmpty)
+                        Section {
+                            TextField("https://…",text:$input,axis:.vertical)
+                                .lineLimit(2...5).textInputAutocapitalization(.never)
+                                .keyboardType(.URL).autocorrectionDisabled().privacySensitive()
+                            PasteButton(payloadType:String.self) { strings in
+                                input = strings.joined(separator:"\n")
+                            }
+                            Button("Добавить подписку") {load(input)}.disabled(input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        } header: { Text("Ссылка подписки или узла") } footer: {
+                            Text("Ссылка видна целиком и может содержать ключ доступа. Не показывайте её посторонним.")
+                        }
                         Button("Открыть файл") {file = true}
                         Button("Сканировать QR") {scan = true}.disabled(!DataScannerViewController.isSupported || !DataScannerViewController.isAvailable)
                     }.navigationTitle("Новая подписка").navigationBarTitleDisplayMode(.inline)

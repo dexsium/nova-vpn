@@ -15,7 +15,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                       let configuration = self.protocolConfiguration as? NETunnelProviderProtocol,
                       let id = configuration.providerConfiguration?["id"] as? String, UUID(uuidString:id) != nil
                 else { throw CocoaError(.fileReadCorruptFile) }
-                let data = try Vault.read(id)
+                let data:Data
+                if let payload = options?["novaOutbound"] as? Data {
+                    guard options?["novaID"] as? String == id, !payload.isEmpty,
+                          payload.count <= 256 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
+                    data = payload
+                } else {
+                    // System-initiated connections have no per-launch options.
+                    data = try Vault.read(id)
+                }
                 var error:NSError?
                 guard let core = EngineStart(data,&error) else { throw error ?? NSError(domain:"Nova.Core",code:1) }
                 self.engine = core

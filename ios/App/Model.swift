@@ -29,10 +29,52 @@ struct Entry: Codable, Identifiable {
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
     @Published var diagnostic = ""
+    @Published var latency:[UUID:Latency] = [:]
+    @Published var checking:Set<UUID> = []
+    private var checkTask:Task<Void,Never>?
+    private var checkID = UUID()
+    func stopChecking() {
+        checkID = UUID()
+        checkTask?.cancel()
+        checkTask = nil
+        checking.removeAll()
+    }
+    func measure(_ nodes:[Endpoint]) {
+        guard idle,!busy,!nodes.isEmpty else {return}
+        stopChecking()
+        let run = checkID
+        checking = Set(nodes.map(\.id))
+        for id in checking { latency[id] = nil }
+        checkTask = Task {
+            let deadline = ProcessInfo.processInfo.systemUptime + 45
+            await withTaskGroup(of:(UUID,Latency).self) { group in
+                var iterator = nodes.makeIterator()
+                for _ in 0..<2 {
+                    if let node = iterator.next() {
+                        group.addTask { (node.id,await Latency.measure(host:node.host,port:node.port)) }
+                    }
+                }
+                while let (id,result) = await group.next() {
+                    guard run == checkID, idle, !Task.isCancelled else {group.cancelAll();break}
+                    latency[id] = result
+                    checking.remove(id)
+                    if ProcessInfo.processInfo.systemUptime < deadline,let node = iterator.next() {
+                        group.addTask { (node.id,await Latency.measure(host:node.host,port:node.port)) }
+                    }
+                }
+            }
+            if run == checkID {
+                if !checking.isEmpty { message = "Проверка завершена по лимиту времени. Оставшиеся узлы можно проверить отдельно." }
+                checking.removeAll()
+                checkTask = nil
+            }
+        }
+    }
     var manager:NETunnelProviderManager?
     @Published private(set) var restoring = true
     @Published private(set) var storageNotice:String?
     @Published private(set) var vpnNotice:String?
+    @Published private(set) var manualOnly = false
     private var libraryScope:Vault.Scope?
     private var preferencesLoaded = false
     var sessionOnly:Bool { !restoring && libraryScope == nil }
@@ -43,7 +85,14 @@ struct Entry: Codable, Identifiable {
         }
         return nil
     }
-    var provider:String { (Bundle.main.bundleIdentifier ?? "") + ".PacketTunnel" }
+    var provider:String? {
+        guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("PacketTunnel.appex"),
+              let bundle = Bundle(url:url),
+              let ext = bundle.infoDictionary?["NSExtension"] as? [String:Any],
+              ext["NSExtensionPointIdentifier"] as? String == "com.apple.networkextension.packet-tunnel"
+        else { return nil }
+        return bundle.bundleIdentifier
+    }
     var state:String {
         switch status {
         case .connected:return "Туннель запущен · связь не подтверждена"
@@ -69,7 +118,8 @@ struct Entry: Codable, Identifiable {
             detail = "Не удалось открыть или сохранить защищённую библиотеку."
         }
         storageNotice = detail + " Изменения доступны только до закрытия приложения. Сохранённые данные не перезаписываются."
-        vpnNotice = "Для запуска VPN нужно восстановить доступ к хранилищу."
+        manualOnly = true
+        library.onDemand = false
     }
     func restore() async {
         guard restoring else { return }
@@ -77,21 +127,23 @@ struct Entry: Codable, Identifiable {
             var shared:URL?
             do { shared = try Vault.folder(.shared).appendingPathComponent("library") }
             catch Vault.Failure.missingGroup {
-                vpnNotice = "Нет доступа к общей папке VPN. При подписи приложения и PacketTunnel проверьте App Group \(Vault.group)."
+                manualOnly = true
             }
             let local = try Vault.folder(.local).appendingPathComponent("library")
             let location = try LibraryLocation.choose(shared:shared,local:local)
             let scope:Vault.Scope = location == .shared ? .shared : .local
             library = try openLibrary(scope) ?? Library()
             libraryScope = scope
-            if vpnNotice != nil {
-                storageNotice = "Подписки можно добавлять и просматривать. Они хранятся зашифрованными на этом iPhone. Для VPN нужна общая папка приложения и расширения."
-            }
+            if manualOnly { library.onDemand = false }
         } catch { temporary(error) }
         restoring = false
         await loadPreferences()
     }
     private func loadPreferences() async {
+        guard let provider else {
+            vpnNotice = "В установленном приложении нет расширения PacketTunnel. При подписи сохраните .appex и назначьте ему отдельный профиль."
+            return
+        }
         do {
             manager = try await NETunnelProviderManager.loadAllFromPreferences().first {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == provider
@@ -99,7 +151,7 @@ struct Entry: Codable, Identifiable {
             preferencesLoaded = true
             sync()
         } catch {
-            if vpnNotice == nil { vpnNotice = "iOS не разрешила загрузить VPN-профиль. Проверьте право Network Extensions при подписи." }
+            vpnNotice = "iOS не разрешила загрузить VPN-профиль (код \((error as NSError).code)). Проверьте Network Extensions в обоих профилях подписи."
         }
     }
     func save() {
@@ -115,6 +167,7 @@ struct Entry: Codable, Identifiable {
     }
     func sync() {
         status = manager?.connection.status ?? .invalid
+        if !idle && !checking.isEmpty {stopChecking()}
         since = manager?.connection.connectedDate
         if status != lastState {
             if lastState != nil { log("vpn.session",state) }
@@ -134,6 +187,7 @@ struct Entry: Codable, Identifiable {
     }
     func load(_ input:String, replacing old:Subscription? = nil) async {
         guard !busy,!restoring else { return }
+        stopChecking()
         busy = true;defer { busy = false }
         let start = ProcessInfo.processInfo.systemUptime
         do {
@@ -144,6 +198,7 @@ struct Entry: Codable, Identifiable {
                     let matches = item.snapshot.nodes.filter { $0.address == previous.address && $0.kind == previous.kind && $0.transport == previous.transport && $0.security == previous.security && $0.options == previous.options && item.snapshot.credentials[$0.id] == old.snapshot.credentials[previous.id] }
                     library.selected = matches.count == 1 ? matches.first?.id : nil
                 }
+                for node in old.snapshot.nodes {latency[node.id] = nil}
                 library.records[i] = item
             } else { library.records.append(item) }
             log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start)
@@ -155,6 +210,7 @@ struct Entry: Codable, Identifiable {
     }
     func toggle() async {
         guard !busy,!restoring else { return }
+        stopChecking()
         busy = true;defer { busy = false }
         do {
             if !idle {
@@ -166,13 +222,16 @@ struct Entry: Codable, Identifiable {
                 sync();return
             }
             if let vpnNotice { message = vpnNotice; return }
-            guard preferencesLoaded else { message = "Загружаются настройки VPN. Повторите попытку.";return }
+            guard preferencesLoaded, let provider else { message = "Загружаются настройки VPN. Повторите попытку.";return }
             guard let (record,node) = current,!record.revoked else { message = "Сначала выберите доступный узел.";return }
             let data = try record.snapshot.configuration(for:node)
             let m = manager ?? NETunnelProviderManager()
             let former = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String
             let id = UUID().uuidString
-            try Vault.put(data,id:id)
+            if !manualOnly {
+                do { try Vault.put(data,id:id) }
+                catch { manualOnly = true; library.onDemand = false }
+            }
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = provider
             proto.serverAddress = "Nova VPN"
@@ -181,14 +240,18 @@ struct Entry: Codable, Identifiable {
             m.protocolConfiguration = proto
             m.localizedDescription = "Nova VPN"
             m.isEnabled = true
-            m.onDemandRules = library.onDemand ? [NEOnDemandRuleConnect()] : []
-            m.isOnDemandEnabled = library.onDemand
+            let automatic = library.onDemand && !manualOnly
+            m.onDemandRules = automatic ? [NEOnDemandRuleConnect()] : []
+            m.isOnDemandEnabled = automatic
             try await m.saveToPreferences()
             try await m.loadFromPreferences()
             manager = m
             if let former,UUID(uuidString:former) != nil { try? Vault.remove(former) }
             log("vpn.session","Запуск расширения")
-            try m.connection.startVPNTunnel()
+            guard let session = m.connection as? NETunnelProviderSession else { throw CocoaError(.featureUnsupported) }
+            // Only a locally generated single outbound goes over Apple's per-launch channel.
+            // The persistent VPN profile contains only the opaque ID.
+            try session.startTunnel(options:["novaID":id,"novaOutbound":data as NSData])
             sync()
         } catch {
             message = (error as? ImportError)?.errorDescription ?? "iOS не запустила VPN. Разрешите создание профиля и проверьте подпись обоих компонентов."
@@ -197,6 +260,7 @@ struct Entry: Codable, Identifiable {
     }
     func remove(_ item:Subscription) async {
         guard idle,!busy else {return}
+        stopChecking()
         busy = true;defer { busy = false }
         do {
             if vpnNotice == nil, let m = manager, let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {

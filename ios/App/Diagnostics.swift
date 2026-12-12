@@ -124,7 +124,10 @@ struct Settings:View {
         NavigationStack {
             Form {
                 Section("VPN") {
-                    Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil)
+                    Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil || m.manualOnly)
+                    if m.manualOnly {
+                        Text("Доступен ручной запуск из Nova VPN. Для автоподключения приложению и расширению нужна общая группа \(Vault.group) и общая связка ключей.").font(.footnote)
+                    }
                     if let notice = m.vpnNotice { Text(notice).font(.footnote) }
                 }
                 Section("Сервер диагностики") {
