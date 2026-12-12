@@ -2,6 +2,26 @@ import XCTest
 @testable import NovaCore
 
 final class JournalTests:XCTestCase {
+    func testAgentSnapshotAndRouteLabels() throws {
+        let url = try XCTUnwrap(URL(string:"https://private.example.test:17892"))
+        let a = JournalAgent(origin:url,certificate:Data([1,2]),name:"PrivateName")
+        let b = JournalAgent(origin:url,certificate:Data([3,4]),name:"PrivateName")
+        XCTAssertNotEqual(a.id,b.id)
+        let event = Entry(stage:"agent.session",result:"TLS",milliseconds:12,attempt:UUID(),agent:a)
+        let saved = try JSONDecoder().decode(Entry.self,from:JSONEncoder().encode(event))
+        XCTAssertEqual(saved.agent,a)
+        XCTAssertTrue(saved.matches(a.id))
+        for json in [true,false] {
+            let text = Journal.report([saved],json:json)
+            XCTAssertTrue(text.contains(a.id))
+            XCTAssertTrue(text.contains("17892"))
+            XCTAssertFalse(text.contains("PrivateName"))
+            XCTAssertFalse(text.contains("private.example.test"))
+        }
+        XCTAssertTrue(Latency.milliseconds(2).detail(active:true,port:443).contains("не подтверждена"))
+        XCTAssertTrue(Latency.timeout.detail(active:false,port:8443).contains("8443"))
+    }
+
     func testPhysicalNetwork() {
         XCTAssertEqual(JournalNetwork(online:true,wifi:true,cellular:false,wired:false),.wifi)
         XCTAssertEqual(JournalNetwork(online:true,wifi:false,cellular:true,wired:false),.cellular)
@@ -51,7 +71,9 @@ final class JournalTests:XCTestCase {
             if json {XCTAssertNoThrow(try JSONSerialization.jsonObject(with:Data(text.utf8)))}
         }
         let old = Data("{\"id\":\"\(UUID())\",\"time\":0,\"stage\":\"tcp\",\"result\":\"Лимит 8 с\",\"milliseconds\":8849}".utf8)
-        XCTAssertNil(try JSONDecoder().decode(Entry.self,from:old).target)
+        let legacy = try JSONDecoder().decode(Entry.self,from:old)
+        XCTAssertNil(legacy.target)
+        XCTAssertNil(legacy.agent)
     }
 
     func testRepeatedDisconnects() {
@@ -70,6 +92,11 @@ final class JournalTests:XCTestCase {
         let node = try XCTUnwrap(sub.snapshot.nodes.first)
         XCTAssertNil(node.restriction)
         let data = try sub.snapshot.configuration(for:node)
+        let config = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        let outbounds = try XCTUnwrap(config["outbounds"] as? [[String:Any]])
+        XCTAssertEqual(outbounds.count,1)
+        XCTAssertEqual(outbounds.first?["tag"] as? String,node.outboundTag)
+        XCTAssertEqual(node.outboundTag.utf8.count,41)
         let text = String(decoding:data,as:UTF8.self)
         XCTAssertTrue(text.contains("\"hMaxReusableSecs\":120"))
         XCTAssertTrue(text.contains("\"xPaddingObfsMode\":true"))

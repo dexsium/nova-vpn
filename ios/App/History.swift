@@ -53,7 +53,10 @@ struct Row:View {
                 Text(event.title).font(.caption).foregroundStyle(.secondary)
                 if let t = event.target {
                     Text(event.stage.hasPrefix("agent.") ? t.address : t.name).font(.headline)
+                    if t.alias != "Агент" {Text(t.alias).font(.caption.monospaced())}
                 }
+                if let a = event.agent {Text(a.name + " · " + a.label).font(.caption)}
+                if let id = event.attempt {Text("№"+String(id.uuidString.prefix(8))).font(.caption.monospaced())}
                 EventResult(event:event)
             }.padding(.vertical,4)
         }

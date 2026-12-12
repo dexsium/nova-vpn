@@ -125,7 +125,9 @@ struct SourcePrompt:Identifiable {
         guard canPing,!busy,!nodes.isEmpty else {return}
         stopChecking()
         measurementStatus = status
+        let active = status == .connected
         let testRoute = path + " · " + route
+        let ports = Dictionary(nodes.map { ($0.id,$0.port) },uniquingKeysWith:{a,_ in a})
         let selected = Set(nodes.map(\.id))
         var targets:[UUID:JournalTarget] = [:]
         for sub in library.records {
@@ -149,7 +151,8 @@ struct SourcePrompt:Identifiable {
                     guard run == checkID, status == measurementStatus, !Task.isCancelled else {group.cancelAll();break}
                     latency[id] = result
                     if let target = targets[id] {
-                        library.history.insert(Entry(stage:"ping",result:result.summary,milliseconds:elapsed,
+                        let detail = result.detail(active:active,port:ports[id] ?? 0)
+                        library.history.insert(Entry(stage:"ping",result:detail,milliseconds:elapsed,
                                                      target:target,network:testRoute,state:result.outcome),at:0)
                     }
                     checking.remove(id)
@@ -270,10 +273,10 @@ struct SourcePrompt:Identifiable {
         if library.history.count > 1500 {library.history = Array(library.history.prefix(1500))}
     }
     func log(_ stage:String,_ result:String,_ start:TimeInterval = ProcessInfo.processInfo.systemUptime,
-             target:JournalTarget? = nil,network:String? = nil,attempt:UUID? = nil,state:String? = nil,duration:Int? = nil) {
+             target:JournalTarget? = nil,network:String? = nil,attempt:UUID? = nil,state:String? = nil,duration:Int? = nil,agent:JournalAgent? = nil) {
         let ms = duration ?? Int(max(0,ProcessInfo.processInfo.systemUptime-start)*1000)
         let node = target ?? (stage == "vpn.session" ? currentTarget : nil)
-        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network ?? path,attempt:attempt,state:state),at:0)
+        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network ?? path,attempt:attempt,state:state,agent:agent),at:0)
         trimHistory()
         save()
     }

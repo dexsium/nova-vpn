@@ -55,6 +55,19 @@ public struct JournalTarget:Codable,Equatable {
     }
 }
 
+public struct JournalAgent:Codable,Equatable {
+    public let name:String
+    public let id:String
+    public let port:Int
+    public var label:String { "Агент " + id + " · порт " + String(port) }
+    public init(origin:URL,certificate:Data?,name:String?) {
+        self.name = String((name ?? "Агент").prefix(64))
+        port = origin.port ?? 443
+        let identity = certificate ?? Data(origin.absoluteString.utf8)
+        id = SHA256.hash(data:identity).prefix(6).map { String(format:"%02X",$0) }.joined()
+    }
+}
+
 public struct Entry:Codable,Identifiable {
     public let id:UUID
     public let time:Date
@@ -63,19 +76,21 @@ public struct Entry:Codable,Identifiable {
     public let milliseconds:Int
     // Optional so an existing encrypted library still decodes after an upgrade.
     public let target:JournalTarget?
+    public let agent:JournalAgent?
     public let network:String?
     public var connection:JournalNetwork { JournalNetwork(snapshot:network) }
     public let attempt:UUID?
     public let state:String?
 
     public init(stage:String,result:String,milliseconds:Int,target:JournalTarget? = nil,
-                network:String? = nil,attempt:UUID? = nil,state:String? = nil) {
+                network:String? = nil,attempt:UUID? = nil,state:String? = nil,agent:JournalAgent? = nil) {
         id = UUID()
         time = Date()
         self.stage = stage
         self.result = result
         self.milliseconds = milliseconds
         self.target = target
+        self.agent = agent
         self.network = network
         self.attempt = attempt
         self.state = state
@@ -89,6 +104,11 @@ public struct Entry:Codable,Identifiable {
         case "tls":return "TLS агента"
         case "transport":return "Соединение с VPS"
         case "data":return "Контрольный запрос"
+        case "xray":return "Контроль HTTPS через Xray"
+        case "agent.session":return "Сеанс агента"
+        case "agent.probe":return "Запрос к агенту"
+        case "tcp.vpn":return "TCP при включённом VPN"
+        case "tcp.direct":return "Прямой TCP · Nova отключена"
         case "stop":return "Проверка остановлена"
         case "tcp":return "TCP · VPN-сервер"
         case "ping":return "Пинг TCP"
@@ -103,7 +123,7 @@ public struct Entry:Codable,Identifiable {
     public func matches(_ filter:String,connection selected:JournalNetwork? = nil) -> Bool {
         if let selected,connection != selected {return false}
         let term = filter.trimmingCharacters(in:.whitespacesAndNewlines)
-        let fields = [title,stage,result,network,target?.profile,target?.name,target?.address,target?.alias]
+        let fields:[String?] = [title,stage,result,network,target?.profile,target?.name,target?.address,target?.alias,agent?.name,agent?.id,attempt?.uuidString]
         return term.isEmpty || fields.compactMap{$0}.contains { $0.localizedCaseInsensitiveContains(term) }
     }
 }
@@ -120,6 +140,8 @@ public enum Journal {
                 var object:[String:Any] = ["schema":1,"id":e.id.uuidString,"ts":ts,"stage":e.stage,
                                            "result":e.result,"duration_ms":e.milliseconds]
                 object["node"] = e.target?.alias
+                object["agent_id"] = e.agent?.id
+                object["agent_port"] = e.agent?.port
                 object["network"] = e.network
                 object["network_type"] = e.connection.rawValue
                 object["attempt_id"] = e.attempt?.uuidString
@@ -133,7 +155,7 @@ public enum Journal {
             if e.connection == .unknown && !snapshot.hasPrefix(e.connection.label) {
                 snapshot = e.connection.label + " · " + snapshot
             }
-            let pieces:[String?] = [ts,attempt,e.title,e.target?.alias,snapshot,e.result,duration]
+            let pieces:[String?] = [ts,attempt,e.title,e.target?.alias,e.agent?.label,snapshot,e.result,duration]
             return pieces.compactMap{$0}.joined(separator:" · ")
         }.joined(separator:"\n")
     }

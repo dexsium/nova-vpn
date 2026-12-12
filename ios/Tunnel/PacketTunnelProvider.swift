@@ -83,6 +83,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        if messageData.first == 3, messageData.count == 42,
+           let tag = String(data:Data(messageData.dropFirst()),encoding:.utf8) {
+            queue.async {
+                guard let engine = self.engine else {completionHandler?(nil);return}
+                DispatchQueue.global(qos:.utility).async {
+                    let reply = engine.checkOutbound(tag)
+                    self.queue.async {completionHandler?(self.engine === engine ? reply : nil)}
+                }
+            }
+            return
+        }
         if messageData.first == 2, messageData.count <= 8193 {
             queue.async {
                 guard let engine = self.engine else {completionHandler?(nil);return}

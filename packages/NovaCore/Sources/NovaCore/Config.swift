@@ -61,9 +61,13 @@ extension Snapshot {
         case "tcp","raw": break
         default: throw ImportError.unsupported
         }
-        let outbound:Map = ["protocol":kind,"settings":settings,"streamSettings":stream]
+        let outbound:Map = ["tag":node.outboundTag,"protocol":kind,"settings":settings,"streamSettings":stream]
         return try JSONSerialization.data(withJSONObject:["log":["loglevel":"none"],"outbounds":[outbound]] as Map)
     }
+}
+
+extension Endpoint {
+    public var outboundTag:String { "nova-" + id.uuidString }
 }
 
 public final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

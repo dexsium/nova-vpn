@@ -11,7 +11,7 @@ extension Model {
         let target = JournalTarget(agent:agent.origin)
         let path = network + " · " + route
         let attempt = UUID()
-        log("agent.http","Проверка началась",target:target,network:path,attempt:attempt,state:"started")
+        log("agent.http","Системный маршрут iOS · проверка началась",target:target,network:path,attempt:attempt,state:"started",agent:agent.journal)
         agentTask = Task {
             defer {agentTask = nil}
             let start = ProcessInfo.processInfo.systemUptime
@@ -24,11 +24,12 @@ extension Model {
                 result = seen ? "Агент подтвердил получение запроса" : "Агент ответил без подтверждения события"
             } catch {
                 if Task.isCancelled {result = "Проверка остановлена";state = "cancelled"}
-                else if (error as? URLError)?.code == .timedOut {result = "Таймаут HTTPS";state = "timeout"}
-                else if case ImportError.denied = error {result = "Агент отклонил запрос. Проверьте привязку."}
-                else {result = "Нет подтверждения от агента"}
+                else {
+                    if (error as? URLError)?.code == .timedOut || (error as? AgentReply)?.TimedOut == true {state = "timeout"}
+                    result = agentFailure(error)
+                }
             }
-            log("agent.http",result,start,target:target,network:path,attempt:attempt,state:state)
+            log("agent.http","Системный маршрут iOS · " + result,start,target:target,network:path,attempt:attempt,state:state,agent:agent.journal)
         }
     }
 }
@@ -46,6 +47,7 @@ struct Diagnostics:View {
                         VStack(alignment:.leading,spacing:5) {
                             Text(sub.title).font(.caption).foregroundStyle(.secondary)
                             Text(node.name).font(.headline)
+                            Text(JournalTarget(sub,node).alias).font(.caption.monospaced())
                             Text(node.address).font(.subheadline.monospaced()).textSelection(.enabled)
                             Text(node.transport.uppercased()+" · "+node.security.uppercased()).font(.caption)
                         }
@@ -60,13 +62,16 @@ struct Diagnostics:View {
                         Button("Выбрать VPN-сервер") {tab = 1}
                     }
                 } header:{ Text("VPN-сервер") } footer:{
-                    Text("Сеть, DNS, TCP и контрольный HTTPS-запрос к выбранному агенту. При активном VPN запрос к агенту по IP выполняется через Xray.")
+                    Text("При включённом VPN Nova проверит cp.cloudflare.com через выбранный выход Xray. Сайт видит IP выхода. Агент проверяется отдельно по системному маршруту iOS. Пинг при включённом VPN может измерять только локальный туннель.")
                 }
+                NavigationLink("Сравнить узлы A → B → A") {ComparisonView()}
+                    .disabled(m.busy || m.agentTask != nil || m.diagnosticTask != nil)
                 ProbeSummary()
                 Button {tab = 3} label:{Label("Открыть журнал",systemImage:"list.bullet.rectangle")}
                 Section {
                     if let a = m.library.agent {
                         Text(a.title).font(.headline)
+                        Text(a.journal.label).font(.caption.monospaced())
                         Button(m.agentTask == nil ? "Проверить агента" : "Остановить проверку агента") {m.testAgent(path)}.disabled(m.diagnosticTask != nil)
                         if let e = m.library.history.first(where:{$0.stage == "agent.http" && $0.target == JournalTarget(agent:a.origin)}) {
                             EventResult(event:e)
@@ -105,7 +110,7 @@ struct AgentSettings:View {
                                 do {
                                     _ = try await a.call("device",verb:"DELETE")
                                     m.library.removeAgent(a)
-                                    m.log("agent.pair","Доступ отозван",target:JournalTarget(agent:a.origin),network:network)
+                                    m.log("agent.pair","Доступ отозван",target:JournalTarget(agent:a.origin),network:network,agent:a.journal)
                                 } catch {m.message = "Не удалось подтвердить отзыв."}
                             }
                         }
@@ -131,7 +136,7 @@ struct AgentSettings:View {
                                     guard let token = reply["token"] as? String,!token.isEmpty else {throw ImportError.invalid}
                                     a.token = token
                                     m.library.selectAgent(a)
-                                    m.log("agent.pair","Агент привязан",target:JournalTarget(agent:a.origin),network:network)
+                                    m.log("agent.pair","Агент привязан",target:JournalTarget(agent:a.origin),network:network,agent:a.journal)
                                     if m.sessionOnly {m.message = "Не удалось сохранить привязку на устройстве."}
                                 } catch {m.message = "Не удалось привязать агента. Проверьте HTTPS и срок действия QR-кода."}
                             }

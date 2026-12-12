@@ -10,6 +10,7 @@ struct PendingProbe:Codable,Identifiable {
     let time:Date
     let path:String
     let target:JournalTarget
+    let agent:JournalAgent?
 }
 
 private func lookup(_ host:String) async -> (String,String) {
@@ -32,26 +33,65 @@ private func lookup(_ host:String) async -> (String,String) {
     }.value
 }
 
+private struct ControlReply:Decodable {
+    let Stage:String
+    let Status:Int
+    let Tag:String
+}
+
+private func outboundCheck(_ tunnel:NETunnelProviderSession,tag:String) async -> (String,String) {
+    var request = Data([3])
+    request.append(contentsOf:tag.utf8)
+    let stream = AsyncStream<Data> { replies in
+        let deadline = Task {
+            try? await Task.sleep(nanoseconds:15_000_000_000)
+            if !Task.isCancelled {replies.finish()}
+        }
+        replies.onTermination = { _ in deadline.cancel() }
+        do {
+            try tunnel.sendProviderMessage(request) { data in
+                if let data {replies.yield(data)}
+                replies.finish()
+            }
+        } catch {replies.finish()}
+    }
+    for await bytes in stream {
+        guard let r = try? JSONDecoder().decode(ControlReply.self,from:bytes) else {break}
+        if r.Stage == "ok",r.Status == 204,r.Tag == tag {
+            return ("Выбранный outbound Xray · TLS проверен · HTTP 204","ok")
+        }
+        switch r.Stage {
+        case "selection":return ("Выбранный узел не совпал с активным outbound. Переподключите VPN.","unavailable")
+        case "tls":return ("Не завершён TLS контрольного сайта. Удалённый этап не установлен.","failed")
+        case "timeout":return ("Таймаут HTTPS через Xray","timeout")
+        case "response":return ("TLS подтверждён · нет полного ответа HTTPS","failed")
+        case "http":return ("Получен HTTP \(r.Status) · ожидался 204","failed")
+        default:return ("Передача через выбранный outbound не подтверждена","failed")
+        }
+    }
+    return ("Нет ответа от расширения VPN","unavailable")
+}
+
 extension Model {
     var diagnosticEntries:[Entry] {
         guard let t = currentTarget,let id = library.history.first(where:{$0.stage == "network.path" && $0.target == t})?.attempt else {return []}
         return library.history.filter { $0.attempt == id && $0.state != "started" }.reversed()
     }
-    func fullCheck(network:String,available:Bool) {
+    func fullCheck(network:String,available:Bool,attempt:UUID = UUID()) {
         if let task = diagnosticTask {task.cancel();return}
         guard let (sub,node) = current,canPing,!busy,!sub.revoked,agentTask == nil else {return}
         stopChecking()
         let target = JournalTarget(sub,node)
         let path = network + " · " + route
-        let attempt = UUID()
         let active = status == .connected
         let agent = library.agent
         let tunnel = manager?.connection as? NETunnelProviderSession
+        let snapshot = agent?.journal
         let clock = ProcessInfo.processInfo
         diagnosticTask = Task { @MainActor in
             defer {diagnosticTask = nil}
             @MainActor func record(_ stage:String,_ text:String,_ status:String,_ start:Double? = nil,_ elapsed:Int? = nil) {
-                log(stage,text,start ?? clock.systemUptime,target:target,network:path,attempt:attempt,state:status,duration:elapsed)
+                log(stage,text,start ?? clock.systemUptime,target:target,network:path,attempt:attempt,state:status,duration:elapsed,agent:snapshot)
             }
             @MainActor func stopped() -> Bool {
                 if Task.isCancelled {record("stop","Остановлено или изменился маршрут","cancelled");return true}
@@ -63,67 +103,65 @@ extension Model {
                 record("agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
                 return
             }
+            // This leg neither creates an agent session nor reads its credentials.
+            if active,let tunnel {
+                let sent = clock.systemUptime
+                record("xray","cp.cloudflare.com · HTTPS через выбранный outbound","started")
+                let (text,state) = await outboundCheck(tunnel,tag:node.outboundTag)
+                if stopped() {return}
+                record("xray",text,state,sent)
+            } else {
+                record("xray",active ? "Расширение VPN недоступно" : "Для проверки Xray подключите VPN",active ? "unavailable" : "skipped")
+            }
             let dns = clock.systemUptime
             record("dns","Получение адреса","started")
             let (summary,dnsState) = await lookup(node.host)
             if stopped() {return}
             record("dns",summary,dnsState,dns)
+            let tcpStage = active ? "tcp.vpn" : "tcp.direct"
             if dnsState != "failed" {
-                record("tcp","Открытие соединения","started")
+                record(tcpStage,"Открытие соединения","started")
                 let (_,value,ms) = await Latency.timed(node)
                 if stopped() {return}
                 latency[node.id] = value
-                record("tcp",value.summary,value.outcome,nil,ms)
-            } else {record("tcp","Нет адреса для TCP","skipped")}
+                record(tcpStage,value.detail(active:active,port:node.port),value.outcome,nil,ms)
+            } else {record(tcpStage,"Нет адреса для TCP","skipped")}
             guard let agent else {
                 record("agent.http","Агент не выбран. Для HTTPS и сверки с VPS привяжите его по QR.","skipped")
                 return
             }
-            guard !active || tunnel != nil else {record("transport","Расширение VPN недоступно","unavailable");return}
             let start = clock.systemUptime
-            record("transport",active ? "Проверка через Xray" : "Соединение с агентом","started")
-            let pending = PendingProbe(id:attempt,probe:UUID(),origin:agent.origin,time:Date(),path:path,target:target)
+            let system = "Системный маршрут iOS"
+            let pending = PendingProbe(id:attempt,probe:UUID(),origin:agent.origin,time:Date(),path:path,target:target,agent:snapshot)
+            record("agent.session",system + " · создание сеанса","started")
             do {
                 let info = try await agent.call("sessions",body:["session_id":attempt.uuidString])
                 if stopped() {return}
                 guard info["server_time"] is String else {throw ImportError.invalid}
-                record("transport","Агент создал сеанс HTTPS · "+(active ? "системный маршрут" : "до подключения VPN"),"ok",start)
-                let nonce = UUID().uuidString
-                let payload = ["session_id":attempt.uuidString,"probe_id":pending.probe.uuidString,"nonce":nonce]
-                var queue = library.pending ?? []
-                queue.append(pending)
-                library.pending = Array(queue.suffix(100))
-                let sent = clock.systemUptime
-                record("data","Контрольный запрос","started")
-                let response:[String:Any]
-                if agent.certificate != nil {
-                    let reply = try await agent.certified("probe",body:payload,tunnel:active ? tunnel : nil)
-                    if stopped() {return}
-                    guard reply.Stage == "ok" else {throw reply}
-                    if reply.TLS {record("tls",active ? "Сертификат агента проверен через Xray" : "Сертификат агента проверен","ok")}
-                    response = reply.Body?.dictionary ?? [:]
-                } else {
-                    response = try await agent.call("probe",body:payload)
-                    if stopped() {return}
-                    record("tls","HTTPS агента · системный маршрут","ok")
-                }
-                guard response["nonce"] as? String == nonce,response["probe_id"] as? String == pending.probe.uuidString else {throw ImportError.invalid}
-                record("data",active && agent.certificate != nil ? "Контрольный ответ через Xray совпал" : "Контрольный ответ HTTPS совпал","ok",sent)
+                record("agent.session",system + " · TLS подтверждён · HTTP 200","ok",start)
             } catch {
                 if stopped() {return}
-                let dispatched = library.pending?.contains(where:{$0.id == attempt}) == true
-                if let failure = error as? AgentReply {
-                    let stage = failure.Stage == "tls" ? "tls" : (failure.Stage == "connect" ? "transport" : "data")
-                    record(stage,failure.summary,failure.TimedOut ? "timeout" : "failed",start)
-                } else {
-                    record(dispatched ? "data" : "transport",dispatched ? "Нет проверенного ответа на контрольный запрос" : "Не удалось создать сеанс HTTPS. Проверка на VPS не отправлена.","failed",start)
-                }
-                if !dispatched {
-                    record("agent.http","Контрольный запрос не отправлен. Создание сеанса не подтверждено.","skipped")
-                    return
-                }
+                let state = (error as? AgentReply)?.TimedOut == true ? "timeout" : "failed"
+                record("agent.session",system + " · " + agentFailure(error),state,start)
+                record("agent.http","Сеанс не подтверждён · запрос агенту не отправлен","skipped")
+                return
             }
-            if stopped() {return}
+            let nonce = UUID().uuidString
+            let payload = ["session_id":attempt.uuidString,"probe_id":pending.probe.uuidString,"nonce":nonce]
+            var queue = library.pending ?? []
+            queue.append(pending)
+            library.pending = Array(queue.suffix(100))
+            let sent = clock.systemUptime
+            record("agent.probe",system + " · запрос агенту","started")
+            do {
+                let response = try await agent.call("probe",body:payload)
+                if stopped() {return}
+                guard response["nonce"] as? String == nonce,response["probe_id"] as? String == pending.probe.uuidString else {throw ImportError.invalid}
+                record("agent.probe",system + " · TLS подтверждён · HTTP 200 · контрольный ответ совпал","ok",sent)
+            } catch {
+                if stopped() {return}
+                record("agent.probe",system + " · " + agentFailure(error),(error as? AgentReply)?.TimedOut == true ? "timeout" : "failed",sent)
+            }
             await reconcile(pending,agent:agent,initial:true)
         }
     }
@@ -136,7 +174,7 @@ extension Model {
         Task {
             defer {reconciling = false}
             for p in items.prefix(5) {
-                guard let a = library.agents.first(where:{$0.origin == p.origin}) else {continue}
+                guard let a = library.agents.first(where:{$0.origin == p.origin && (p.agent == nil || p.agent?.id == $0.journal.id)}) else {continue}
                 await reconcile(p,agent:a,initial:false)
             }
         }
@@ -165,12 +203,12 @@ extension Model {
                         text = "У агента нет события приёма. Место потери неизвестно."
                     }
                 }
-            } catch {}
+            } catch {text += " · " + agentFailure(error)}
         }
         guard library.pending?.contains(where:{$0.id == p.id}) == true else {return}
         if done {library.pending?.removeAll{$0.id == p.id}}
         if initial || done {
-            log("agent.http",text,target:p.target,network:p.path,attempt:p.id,state:result)
+            log("agent.http","Сверка · системный маршрут iOS · " + text,target:p.target,network:p.path,attempt:p.id,state:result,agent:p.agent)
         }
     }
 }

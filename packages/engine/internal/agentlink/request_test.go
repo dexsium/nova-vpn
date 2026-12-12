@@ -48,7 +48,8 @@ func TestVerifyPinnedAgent(t *testing.T) {
 	}
 	leaf.SerialNumber = big.NewInt(2)
 	other, _ := x509.CreateCertificate(rand.Reader, leaf, leaf, &key.PublicKey, key)
-	if check(other).Stage != "tls" {
+	if bad := check(other); bad.Stage != "tls" || bad.TLS || !bad.TLSStarted || bad.Domain != "x509" || bad.Code != "UnknownAuthority" || bad.Source == "" {
+		t.Log(bad)
 		t.Fatal("did not reject another certificate")
 	}
 }

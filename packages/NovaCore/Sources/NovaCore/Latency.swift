@@ -34,6 +34,11 @@ public enum Latency: Equatable, Sendable {
         }
     }
 
+    public func detail(active:Bool,port:Int) -> String {
+        let mode = active ? "VPN включён · доступность удалённого порта не подтверждена" : "Прямой TCP при отключённой Nova"
+        return mode + " · порт \(port) · " + summary
+    }
+
     /// Measures the connection handshake, including name resolution. No payload is sent.
     public static func measure(host:String, port:Int) async -> Latency {
         guard let value = UInt16(exactly:port), let number = NWEndpoint.Port(rawValue:value) else {return .failed}

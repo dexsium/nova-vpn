@@ -14,6 +14,7 @@ struct Agent:Codable {
     var token:String
     var certificate:Data?
     var name:String?
+    var journal:JournalAgent { JournalAgent(origin:origin,certificate:certificate,name:name) }
     var title:String { (name.map {String($0.prefix(42))+" · "} ?? "")+(origin.host ?? "") }
     func payload(_ path:String,verb:String = "POST",body:[String:String]) throws -> Data {
         guard let certificate,let ip = origin.host,origin.port == 17892 else {throw ImportError.invalid}
@@ -51,7 +52,8 @@ struct Agent:Codable {
         let session = URLSession(configuration:.ephemeral)
         defer { session.invalidateAndCancel() }
         let (bytes,response) = try await session.bytes(for:req,delegate:NoRedirect())
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ImportError.denied }
+        guard let http = response as? HTTPURLResponse else {throw ImportError.invalid}
+        guard http.statusCode == 200 else {throw NSError(domain:"Nova.HTTP",code:http.statusCode)}
         var data = Data()
         for try await byte in bytes { guard data.count < 65536 else { throw ImportError.limit };data.append(byte) }
         guard let json = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw ImportError.invalid }
@@ -68,6 +70,8 @@ struct Agent:Codable {
     }
 }
 struct AgentReply:Decodable,Error {
+    let Source,Domain,Code:String?
+    let TCP,TLSStarted:Bool?
     let Stage:String
     let Status:Int
     let TLS:Bool
@@ -75,14 +79,36 @@ struct AgentReply:Decodable,Error {
     let TimedOut:Bool
     let Body:AgentBody?
     var summary:String {
+        var parts = [reason]
+        if TCP == true {parts.append("TCP сокет открыт")}
+        if TLS {parts.append("TLS подтверждён")}
+        else if TLSStarted == true {parts.append("TLS начат")}
+        if Status > 0 {parts.append("HTTP \(Status)")}
+        else if FirstByte {parts.append("Получен первый байт")}
+        if TCP != true && !TLS && Status == 0 {parts.append("Удалённый этап не установлен")}
+        parts.append("Источник " + (Source ?? "неизвестен"))
+        parts.append("Домен " + (Domain ?? "неизвестен"))
+        parts.append("Код " + (Code ?? "неизвестен"))
+        return parts.joined(separator:" · ")
+    }
+    private var reason:String {
         switch Stage {
         case "connect":return "Нет соединения с агентом"
         case "tls":return "Не завершено TLS-соединение с агентом"
-        case "http":return "Ответ агента HTTP \(Status)"
+        case "http":return "Запрос отклонён"
         case "response":return "Нет полного ответа от агента"
         default:return "Проверьте параметры привязки агента"
         }
     }
+}
+func agentFailure(_ error:Error) -> String {
+    if let reply = error as? AgentReply {return reply.summary}
+    let e = error as NSError
+    let safeDomains = ["Nova.HTTP",NSURLErrorDomain,NSPOSIXErrorDomain,NSCocoaErrorDomain,NEVPNErrorDomain]
+    let domain = safeDomains.contains(e.domain) ? e.domain : "Nova"
+    let stage = domain == "Nova.HTTP" ? "TLS подтверждён · HTTP \(e.code)" : "Точный этап недоступен"
+    let source = domain == NSURLErrorDomain || domain == "Nova.HTTP" ? "URLSession" : "Nova / iOS"
+    return "\(stage) · Источник \(source) · Домен \(domain) · Код \(e.code)"
 }
 struct AgentBody:Decodable {
     struct Event:Decodable {let probe_id:String;let phase:String}

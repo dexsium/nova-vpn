@@ -5,8 +5,6 @@ struct ProbeSummary:View {
     @EnvironmentObject var m:Model
     var body:some View {
         let events = m.diagnosticEntries
-        let first = events.first {["failed","timeout","unavailable"].contains($0.state ?? "")}
-        let last = events.prefix { $0.id != first?.id }.last { $0.state == "ok" }
         if !events.isEmpty {
             Section {
                 if let id = events.first?.attempt {
@@ -19,11 +17,14 @@ struct ProbeSummary:View {
                     }
                 }
                 if m.diagnosticTask != nil {ProgressView("Идёт проверка…")}
-                if let first {
-                    Text("Первый сбой или пробел в данных · "+first.title).font(.headline)
-                    Text(first.result)
+                if let agent = events.first?.agent {
+                    Text(agent.name + " · " + agent.label).font(.caption)
+                } else if events.contains(where:{$0.stage == "transport"}) {
+                    Text("В этой записи выбор агента не сохранён.").font(.caption)
                 }
-                if let last { Text("Подтверждено · "+last.title).font(.subheadline) }
+                if let control = events.last(where:{$0.stage == "xray"}) {
+                    Text(control.state == "ok" ? "Xray · передача подтверждена" : "Xray · передача не подтверждена").font(.headline)
+                }
                 ForEach(events.filter {$0.stage != "agent.http"}) {e in
                     VStack(alignment:.leading,spacing:4) {
                         Text(e.title).font(.caption).foregroundStyle(.secondary)

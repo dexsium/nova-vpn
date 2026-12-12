@@ -138,7 +138,7 @@ struct ServerRow: View {
             Button { m.measure([node]) } label:{
                 if m.checking.contains(node.id) { ProgressView().controlSize(.small) }
                 else {
-                    Text(m.latency[node.id]?.label ?? "Пинг")
+                    Text((m.idle ? "" : "VPN · ") + (m.latency[node.id]?.label ?? "Пинг"))
                         .font(.subheadline.monospacedDigit().weight(.medium))
                         .foregroundStyle(color).padding(.horizontal,10).padding(.vertical,7)
                         .background(color.opacity(0.12),in:Capsule())
