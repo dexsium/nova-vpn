@@ -122,7 +122,7 @@ struct SourcePrompt:Identifiable {
         checking.removeAll()
     }
     func measure(_ endpoints:[Endpoint]) {
-        let nodes = endpoints.filter {$0.kind != "hysteria2"}
+        let nodes = endpoints.filter {$0.supportsTCPProbe}
         guard canPing,!busy,!nodes.isEmpty else {return}
         stopChecking()
         measurementStatus = status
@@ -201,7 +201,9 @@ struct SourcePrompt:Identifiable {
     var state:String {
         if switching {return "Переключение сервера…"}
         switch status {
-        case .connected:return "Туннель запущен · связь не подтверждена"
+        case .connected:
+            if current?.1.isRTC == true {return "olcRTC · туннель запущен. Для проверки выхода откройте «Проверка»."}
+            return "Туннель запущен · связь не подтверждена"
         case .connecting:return "Подключение"
         case .reasserting:return "Переподключение"
         case .disconnecting:return "Отключение"
@@ -447,7 +449,7 @@ struct SourcePrompt:Identifiable {
             try await m.loadFromPreferences()
             manager = m
             if let former,UUID(uuidString:former) != nil { try? Vault.remove(former) }
-            log("vpn.session","Запуск расширения")
+            log("vpn.session",node.isRTC ? "olcRTC · подключение к комнате " + (node.options["provider"] ?? "") : "Запуск расширения")
             guard let session = m.connection as? NETunnelProviderSession else { throw CocoaError(.featureUnsupported) }
             // Only a locally generated single outbound goes over Apple's per-launch channel.
             // The persistent VPN profile contains only the opaque ID.

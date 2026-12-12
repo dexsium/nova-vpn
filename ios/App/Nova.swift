@@ -67,6 +67,7 @@ struct Privacy:View {
                 Text("При проверке Xray по вашей команде приложение отправляет запрос HTTPS на cp.cloudflare.com через выбранный узел. Cloudflare видит адрес выхода. Ссылка подписки, ID устройства и данные агента не отправляются.")
             }
             Section("По желанию") {
+                Text("При подключении olcRTC сервис видеосвязи видит IP и участие в комнате. Выходной сервер видит сетевые назначения. Для подключения используются ссылка комнаты и общий ключ из профиля. Эти данные исключены из экспорта журнала.")
                 Text("В разделе «Тесты» адрес разрешает системная служба DNS. Сервер видит IP подключения и переданное имя SNI. Обычный HTTP передаётся открыто. Адреса и SNI сохраняются в локальной истории и исключены из экспорта.")
                 Text("Для провайдеров с лимитом устройств Nova может передавать случайный ID установки (HWID) только с вашего разрешения. У каждого HTTPS-источника свой ID. Отключение передачи не удаляет устройство на сервере.")
                 Text("После привязки и запуска проверки сервер диагностики получает случайные идентификаторы и время запроса. История хранится 24 часа, доступ устройства — до отзыва. Журналы посещений не отправляются.")
@@ -231,7 +232,7 @@ struct Servers:View {
                 NavigationStack {
                     Form {
                         Section {
-                            TextField("https://…",text:$input,axis:.vertical)
+                            TextField("https://… или olcrtc://…",text:$input,axis:.vertical)
                                 .lineLimit(2...5).textInputAutocapitalization(.never)
                                 .keyboardType(.URL).autocorrectionDisabled().privacySensitive()
                             PasteButton(payloadType:String.self) { strings in
@@ -243,6 +244,9 @@ struct Servers:View {
                             }
                         } header: { Text("Ссылка подписки или узла") } footer: {
                             Text("Ссылка видна целиком и может содержать ключ доступа. Не показывайте её посторонним.")
+                        }
+                        NavigationLink { RTCImport(onAdd:load) } label:{
+                            Label("Подключение olcRTC",systemImage:"video")
                         }
                         Button("Открыть файл") {file = true}
                         Button("Сканировать QR") {scan = true}.disabled(!DataScannerViewController.isSupported || !DataScannerViewController.isAvailable)

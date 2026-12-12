@@ -75,7 +75,7 @@ struct SubscriptionSummary: View {
                 } label:{
                     Image(systemName:count == 0 ? "waveform.path.ecg" : "stop.fill")
                         .frame(width:44,height:44).background(.indigo.opacity(0.13),in:Circle())
-                }.disabled(!m.canPing || m.busy || sub.revoked || sub.snapshot.nodes.allSatisfy {$0.kind == "hysteria2"} || (!m.checking.isEmpty && count == 0))
+                }.disabled(!m.canPing || m.busy || sub.revoked || sub.snapshot.nodes.allSatisfy({!$0.supportsTCPProbe}) || (!m.checking.isEmpty && count == 0))
                     .accessibilityLabel(count == 0 ? "Проверить пинг" : "Остановить проверку")
             }.buttonStyle(.borderless)
             if !usage.isEmpty { Text(usage).font(.footnote) }
@@ -135,7 +135,9 @@ struct ServerRow: View {
                     }
                     Button("Отмена",role:.cancel){}
                 } message:{Text("Во время переподключения трафик может идти вне VPN. Если новый сервер не ответит, VPN останется отключён.")}
-            if node.kind == "hysteria2" {
+            if node.isRTC {
+                Label("RTC",systemImage:"video").font(.caption).foregroundStyle(.indigo)
+            } else if node.kind == "hysteria2" {
                 Text("UDP").font(.caption).foregroundStyle(.secondary)
             } else {
                 Button { m.measure([node]) } label:{

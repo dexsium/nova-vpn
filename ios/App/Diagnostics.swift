@@ -222,6 +222,7 @@ struct Settings:View {
             NavigationLink("Агенты диагностики") {AgentSettings()}
             NavigationLink("Конфиденциальность") {Privacy()}
             Text("Xray 26.3.27")
+            Text("olcRTC 0.17.0")
         }.navigationTitle("Настройки")
     }
 }

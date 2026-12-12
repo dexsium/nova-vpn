@@ -17,8 +17,8 @@ struct ConfigurationTest:View {
     }
     private func add() {
         let input = link.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !input.contains(where:{$0.isWhitespace}),
-              ["vless://","vmess://","trojan://","ss://","hy2://","hysteria2://"].contains(where:{input.hasPrefix($0)}) else {
+        guard input.hasPrefix("olcrtc://") || !input.contains(where:{$0.isWhitespace}),
+              ["olcrtc://","vless://","vmess://","trojan://","ss://","hy2://","hysteria2://"].contains(where:{input.hasPrefix($0)}) else {
             note = "Вставьте одну ссылку VPN-конфигурации."
             return
         }
@@ -58,7 +58,7 @@ struct ConfigurationTest:View {
                 SecureField("Ссылка на один сервер",text:$link)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Сохранить в подписках и выбрать") {add()}.disabled(link.isEmpty || locked)
-                Text("VLESS, VMess, Trojan, Shadowsocks или Hysteria 2. Ссылка хранится в библиотеке Nova.").font(.footnote)
+                Text("VLESS, VMess, Trojan, Shadowsocks, Hysteria 2 или olcRTC. Ссылка хранится в библиотеке Nova.").font(.footnote)
             }
             if let note {Text(note).foregroundStyle(.orange)}
         } header:{Text("Конфигурация")}

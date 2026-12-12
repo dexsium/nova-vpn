@@ -42,11 +42,17 @@ func Start(config []byte) (*Tunnel, error) {
 		debug.SetMemoryLimit(24 << 20)
 		debug.SetGCPercent(40)
 	}
-	instance, e := core.StartInstance("json", config)
+	ctx, cancel := context.WithCancel(context.Background())
+	outbound, e := prepareOutbound(ctx, cancel, config)
 	if e != nil {
+		cancel()
+		return nil, e
+	}
+	instance, e := core.StartInstance("json", outbound)
+	if e != nil {
+		cancel()
 		return nil, errors.New("core configuration rejected")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
 	link := channel.New(256, 1280, "")
 	t := &Tunnel{ctx: ctx, cancel: cancel, core: instance, stack: s, link: link, slots: make(chan struct{}, 128)}

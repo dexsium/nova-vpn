@@ -26,7 +26,7 @@ public struct Endpoint: Codable, Identifiable, Hashable {
     public let authRef: UUID
     public let restriction: String?
     public var id: UUID { authRef }
-    public var address: String { (host.contains(":") ? "[\(host)]" : host) + ":\(port)" }
+    public var address: String { if isRTC {return host};return (host.contains(":") ? "[\(host)]" : host) + ":\(port)" }
 }
 public struct Snapshot: Codable {
     public var nodes: [Endpoint] = []
@@ -157,7 +157,13 @@ public enum SubscriptionParser {
                     }
                     continue
                 }
-                do { try add(uri(line)) }
+                do {
+                    if line.hasPrefix("olcrtc://") {
+                        let (node,key) = try RTCService.parse(line)
+                        result.nodes.append(node)
+                        result.credentials[node.id] = key
+                    } else {try add(uri(line))}
+                }
                 catch ImportError.limit { throw ImportError.limit }
                 catch { result.skipped += 1 }
                 guard result.nodes.count + result.skipped <= 2000 else { throw ImportError.limit }

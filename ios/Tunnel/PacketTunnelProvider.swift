@@ -50,7 +50,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                             // temporary objects per read, even when the tunnel lives for hours.
                             while true {
                                 let ok = autoreleasepool { () -> Bool in
-                                    guard let packet = core.read(), !packet.isEmpty else {return false}
+                                    guard let packet = core.read(), !packet.isEmpty else {
+                                        self?.queue.async { [weak self] in
+                                            guard let self,self.engine === core else {return}
+                                            core.stop()
+                                            self.engine = nil
+                                            self.cancelTunnelWithError(NSError(domain:"Nova.Core",code:2))
+                                        }
+                                        return false
+                                    }
                                     let family = packet[0] >> 4 == 6 ? AF_INET6 : AF_INET
                                     guard let self else {core.stop();return false}
                                     return self.queue.sync {

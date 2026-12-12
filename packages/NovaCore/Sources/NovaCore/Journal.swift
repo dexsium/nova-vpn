@@ -49,7 +49,9 @@ public struct JournalTarget:Codable,Equatable {
         address = node.address
         profile = String(sub.title.prefix(160))
         // Subscription UUID is local and stable across refresh. Do not hash the access key.
-        let seed = [sub.id.uuidString,node.name,node.address,node.transport,node.security].joined(separator:"\u{0}")
+        var fields = [sub.id.uuidString,node.name,node.address,node.transport,node.security]
+        if node.isRTC {fields.append(node.options["room"] ?? "")}
+        let seed = fields.joined(separator:"\u{0}")
         let tag = SHA256.hash(data:Data(seed.utf8)).prefix(5).map { String(format:"%02X",$0) }.joined()
         alias = "Узел " + tag
     }
@@ -102,6 +104,7 @@ public struct Entry:Codable,Identifiable {
     public var title:String {
         switch stage {
         case "inspection":return "Тест с iPhone"
+        case "rtc":return "Видеосвязь · olcRTC"
         case "network.path":return "Сеть iPhone"
         case "network.change":return "Смена сети"
         case "dns":return "DNS сервера"

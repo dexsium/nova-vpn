@@ -124,7 +124,9 @@ extension Model {
             if stopped() {return}
             record("dns",summary,dnsState,dns)
             let tcpStage = active ? "tcp.vpn" : "tcp.direct"
-            if node.kind == "hysteria2" {
+            if node.isRTC {
+                record("rtc","olcRTC · " + (node.options["provider"] ?? "") + " · TCP-пинг сайта не измеряет туннель. Результат выхода указан в проверке HTTPS через Xray.","skipped")
+            } else if node.kind == "hysteria2" {
                 record(tcpStage,"Hysteria 2 использует QUIC поверх UDP. Проверяйте через Xray.","skipped")
             } else if dnsState != "failed" {
                 record(tcpStage,"Открытие соединения","started")
