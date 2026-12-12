@@ -18,6 +18,17 @@ mkdir "$stage/Payload"
 app="$stage/Payload/NovaVPN.app"
 ditto "$root/.cache/Derived/Build/Products/Release-iphoneos/NovaVPN.app" "$app"
 ext="$app/PlugIns/PacketTunnel.appex"
+python3 - "$app/Info.plist" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    info = plistlib.load(source)
+key = "UISupportedInterfaceOrientations"
+for field in [key] + [name for name in info if name.startswith(key + "~")]:
+    if info.get(field) != ["UIInterfaceOrientationPortrait"]:
+        sys.exit(f"Expected portrait only in {field}, got {info.get(field)!r}")
+PY
 mkdir -p "$app/Frameworks"
 cp NovaVPN.entitlements "$app/"
 cp PacketTunnel.entitlements "$ext/"

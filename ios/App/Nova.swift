@@ -20,7 +20,9 @@ struct Root: View {
     @State var tab = 0
     var body: some View {
         Group {
-            if m.library.accepted {
+            if m.restoring {
+                ProgressView("Открываем библиотеку…")
+            } else if m.library.accepted {
                 TabView(selection:$tab) {
                     Home(tab:$tab).tabItem { Label("VPN",systemImage:"power") }.tag(0)
                     Servers(tab:$tab).tabItem { Label("Подписки",systemImage:"server.rack") }.tag(1)
@@ -33,8 +35,13 @@ struct Root: View {
             } else {
                 NavigationStack {
                     Privacy().safeAreaInset(edge:.bottom) {
-                        Button("Продолжить") { m.library.accepted = true;m.save() }
-                            .buttonStyle(.borderedProminent).controlSize(.large).padding().disabled(m.locked)
+                        VStack(spacing:12) {
+                            if let notice = m.storageNotice {
+                                Text(notice).font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Button("Продолжить") { m.library.accepted = true;m.save() }
+                                .buttonStyle(.borderedProminent).controlSize(.large)
+                        }.padding().background(.regularMaterial)
                     }
                 }
             }
@@ -71,6 +78,10 @@ struct Home:View {
                             .padding(12).background(.indigo.opacity(0.08),in:Circle())
                     }.disabled(m.busy || m.status == .disconnecting).accessibilityLabel(m.idle ? "Подключить" : "Отключить")
                     Text(m.busy ? "Подготовка" : m.state).font(.headline).multilineTextAlignment(.center)
+                    if let notice = m.vpnNotice {
+                        Label(notice,systemImage:"exclamationmark.triangle")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                     if let date = m.since { Text(date,style:.timer).monospacedDigit() }
                     Button {tab = 1} label:{
                         HStack {
@@ -113,6 +124,9 @@ struct Servers:View {
     var body:some View {
         NavigationStack {
             List {
+                if let notice = m.storageNotice {
+                    Label(notice,systemImage:"lock.shield").font(.footnote)
+                }
                 if m.busy { Button("Остановить") { work?.cancel() } }
                 if m.library.records.isEmpty {
                     Button("Добавить подписку") { add = true }

@@ -30,7 +30,12 @@ struct Entry: Codable, Identifiable {
     @Published var since:Date?
     @Published var diagnostic = ""
     var manager:NETunnelProviderManager?
-    var locked = false
+    @Published private(set) var restoring = true
+    @Published private(set) var storageNotice:String?
+    @Published private(set) var vpnNotice:String?
+    private var libraryScope:Vault.Scope?
+    private var preferencesLoaded = false
+    var sessionOnly:Bool { !restoring && libraryScope == nil }
     var lastState:NEVPNStatus?
     var current:(Subscription,Endpoint)? {
         for sub in library.records {
@@ -49,23 +54,58 @@ struct Entry: Codable, Identifiable {
         }
     }
     var idle:Bool { status == .invalid || status == .disconnected }
+    private func openLibrary(_ scope:Vault.Scope) throws -> Library? {
+        let data:Data
+        do { data = try Vault.read("library",scope:scope) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+        return try JSONDecoder().decode(Library.self,from:data)
+    }
+    private func temporary(_ error:Error) {
+        libraryScope = nil
+        let detail:String
+        if case Vault.Failure.keychain(let code) = error {
+            detail = "Нет доступа к ключу в Keychain (код \(code))."
+        } else {
+            detail = "Не удалось открыть или сохранить защищённую библиотеку."
+        }
+        storageNotice = detail + " Изменения доступны только до закрытия приложения. Сохранённые данные не перезаписываются."
+        vpnNotice = "Для запуска VPN нужно восстановить доступ к хранилищу."
+    }
     func restore() async {
+        guard restoring else { return }
         do {
-            if FileManager.default.fileExists(atPath:try Vault.folder().appendingPathComponent("library").path) {
-                library = try JSONDecoder().decode(Library.self,from:Vault.read("library"))
+            var shared:URL?
+            do { shared = try Vault.folder(.shared).appendingPathComponent("library") }
+            catch Vault.Failure.missingGroup {
+                vpnNotice = "Нет доступа к общей папке VPN. При подписи приложения и PacketTunnel проверьте App Group \(Vault.group)."
             }
-        } catch { locked = true; message = "Хранилище недоступно. Проверьте App Groups и Keychain Sharing при подписи." }
+            let local = try Vault.folder(.local).appendingPathComponent("library")
+            let location = try LibraryLocation.choose(shared:shared,local:local)
+            let scope:Vault.Scope = location == .shared ? .shared : .local
+            library = try openLibrary(scope) ?? Library()
+            libraryScope = scope
+            if vpnNotice != nil {
+                storageNotice = "Подписки можно добавлять и просматривать. Они хранятся зашифрованными на этом iPhone. Для VPN нужна общая папка приложения и расширения."
+            }
+        } catch { temporary(error) }
+        restoring = false
+        await loadPreferences()
+    }
+    private func loadPreferences() async {
         do {
             manager = try await NETunnelProviderManager.loadAllFromPreferences().first {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == provider
             }
+            preferencesLoaded = true
             sync()
-        } catch { message = "iOS не разрешила загрузить VPN-профиль. Проверьте права подписи." }
+        } catch {
+            if vpnNotice == nil { vpnNotice = "iOS не разрешила загрузить VPN-профиль. Проверьте право Network Extensions при подписи." }
+        }
     }
     func save() {
-        guard !locked else { return }
-        do { try Vault.put(JSONEncoder().encode(library),id:"library") }
-        catch { message = "Не удалось сохранить данные. Проверьте права общей группы." }
+        guard let scope = libraryScope else { return }
+        do { try Vault.put(JSONEncoder().encode(library),id:"library",scope:scope) }
+        catch { temporary(error) }
     }
     func log(_ stage:String,_ result:String,_ start:TimeInterval = ProcessInfo.processInfo.systemUptime) {
         library.history.removeAll { $0.time < Date().addingTimeInterval(-604800) }
@@ -93,7 +133,7 @@ struct Entry: Codable, Identifiable {
         }
     }
     func load(_ input:String, replacing old:Subscription? = nil) async {
-        guard !busy,!locked else { return }
+        guard !busy,!restoring else { return }
         busy = true;defer { busy = false }
         let start = ProcessInfo.processInfo.systemUptime
         do {
@@ -114,7 +154,7 @@ struct Entry: Codable, Identifiable {
         }
     }
     func toggle() async {
-        guard !busy,!locked else { return }
+        guard !busy,!restoring else { return }
         busy = true;defer { busy = false }
         do {
             if !idle {
@@ -125,6 +165,8 @@ struct Entry: Codable, Identifiable {
                 manager?.connection.stopVPNTunnel()
                 sync();return
             }
+            if let vpnNotice { message = vpnNotice; return }
+            guard preferencesLoaded else { message = "Загружаются настройки VPN. Повторите попытку.";return }
             guard let (record,node) = current,!record.revoked else { message = "Сначала выберите доступный узел.";return }
             let data = try record.snapshot.configuration(for:node)
             let m = manager ?? NETunnelProviderManager()
@@ -157,7 +199,7 @@ struct Entry: Codable, Identifiable {
         guard idle,!busy else {return}
         busy = true;defer { busy = false }
         do {
-            if let m = manager, let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
+            if vpnNotice == nil, let m = manager, let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
                 try await m.removeFromPreferences()
                 manager = nil
                 try? Vault.remove(id)

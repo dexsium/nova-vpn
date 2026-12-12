@@ -22,6 +22,12 @@ with zipfile.ZipFile(path) as ipa:
         versions.add((info['CFBundleShortVersionString'],info['CFBundleVersion']))
         assert info['CFBundleExecutable'] == name
         assert info['CFBundleSupportedPlatforms'] == ['iPhoneOS']
+        if name == 'NovaVPN' and int(info['CFBundleVersion']) >= 2:
+            orientations = 'UISupportedInterfaceOrientations'
+            assert info[orientations] == ['UIInterfaceOrientationPortrait']
+            assert all(value == info[orientations] for key, value in info.items()
+                       if key.startswith(orientations + '~'))
+            print('Portrait only')
         rights = ipa.read(prefix+name+'.entitlements')
         assert plistlib.loads(rights) == plistlib.loads((pathlib.Path(__file__).resolve().parents[1]/'ios'/(name+'.entitlements')).read_bytes())
         assert 'packet-tunnel-provider' in plistlib.loads(rights)['com.apple.developer.networking.networkextension']

@@ -124,7 +124,8 @@ struct Settings:View {
         NavigationStack {
             Form {
                 Section("VPN") {
-                    Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}
+                    Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil)
+                    if let notice = m.vpnNotice { Text(notice).font(.footnote) }
                 }
                 Section("Сервер диагностики") {
                     if let a = m.library.agent {
@@ -135,6 +136,8 @@ struct Settings:View {
                                 catch {m.message = "Не удалось подтвердить отзыв."}
                             }
                         }
+                    } else if m.sessionOnly {
+                        Text("Для привязки устройства нужен доступ к защищённому хранилищу.")
                     } else {
                         Text("Необязательно. Сервер получает случайные идентификаторы диагностики и время запроса. Срок хранения — 24 часа.")
                         Button("Привязать по QR") {scan = true}.disabled(!DataScannerViewController.isSupported || !DataScannerViewController.isAvailable)

@@ -1,5 +1,7 @@
 # Nova VPN
 
+Во всех последующих сборках разрешена только книжная ориентация (UIInterfaceOrientationPortrait). Не включай альбомные ориентации и перевёрнутый портрет. Проверяй итоговый Info.plist приложения перед упаковкой IPA.
+
 Единственный способ поставки приложения — GitHub Actions, macOS и Xcode, Release, generic/platform=iOS, arm64, CODE_SIGNING_ALLOWED=NO и CODE_SIGNING_REQUIRED=NO. Никаких сертификатов, профилей, автоматической подписи, Ad Hoc, TestFlight, App Store Connect и публикации в App Store.
 
 Собирай ровно один неподписанный NovaVPN-v1.0.0-b001.ipa с фактической версией и автоматически растущим номером сборки в формате bNNN. Не удаляй Network Extension, PacketTunnel.appex, ядро, App Groups, Keychain Sharing и исходные entitlements обоих targets. В Payload/NovaVPN.app должны быть Info.plist, NovaVPN, Frameworks/ и PlugIns/PacketTunnel.appex/.
