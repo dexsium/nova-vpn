@@ -1,6 +1,6 @@
 # Nova VPN
 
-В разработке. Клиент подписок для iPhone и независимый агент диагностики на Go. Готовой сборки VPN пока нет.
+Клиент подписок для iPhone и независимый агент диагностики на Go. В разработке. Сборка Unsigned iPhone формирует один неподписанный IPA для физических устройств. Для установки потребуются права Network Extension, App Groups и Keychain Sharing у обоих компонентов. Ограничения описаны в STATUS.md.
 
 - Проверка сервера — `cd server && go test -race ./...`
 - Swift — `swift test --package-path packages/NovaCore` на macOS.
