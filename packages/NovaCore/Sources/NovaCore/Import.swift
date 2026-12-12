@@ -13,7 +13,7 @@ public enum ImportError: LocalizedError {
         case .redirect: return "Перенаправление остановлено. Проверьте новый адрес."
         case .http(let code): return "Ошибка HTTP \(code)"
         case .unsupported: return "Формат или параметры не поддерживаются."
-        case .deviceRequired: return "Провайдер требует идентификатор устройства (HWID). В этой версии Nova VPN не передаёт его."
+        case .deviceRequired: return "Провайдер требует ID установки (HWID). Для получения серверов обновите подписку по исходной HTTPS-ссылке."
         case .deviceLimit: return "Достигнут лимит устройств подписки. Управление устройствами доступно у провайдера."
         }
     }

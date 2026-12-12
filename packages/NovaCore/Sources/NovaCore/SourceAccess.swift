@@ -1,0 +1,65 @@
+import Foundation
+
+/// Stored only inside the encrypted library. Never derived from the phone's hardware or signing identity.
+public struct SourceAccess: Codable {
+    private struct Grant: Codable {
+        let id:UUID
+        var enabled:Bool
+    }
+    private var grants:[String:Grant] = [:]
+    public init() {}
+
+    public static func origin(_ url:URL) -> String? {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil, url.fragment == nil,
+              let host = url.host?.lowercased(), !host.isEmpty, !host.contains("%"),
+              (1...65535).contains(url.port ?? 443) else {return nil}
+        let domain = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        let port = url.port ?? 443
+        return "https://" + domain + (port == 443 ? "" : ":\(port)")
+    }
+
+    public var allowedOrigins:[String] {
+        grants.filter { $0.value.enabled }.keys.sorted()
+    }
+    public func allowed(_ url:URL) -> Bool {
+        guard let origin = Self.origin(url) else {return false}
+        return grants[origin]?.enabled == true
+    }
+    public mutating func authorize(_ url:URL) {
+        guard let origin = Self.origin(url) else {return}
+        grants[origin] = Grant(id:grants[origin]?.id ?? UUID(),enabled:true)
+    }
+    public mutating func revoke(_ origin:String) {
+        // Keep the random value disabled so that re-enabling does not consume another device slot.
+        grants[origin]?.enabled = false
+    }
+
+    func request(for url:URL, previous:Subscription?) throws -> URLRequest {
+        guard let origin = Self.origin(url) else {throw ImportError.invalid}
+        var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
+        request.setValue("NovaVPN/1.0.0 (iOS)",forHTTPHeaderField:"User-Agent")
+        let grant = grants[origin]
+        if let grant,grant.enabled {
+            request.setValue(grant.id.uuidString,forHTTPHeaderField:"x-hwid")
+        }
+        // Never reuse validators for another URL or after an identity change.
+        if let previous,previous.source == url,previous.snapshot.serviceError == nil,
+           !previous.revoked, (previous.sentHWID ?? false) == (grant?.enabled ?? false) {
+            request.setValue(previous.etag,forHTTPHeaderField:"If-None-Match")
+            request.setValue(previous.modified,forHTTPHeaderField:"If-Modified-Since")
+        }
+        return request
+    }
+}
+
+extension Snapshot {
+    /// Some Remnawave deployments send HTTP 200 and a service message as a single endpoint.
+    public var serviceError:ImportError? {
+        guard nodes.count == 1,let node = nodes.first else {return nil}
+        let label = node.name.lowercased().replacingOccurrences(of:"+",with:" ")
+        if label.contains("app not supported") {return .deviceRequired}
+        if label.contains("device limit reached") || label.contains("max devices exceeded") ||
+           label.contains("device limit exceeded") || label.contains("too many devices") {return .deviceLimit}
+        return nil
+    }
+}

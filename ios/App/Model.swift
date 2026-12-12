@@ -11,6 +11,13 @@ struct Library: Codable {
     var accepted = false
     var agent:Agent?
     var onDemand = false
+    // Optional for compatibility with encrypted libraries from builds 001–003.
+    var sourceAccess:SourceAccess?
+}
+struct SourcePrompt:Identifiable {
+    let id = UUID()
+    let url:URL
+    let origin:String
 }
 struct Entry: Codable, Identifiable {
     var id = UUID()
@@ -29,6 +36,34 @@ struct Entry: Codable, Identifiable {
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
     @Published var diagnostic = ""
+    @Published var sourcePrompt:SourcePrompt?
+    var access:SourceAccess { library.sourceAccess ?? SourceAccess() }
+    func askForID(_ url:URL) {
+        guard let origin = SourceAccess.origin(url) else { message = ImportError.invalid.errorDescription;return }
+        guard !sessionOnly else { message = "Для постоянного ID нужен доступ к защищённому хранилищу. Разблокируйте iPhone и повторите запуск.";return }
+        sourcePrompt = SourcePrompt(url:url,origin:origin)
+    }
+    func approve(_ prompt:SourcePrompt) async {
+        guard !busy,!sessionOnly,SourceAccess.origin(prompt.url) == prompt.origin else {return}
+        var updated = access
+        updated.authorize(prompt.url)
+        // Persist before the request so a timeout or crash cannot register a second identity.
+        let earlier = library.sourceAccess
+        library.sourceAccess = updated
+        save()
+        guard !sessionOnly else {
+            library.sourceAccess = earlier
+            message = "Не удалось сохранить ID. Он не отправлен."
+            return
+        }
+        await load(prompt.url.absoluteString)
+    }
+    func revoke(_ origin:String) {
+        guard !busy else {return}
+        library.sourceAccess?.revoke(origin)
+        save()
+        if sessionOnly { message = "Передача отключена для этой сессии. Не удалось сохранить изменение." }
+    }
     @Published var latency:[UUID:Latency] = [:]
     @Published var checking:Set<UUID> = []
     private var checkTask:Task<Void,Never>?
@@ -81,7 +116,7 @@ struct Entry: Codable, Identifiable {
     var lastState:NEVPNStatus?
     var current:(Subscription,Endpoint)? {
         for sub in library.records {
-            if let node = sub.snapshot.nodes.first(where:{$0.id == library.selected}) { return (sub,node) }
+            if sub.snapshot.serviceError == nil, let node = sub.snapshot.nodes.first(where:{$0.id == library.selected}) { return (sub,node) }
         }
         return nil
     }
@@ -185,13 +220,17 @@ struct Entry: Codable, Identifiable {
             }
         }
     }
-    func load(_ input:String, replacing old:Subscription? = nil) async {
-        guard !busy,!restoring else { return }
+    func load(_ input:String, replacing previous:Subscription? = nil) async {
+        guard !busy,!restoring,sourcePrompt == nil else { return }
         stopChecking()
         busy = true;defer { busy = false }
         let start = ProcessInfo.processInfo.systemUptime
+        let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        let source = text.lowercased().hasPrefix("https://") ? URL(string:text) : nil
+        let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
         do {
-            let item = try await Subscription.load(input,previous:old)
+            let item = try await Subscription.load(input,previous:old,access:access)
+            try Task.checkCancellation()
             if let old {
                 guard let i = library.records.firstIndex(where:{$0.id == old.id}) else { return }
                 if let (_,previous) = current,old.snapshot.nodes.contains(previous) {
@@ -202,6 +241,12 @@ struct Entry: Codable, Identifiable {
                 library.records[i] = item
             } else { library.records.append(item) }
             log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start)
+        } catch ImportError.deviceRequired {
+            log("subscription","Провайдер требует ID установки",start)
+            guard let source else {message = ImportError.deviceRequired.errorDescription;return}
+            if access.allowed(source) {
+                message = "ID отправлен, но провайдер не принял его. Уточните у провайдера поддержку заголовка x-hwid."
+            } else {askForID(source)}
         } catch {
             if case ImportError.expired = error, let i = library.records.firstIndex(where:{$0.id == old?.id}) { library.records[i].revoked = true }
             message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."

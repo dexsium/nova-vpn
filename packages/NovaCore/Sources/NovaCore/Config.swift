@@ -2,6 +2,7 @@ import Foundation
 
 extension Snapshot {
     public func configuration(for node: Endpoint) throws -> Data {
+        if let serviceError { throw serviceError }
         guard node.restriction == nil, let secret = credentials[node.id], !secret.isEmpty else { throw ImportError.unsupported }
         typealias Map = [String:Any]
         let options = node.options
@@ -75,30 +76,38 @@ public struct Subscription: Codable, Identifiable {
     public var etag, modified, usage: String?
     public var revoked = false
     public var renamed: Bool?
+    var sentHWID: Bool?
 
-    public static func load(_ input:String, previous:Subscription? = nil) async throws -> Subscription {
+    static func validate(_ response:HTTPURLResponse) throws {
+        func enabled(_ field:String) -> Bool {
+            let value = response.value(forHTTPHeaderField:field)?.trimmingCharacters(in:.whitespaces).lowercased()
+            return value == "true" || value == "1"
+        }
+        if (300...399).contains(response.statusCode),response.statusCode != 304 { throw ImportError.redirect }
+        if enabled("x-hwid-max-devices-reached") || enabled("x-hwid-limit") { throw ImportError.deviceLimit }
+        if enabled("x-hwid-not-supported") { throw ImportError.deviceRequired }
+    }
+
+    public static func load(_ input:String, previous:Subscription? = nil, access:SourceAccess = SourceAccess()) async throws -> Subscription {
         let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
         var record = previous ?? Subscription(title:"Подписка",snapshot:Snapshot())
         let body: Data
         var titleHeader:String?
         if text.lowercased().hasPrefix("https://") {
             guard let url = URL(string:text), url.host != nil, url.user == nil, url.password == nil, url.fragment == nil else { throw ImportError.invalid }
-            var req = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
-            req.setValue("NovaVPN/1.0.0 (iOS)",forHTTPHeaderField:"User-Agent")
-            req.setValue(record.etag,forHTTPHeaderField:"If-None-Match")
-            req.setValue(record.modified,forHTTPHeaderField:"If-Modified-Since")
+            let req = try access.request(for:url,previous:previous)
             let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.urlCredentialStorage = nil
             config.timeoutIntervalForResource = 35
             let session = URLSession(configuration:config)
             defer { session.invalidateAndCancel() }
             let (bytes,response) = try await session.bytes(for:req,delegate:NoRedirect())
             guard let http = response as? HTTPURLResponse else { throw ImportError.invalid }
-            func enabled(_ field:String) -> Bool { http.value(forHTTPHeaderField:field)?.lowercased() == "true" }
-            if enabled("x-hwid-max-devices-reached") || enabled("x-hwid-limit") { throw ImportError.deviceLimit }
-            if enabled("x-hwid-not-supported") { throw ImportError.deviceRequired }
+            try validate(http)
             switch http.statusCode {
             case 200: break
-            case 304 where previous != nil: return record
+            case 304 where req.value(forHTTPHeaderField:"If-None-Match") != nil || req.value(forHTTPHeaderField:"If-Modified-Since") != nil: return record
             case 300...399: throw ImportError.redirect
             case 401,403: throw ImportError.denied
             case 410: throw ImportError.expired
@@ -112,12 +121,14 @@ public struct Subscription: Codable, Identifiable {
             }
             body = data
             record.source = url
+            record.sentHWID = access.allowed(url)
             record.etag = http.value(forHTTPHeaderField:"ETag")
             record.modified = http.value(forHTTPHeaderField:"Last-Modified")
             record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
             titleHeader = SubscriptionParser.title(http.value(forHTTPHeaderField:"profile-title"))
         } else { body = Data(text.utf8) }
         let parsed = try SubscriptionParser.parse(body)
+        if let serviceError = parsed.serviceError { throw serviceError }
         if record.renamed != true {
             record.title = titleHeader ?? parsed.profileTitle ?? previous?.title ?? record.source?.host ?? parsed.nodes.first?.name ?? "Подписка"
         }

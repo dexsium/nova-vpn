@@ -1,6 +1,28 @@
 import SwiftUI
 import NovaCore
 
+struct ServiceNotice:View {
+    @EnvironmentObject var m:Model
+    let sub:Subscription
+    let issue:ImportError
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            if case .deviceRequired = issue, let url = sub.source {
+                Label("Для получения серверов нужен ID установки",systemImage:"iphone")
+                    .font(.headline)
+                Text("Провайдер проверяет лимит устройств. Повторно вставлять ссылку не нужно.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button("Получить серверы") {
+                    if m.access.allowed(url) { Task {await m.load(url.absoluteString,replacing:sub)} }
+                    else {m.askForID(url)}
+                }.buttonStyle(.borderedProminent).disabled(m.busy || !m.idle)
+            } else {
+                Text(issue.errorDescription ?? "Подписка недоступна")
+            }
+        }
+    }
+}
+
 struct SubscriptionSummary: View {
     @EnvironmentObject var m:Model
     let sub:Subscription
@@ -38,6 +60,9 @@ struct SubscriptionSummary: View {
                 }
             }.buttonStyle(.borderless)
             if !usage.isEmpty { Text(usage).font(.footnote) }
+            if let url = sub.source,m.access.allowed(url) {
+                Label("ID установки разрешён",systemImage:"iphone").font(.caption).foregroundStyle(.secondary)
+            }
             Text("Время подключения TCP с учётом DNS. Проверяйте только доверенные узлы при отключённом VPN.")
                 .foregroundStyle(.secondary).font(.caption)
         }

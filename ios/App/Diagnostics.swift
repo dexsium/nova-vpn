@@ -130,6 +130,19 @@ struct Settings:View {
                     }
                     if let notice = m.vpnNotice { Text(notice).font(.footnote) }
                 }
+                if !m.access.allowedOrigins.isEmpty {
+                    Section {
+                        ForEach(m.access.allowedOrigins,id:\.self) { origin in
+                            VStack(alignment:.leading,spacing:6) {
+                                Text(origin).font(.subheadline)
+                                Button("Отключить передачу ID",role:.destructive) {m.revoke(origin)}
+                                    .disabled(m.busy)
+                            }
+                        }
+                    } header: { Text("ID установки для подписок") } footer: {
+                        Text("Отключение действует для всех подписок указанного источника. ID остаётся в зашифрованном хранилище для повторного включения. Место в лимите освобождается у провайдера.")
+                    }
+                }
                 Section("Сервер диагностики") {
                     if let a = m.library.agent {
                         Text(a.origin.host ?? "")

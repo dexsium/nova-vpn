@@ -32,6 +32,14 @@ struct Root: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync() }
+                .alert(item:$m.sourcePrompt) { prompt in
+                    Alert(title:Text("Передать ID установки?"),
+                          message:Text("\(prompt.origin)\n\nДля всех подписок этого источника при загрузке и обновлении будет передаваться один случайный ID. Он позволит провайдеру узнавать установку и может занять место в лимите устройств. UDID и серийный номер не передаются. Разрешение можно отключить в настройках."),
+                          primaryButton:.default(Text("Разрешить")) {
+                              m.sourcePrompt = nil
+                              Task { await m.approve(prompt) }
+                          },secondaryButton:.cancel(Text("Отмена")))
+                }
             } else {
                 NavigationStack {
                     Privacy().safeAreaInset(edge:.bottom) {
@@ -58,6 +66,7 @@ struct Privacy:View {
                 Text("При обновлении поставщик подписки видит ваш IP, адрес запроса и версию клиента. Выбранный узел передаёт трафик и видит сетевые назначения. Для DNS используется Cloudflare через туннель. Сроки хранения зависят от этих сервисов.")
             }
             Section("По желанию") {
+                Text("Для провайдеров с лимитом устройств Nova может передавать случайный ID установки (HWID) только с вашего разрешения. У каждого HTTPS-источника свой ID. Отключение передачи не удаляет устройство на сервере.")
                 Text("После привязки и запуска проверки сервер диагностики получает случайные идентификаторы и время запроса. История хранится 24 часа, доступ устройства — до отзыва. Журналы посещений не отправляются.")
             }
         }.navigationTitle("Конфиденциальность").navigationBarTitleDisplayMode(.inline)
@@ -125,7 +134,25 @@ struct Servers:View {
     @State var rename:UUID?
     @State var title = ""
     @State var work:Task<Void,Never>?
-    func load(_ text:String) { add = false;input = "";work = Task {await m.load(text)} }
+    @State private var pendingInput:String?
+    @State private var pendingConsent:URL?
+    private var newSource:URL? {
+        guard let url = URL(string:input.trimmingCharacters(in:.whitespacesAndNewlines)),
+              SourceAccess.origin(url) != nil, !m.access.allowed(url) else {return nil}
+        return url
+    }
+    func load(_ text:String) { pendingInput = text;add = false }
+    private func finishAdding() {
+        // Present consent only after the form has finished dismissing.
+        input = ""
+        if let url = pendingConsent {
+            pendingConsent = nil
+            m.askForID(url)
+        } else if let text = pendingInput {
+            pendingInput = nil
+            work = Task {await m.load(text)}
+        }
+    }
     var body:some View {
         NavigationStack {
             List {
@@ -141,7 +168,7 @@ struct Servers:View {
                     Button("Обновить все") {
                         work = Task {
                             for sub in m.library.records {
-                                if Task.isCancelled {return}
+                                if Task.isCancelled || m.sourcePrompt != nil {return}
                                 if let url = sub.source {await m.load(url.absoluteString,replacing:sub)}
                             }
                         }
@@ -150,9 +177,14 @@ struct Servers:View {
                 ForEach(m.library.records) { sub in
                     Section {
                         if sub.revoked { Text("Подписка отозвана").foregroundStyle(.red) }
-                        SubscriptionSummary(sub:sub)
+                        if let issue = sub.snapshot.serviceError {
+                            ServiceNotice(sub:sub,issue:issue)
+                        } else {
+                            SubscriptionSummary(sub:sub)
+                        }
                         if sub.snapshot.skipped > 0 {Text("Пропущено строк: \(sub.snapshot.skipped)")}
                         ForEach(sub.snapshot.nodes.filter { n in
+                            sub.snapshot.serviceError == nil &&
                             (!favorite || m.library.favorites.contains(n.id)) && (search.isEmpty || (n.name+" "+n.address+" "+n.kind).localizedCaseInsensitiveContains(search))
                         }) { node in
                             ServerRow(node:node,tab:$tab)
@@ -167,7 +199,12 @@ struct Servers:View {
                             Text(sub.title).font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
                             Spacer()
                             Menu {
-                                if let url = sub.source { Button("Обновить") {work = Task {await m.load(url.absoluteString,replacing:sub)}} }
+                                if let url = sub.source {
+                                    Button("Обновить") {work = Task {await m.load(url.absoluteString,replacing:sub)}}
+                                    if !m.access.allowed(url) {
+                                        Button("Обновить с ID установки…") {m.askForID(url)}
+                                    }
+                                }
                                 Button("Переименовать") {title = sub.title;rename = sub.id}
                                 Button("Удалить",role:.destructive) {Task {await m.remove(sub)}}
                             } label: { Image(systemName:"ellipsis.circle").font(.title3) }.disabled(!m.idle || m.busy)
@@ -181,7 +218,7 @@ struct Servers:View {
                 Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.library.records[i].renamed = true;m.save()};rename = nil }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 Button("Отмена",role:.cancel) {rename = nil}
             }
-            .sheet(isPresented:$add,onDismiss:{input = ""}) {
+            .sheet(isPresented:$add,onDismiss:finishAdding) {
                 NavigationStack {
                     Form {
                         Section {
@@ -192,6 +229,9 @@ struct Servers:View {
                                 input = strings.joined(separator:"\n")
                             }
                             Button("Добавить подписку") {load(input)}.disabled(input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            if let url = newSource {
+                                Button("Добавить с ID установки…") {pendingConsent = url; add = false}
+                            }
                         } header: { Text("Ссылка подписки или узла") } footer: {
                             Text("Ссылка видна целиком и может содержать ключ доступа. Не показывайте её посторонним.")
                         }
