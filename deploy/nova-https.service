@@ -1,0 +1,29 @@
+[Unit]
+Description=Nova diagnostic HTTPS endpoint
+After=network-online.target nova.service
+Wants=network-online.target
+
+[Service]
+User=nova-https
+Group=nova-https
+WorkingDirectory=/etc/nova-https
+EnvironmentFile=/etc/nova-https/listen
+ExecStart=/opt/nova-agent/https
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=96M
+LimitNOFILE=512
+
+[Install]
+WantedBy=multi-user.target

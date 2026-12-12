@@ -1,15 +1,47 @@
 import Foundation
 import NovaCore
+import Control
+import NetworkExtension
 
 struct Pairing:Decodable {
     let origin:URL
     let secret:String
+    let certificate:Data?
+    let name:String?
 }
 struct Agent:Codable {
     let origin:URL
     var token:String
+    var certificate:Data?
+    var name:String?
+    var title:String { (name.map {String($0.prefix(42))+" · "} ?? "")+(origin.host ?? "") }
+    func payload(_ path:String,verb:String = "POST",body:[String:String]) throws -> Data {
+        guard let certificate,let ip = origin.host,origin.port == 17892 else {throw ImportError.invalid}
+        let fields:[String:Any] = ["IP":ip,"Certificate":certificate.base64EncodedString(),"Token":token,"Path":path,"Verb":verb,"Body":body]
+        return try JSONSerialization.data(withJSONObject:fields)
+    }
+    func certified(_ path:String,verb:String = "POST",body:[String:String],tunnel:NETunnelProviderSession? = nil) async throws -> AgentReply {
+        let data = try payload(path,verb:verb,body:body)
+        let response:Data?
+        if let tunnel {
+            response = try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Data?,Error>) in
+                do {
+                    try tunnel.sendProviderMessage(Data([2])+data) {value in continuation.resume(returning:value)}
+                } catch {continuation.resume(throwing:error)}
+            }
+        } else {
+            response = await Task.detached {ControlRequest(data)}.value
+        }
+        guard let response else {throw ImportError.invalid}
+        return try JSONDecoder().decode(AgentReply.self,from:response)
+    }
     func call(_ path:String,verb:String = "POST",body:[String:String] = [:]) async throws -> [String:Any] {
         guard origin.scheme == "https",origin.host != nil,origin.user == nil,origin.password == nil,origin.query == nil,origin.fragment == nil else { throw ImportError.invalid }
+        if certificate != nil {
+            let reply = try await certified(path,verb:verb,body:body)
+            guard reply.Stage == "ok" else {throw reply}
+            return reply.Body?.dictionary ?? [:]
+        }
         var url = origin
         if url.path.isEmpty || url.path == "/" { url.appendPathComponent("nova-diagnostics") }
         var req = URLRequest(url:url.appendingPathComponent("v1/"+path),cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:10)
@@ -33,5 +65,36 @@ struct Agent:Codable {
         guard response["probe_id"] as? String == probe,response["nonce"] as? String == nonce,response["server_time"] is String else { throw ImportError.invalid }
         let page = try await call("sessions/\(session)/events",verb:"GET")
         return (page["events"] as? [[String:Any]])?.contains { $0["probe_id"] as? String == probe && $0["phase"] as? String == "received" } == true
+    }
+}
+struct AgentReply:Decodable,Error {
+    let Stage:String
+    let Status:Int
+    let TLS:Bool
+    let FirstByte:Bool
+    let TimedOut:Bool
+    let Body:AgentBody?
+    var summary:String {
+        switch Stage {
+        case "connect":return "Нет соединения с агентом"
+        case "tls":return "Не завершено TLS-соединение с агентом"
+        case "http":return "Ответ агента HTTP \(Status)"
+        case "response":return "Нет полного ответа от агента"
+        default:return "Проверьте параметры привязки агента"
+        }
+    }
+}
+struct AgentBody:Decodable {
+    struct Event:Decodable {let probe_id:String;let phase:String}
+    let token,probe_id,nonce,server_time:String?
+    let events:[Event]?
+    var dictionary:[String:Any] {
+        var value:[String:Any] = [:]
+        value["token"] = token
+        value["probe_id"] = probe_id
+        value["nonce"] = nonce
+        value["server_time"] = server_time
+        value["events"] = events?.map {["probe_id":$0.probe_id,"phase":$0.phase]}
+        return value
     }
 }

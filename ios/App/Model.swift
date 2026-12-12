@@ -8,6 +8,7 @@ struct Library: Codable {
     var favorites:Set<UUID> = []
     var selected:UUID?
     var history:[Entry] = []
+    var pending:[PendingProbe]?
     var accepted = false
     var agent:Agent?
     var otherAgents:[Agent]?
@@ -18,6 +19,7 @@ struct Library: Codable {
         otherAgents = rest
     }
     mutating func removeAgent(_ old:Agent) {
+        pending?.removeAll{$0.origin == old.origin}
         let rest = agents.filter { $0.origin != old.origin }
         agent = rest.first
         otherAgents = Array(rest.dropFirst())
@@ -42,6 +44,8 @@ struct SourcePrompt:Identifiable {
     @Published var since:Date?
     @Published var diagnosticTask:Task<Void,Never>?
     @Published var agentTask:Task<Void,Never>?
+    var nextRetry = Date.distantPast
+    @Published var reconciling = false
     var currentTarget:JournalTarget? { current.map { JournalTarget($0.0,$0.1) } }
     @Published var sourcePrompt:SourcePrompt?
     var access:SourceAccess { library.sourceAccess ?? SourceAccess() }
@@ -237,6 +241,7 @@ struct SourcePrompt:Identifiable {
         save()
     }
     func sync() {
+        retryPending()
         status = manager?.connection.status ?? .invalid
         if status != lastState {
             diagnosticTask?.cancel()

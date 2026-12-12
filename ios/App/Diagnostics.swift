@@ -3,25 +3,9 @@ import Network
 import VisionKit
 import NovaCore
 import UIKit
+import NetworkExtension
 
 extension Model {
-    func testNode(_ network:String) {
-        if let task = diagnosticTask {task.cancel();return}
-        guard let (sub,node) = current,canPing,!busy,!sub.revoked else {return}
-        stopChecking()
-        let target = JournalTarget(sub,node)
-        let path = network + " · " + route
-        let attempt = UUID()
-        log("tcp","Проверка началась",target:target,network:path,attempt:attempt,state:"started")
-        diagnosticTask = Task {
-            defer {diagnosticTask = nil}
-            let (_,value,ms) = await Latency.timed(node)
-            let result:Latency = Task.isCancelled ? .cancelled : value
-            if result != .cancelled {latency[node.id] = value}
-            log("tcp",result.summary,target:target,network:path,attempt:attempt,state:result.outcome,duration:ms)
-        }
-    }
-
     func testAgent(_ network:String) {
         if let task = agentTask {task.cancel();return}
         guard let agent = library.agent else {return}
@@ -54,6 +38,7 @@ struct Diagnostics:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
     @State private var path = "Сеть определяется"
+    @State private var available = false
     @State private var monitor = NWPathMonitor()
     var body:some View {
         NavigationStack {
@@ -69,24 +54,22 @@ struct Diagnostics:View {
                         Button("Сменить сервер") {tab = 1}.disabled(m.busy)
                         Label(path,systemImage:"network")
                         Text(m.route).font(.footnote).foregroundStyle(.secondary)
-                        Button {m.testNode(path)} label:{
-                            Label(m.diagnosticTask == nil ? "Проверить сервер" : "Остановить проверку",
+                        Button {m.fullCheck(network:path,available:available)} label:{
+                            Label(m.diagnosticTask == nil ? "Проверить по этапам" : "Остановить проверку",
                                   systemImage:m.diagnosticTask == nil ? "waveform.path.ecg" : "stop.circle")
-                        }.disabled(!m.canPing || m.busy || sub.revoked)
-                        if let e = m.library.history.first(where:{$0.stage == "tcp" && $0.target == m.currentTarget}) {
-                            EventResult(event:e)
-                        }
+                        }.disabled(!m.canPing || m.busy || sub.revoked || m.agentTask != nil)
                     } else {
                         Button("Выбрать VPN-сервер") {tab = 1}
                     }
                 } header:{ Text("VPN-сервер") } footer:{
-                    Text("Проверяется открытие TCP-соединения. Для этого агент не нужен. Результат не подтверждает доступ в интернет через VPN.")
+                    Text("Сеть, DNS, TCP и контрольный HTTPS-запрос к выбранному агенту. При активном VPN запрос к агенту по IP выполняется через Xray.")
                 }
+                ProbeSummary()
                 Button {tab = 3} label:{Label("Открыть журнал",systemImage:"list.bullet.rectangle")}
                 Section {
                     if let a = m.library.agent {
-                        Text(a.origin.host ?? "").font(.headline)
-                        Button(m.agentTask == nil ? "Проверить агента" : "Остановить проверку агента") {m.testAgent(path)}
+                        Text(a.title).font(.headline)
+                        Button(m.agentTask == nil ? "Проверить агента" : "Остановить проверку агента") {m.testAgent(path)}.disabled(m.diagnosticTask != nil)
                         if let e = m.library.history.first(where:{$0.stage == "agent.http" && $0.target == JournalTarget(agent:a.origin)}) {
                             EventResult(event:e)
                         }
@@ -103,7 +86,13 @@ struct Diagnostics:View {
                 monitor = NWPathMonitor()
                 monitor.pathUpdateHandler = { p in
                     let name = p.usesInterfaceType(.wifi) ? "Wi-Fi" : p.usesInterfaceType(.cellular) ? "Сотовая сеть" : "Другая сеть"
-                    DispatchQueue.main.async {path = p.status == .satisfied ? name : "Нет маршрута"}
+                    let families = [p.supportsIPv4 ? "IPv4" : nil,p.supportsIPv6 ? "IPv6" : nil].compactMap{$0}
+                    let display = ([name]+families+(p.isConstrained ? ["Экономия данных"] : [])+(p.isExpensive ? ["Тарифицируемая сеть"] : [])).joined(separator:" · ")
+                    DispatchQueue.main.async {
+                        available = p.status == .satisfied
+                        path = available ? display : "Нет сетевого пути"
+                        if available {m.retryPending(manual:true)}
+                    }
                 }
                 monitor.start(queue:.global())
             }.onDisappear {monitor.cancel()}
@@ -121,7 +110,7 @@ struct AgentSettings:View {
             Section("Серверы диагностики") {
                 ForEach(m.library.agents,id:\.origin) { a in
                     Button {m.library.selectAgent(a);m.save()} label:{
-                        Label(a.origin.host ?? "",systemImage:a.origin == m.library.agent?.origin ? "checkmark.circle.fill" : "circle")
+                        Label(a.title,systemImage:a.origin == m.library.agent?.origin ? "checkmark.circle.fill" : "circle")
                     }.swipeActions {
                         Button("Отозвать доступ",role:.destructive) {
                             busy = true
@@ -137,7 +126,7 @@ struct AgentSettings:View {
                     }
                 }
                 if m.library.agents.isEmpty {Text("Привязанных агентов пока нет.")}
-            }.disabled(busy || m.agentTask != nil)
+            }.disabled(busy || m.agentTask != nil || m.diagnosticTask != nil)
             Section {
                 if m.sessionOnly { Text("Для привязки нужен доступ к защищённому хранилищу.") }
                 else {
@@ -150,7 +139,7 @@ struct AgentSettings:View {
                             Task {
                                 defer {pairing = nil;busy = false}
                                 do {
-                                    var a = Agent(origin:p.origin,token:"")
+                                    var a = Agent(origin:p.origin,token:"",certificate:p.certificate,name:p.name)
                                     let reply = try await a.call("pair",body:["secret":p.secret])
                                     guard let token = reply["token"] as? String,!token.isEmpty else {throw ImportError.invalid}
                                     a.token = token
@@ -163,7 +152,7 @@ struct AgentSettings:View {
                     }
                 }
             } header:{Text("Добавить агента")} footer:{
-                Text("Откройте одноразовый QR-код агента на компьютере. Срок действия — 5 минут. Для каждого VPS нужен отдельный код. Агент получает случайные номера проверок и время запроса. История хранится 24 часа. Чтобы отозвать доступ, смахните строку влево.")
+                Text("Откройте одноразовый QR-код агента на компьютере. Срок действия — 5 минут. Для каждого VPS нужен отдельный код. Агент получает случайные номера проверок и время запроса. История хранится 24 часа. При потере ответа Nova повторит только запрос истории при открытом приложении. Чтобы отозвать доступ, смахните строку влево.")
             }.disabled(busy || m.agentTask != nil)
         }.navigationTitle("Агенты").sheet(isPresented:$scan) {
             Scanner { text in

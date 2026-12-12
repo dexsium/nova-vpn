@@ -10,7 +10,7 @@ struct EventResult:View {
                 .foregroundStyle(event.state == "ok" ? Color.green : (["failed","timeout"].contains(event.state ?? "") ? Color.orange : Color.primary))
             HStack {
                 Text(event.time.formatted(date:.abbreviated,time:.standard))
-                if event.state != "started" {Text("· \(event.milliseconds) мс")}
+                if event.state != "started" && event.milliseconds > 0 {Text("· \(event.milliseconds) мс")}
             }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
@@ -85,7 +85,7 @@ struct History:View {
                 }
             }
             .confirmationDialog("Удалить все записи журнала?",isPresented:$clear,titleVisibility:.visible) {
-                Button("Удалить все записи",role:.destructive){m.library.history = [];m.save()}
+                Button("Удалить все записи",role:.destructive){m.library.history = [];m.library.pending = [];m.save()}
             }
         }
     }

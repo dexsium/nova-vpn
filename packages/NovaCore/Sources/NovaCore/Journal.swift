@@ -52,6 +52,12 @@ public struct Entry:Codable,Identifiable {
 
     public var title:String {
         switch stage {
+        case "network.path":return "Сеть iPhone"
+        case "dns":return "DNS сервера"
+        case "tls":return "TLS агента"
+        case "transport":return "Соединение с VPS"
+        case "data":return "Контрольный запрос"
+        case "stop":return "Проверка остановлена"
         case "tcp":return "TCP · VPN-сервер"
         case "ping":return "Пинг TCP"
         case "agent.http":return "Агент · HTTPS"
@@ -87,8 +93,9 @@ public enum Journal {
                 guard let data = try? JSONSerialization.data(withJSONObject:object,options:.sortedKeys) else {return nil}
                 return String(decoding:data,as:UTF8.self)
             }
-            let duration = e.state == "started" ? nil : "\(e.milliseconds) мс"
-            let pieces:[String?] = [ts,e.title,e.target?.alias,e.network,e.result,duration]
+            let duration = e.state == "started" || e.milliseconds == 0 ? nil : "\(e.milliseconds) мс"
+            let attempt = e.attempt.map {"№"+String($0.uuidString.prefix(8))}
+            let pieces:[String?] = [ts,attempt,e.title,e.target?.alias,e.network,e.result,duration]
             return pieces.compactMap{$0}.joined(separator:" · ")
         }.joined(separator:"\n")
     }

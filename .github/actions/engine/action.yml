@@ -10,7 +10,9 @@ runs:
     - uses: actions/cache@v5
       id: lib
       with:
-        path: ios/Engine.xcframework
+        path: |
+          ios/Engine.xcframework
+          ios/Control.xcframework
         key: engine-arm64-v1-${{ hashFiles('packages/engine/**','!packages/engine/*_test.go','scripts/engine.sh') }}
     - if: steps.lib.outputs.cache-hit != 'true'
       shell: bash

@@ -7,7 +7,7 @@ packages:
     path: ../packages/NovaCore
 settings:
   base:
-    MARKETING_VERSION: 1.2.0
+    MARKETING_VERSION: 1.3.0
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
@@ -32,6 +32,9 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: Камера считывает QR-коды подписки или привязки диагностики.
         CODE_SIGN_ENTITLEMENTS: NovaVPN.entitlements
     dependencies:
+      - framework: Control.xcframework
+        embed: false
+        codeSign: false
       - package: NovaCore
       - target: PacketTunnel
         embed: true
