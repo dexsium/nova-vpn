@@ -1,4 +1,7 @@
 .cache/
+Builds/
+*.xcframework/
+*.xcodeproj/
 .npm-cache/
 node_modules/
 .env*
