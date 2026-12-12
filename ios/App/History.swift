@@ -2,10 +2,31 @@ import SwiftUI
 import NovaCore
 import UIKit
 
+private struct NetworkTag:View {
+    let link:JournalNetwork
+    private var style:(icon:String,color:Color) {
+        switch link {
+        case .wifi:return ("wifi",.blue)
+        case .cellular:return ("antenna.radiowaves.left.and.right",.green)
+        case .ethernet:return ("cable.connector",.teal)
+        case .offline:return ("wifi.slash",.orange)
+        case .unknown:return ("questionmark.circle",.secondary)
+        }
+    }
+    var body:some View {
+        Label(link.label,systemImage:style.icon)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(style.color)
+            .padding(.horizontal,8).padding(.vertical,4)
+            .background(style.color.opacity(0.12),in:Capsule())
+    }
+}
+
 struct EventResult:View {
     let event:Entry
     var body:some View {
         VStack(alignment:.leading,spacing:4) {
+            NetworkTag(link:event.connection)
             Text(event.result).font(.subheadline.weight(.medium))
                 .foregroundStyle(event.state == "ok" ? Color.green : (["failed","timeout"].contains(event.state ?? "") ? Color.orange : Color.primary))
             HStack {
@@ -61,17 +82,24 @@ struct CopyLog:View {
 struct History:View {
     @EnvironmentObject var m:Model
     @State private var filter = ""
+    @State private var connection:JournalNetwork?
     @State private var clear = false
     var body:some View {
-        let events = m.library.history.filter {$0.matches(filter)}
+        let events = m.library.history.filter {$0.matches(filter,connection:connection)}
         NavigationStack {
             List {
                 Section {
+                    Picker("Сеть",selection:$connection) {
+                        Text("Все сети").tag(nil as JournalNetwork?)
+                        ForEach(JournalNetwork.allCases,id:\.self) { link in
+                            Text(link.label).tag(Optional(link))
+                        }
+                    }.pickerStyle(.menu)
                     CopyLog(text:Journal.report(events))
                     NavigationLink("Экспорт TXT или JSONL") {ExportPreview(entries:events)}
                         .disabled(events.isEmpty)
                 } footer:{Text("В буфер попадут показанные записи (\(events.count)). Вместо имён и адресов серверов используются псевдонимы.")}
-                if events.isEmpty {Text(filter.isEmpty ? "Событий пока нет" : "Нет совпадений")}
+                if events.isEmpty {Text(m.library.history.isEmpty ? "Событий пока нет" : "Нет совпадений")}
                 ForEach(events) {e in
                     Row(event:e).swipeActions {
                         Button("Удалить",role:.destructive){m.library.history.removeAll{$0.id == e.id};m.save()}

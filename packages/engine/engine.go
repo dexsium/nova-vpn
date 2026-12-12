@@ -56,13 +56,15 @@ func Start(config []byte) (*Tunnel, error) {
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
 	tf := tcp.NewForwarder(s, 0, 128, func(r *tcp.ForwarderRequest) {
+		// Complete releases the SYN segment that backs ID(). Copy it while valid.
+		id := r.ID()
 		var q waiter.Queue
 		ep, err := r.CreateEndpoint(&q)
 		r.Complete(err != nil)
 		if err != nil {
 			return
 		}
-		go t.relay(gonet.NewTCPConn(&q, ep), r.ID(), false)
+		go t.relay(gonet.NewTCPConn(&q, ep), id, false)
 	})
 	uf := udp.NewForwarder(s, func(r *udp.ForwarderRequest) bool {
 		var q waiter.Queue

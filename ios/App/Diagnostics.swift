@@ -1,5 +1,4 @@
 import SwiftUI
-import Network
 import VisionKit
 import NovaCore
 import UIKit
@@ -37,9 +36,8 @@ extension Model {
 struct Diagnostics:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
-    @State private var path = "Сеть определяется"
-    @State private var available = false
-    @State private var monitor = NWPathMonitor()
+    private var path:String {m.path}
+    private var available:Bool {m.available}
     var body:some View {
         NavigationStack {
             List {
@@ -82,20 +80,7 @@ struct Diagnostics:View {
                 }
                 Section("Последние события") {ForEach(m.library.history.prefix(5)) {Row(event:$0)}}
             }.navigationTitle("Диагностика")
-            .onAppear {
-                monitor = NWPathMonitor()
-                monitor.pathUpdateHandler = { p in
-                    let name = p.usesInterfaceType(.wifi) ? "Wi-Fi" : p.usesInterfaceType(.cellular) ? "Сотовая сеть" : "Другая сеть"
-                    let families = [p.supportsIPv4 ? "IPv4" : nil,p.supportsIPv6 ? "IPv6" : nil].compactMap{$0}
-                    let display = ([name]+families+(p.isConstrained ? ["Экономия данных"] : [])+(p.isExpensive ? ["Тарифицируемая сеть"] : [])).joined(separator:" · ")
-                    DispatchQueue.main.async {
-                        available = p.status == .satisfied
-                        path = available ? display : "Нет сетевого пути"
-                        if available {m.retryPending(manual:true)}
-                    }
-                }
-                monitor.start(queue:.global())
-            }.onDisappear {monitor.cancel()}
+            .onAppear {if available {m.retryPending(manual:true)}}
         }
     }
 }
@@ -114,12 +99,13 @@ struct AgentSettings:View {
                     }.swipeActions {
                         Button("Отозвать доступ",role:.destructive) {
                             busy = true
+                            let network = m.path
                             Task {
                                 defer {busy = false}
                                 do {
                                     _ = try await a.call("device",verb:"DELETE")
                                     m.library.removeAgent(a)
-                                    m.log("agent.pair","Доступ отозван",target:JournalTarget(agent:a.origin))
+                                    m.log("agent.pair","Доступ отозван",target:JournalTarget(agent:a.origin),network:network)
                                 } catch {m.message = "Не удалось подтвердить отзыв."}
                             }
                         }
@@ -136,6 +122,7 @@ struct AgentSettings:View {
                         Text(p.origin.absoluteString).font(.footnote)
                         Button("Разрешить привязку") {
                             busy = true
+                            let network = m.path
                             Task {
                                 defer {pairing = nil;busy = false}
                                 do {
@@ -144,7 +131,7 @@ struct AgentSettings:View {
                                     guard let token = reply["token"] as? String,!token.isEmpty else {throw ImportError.invalid}
                                     a.token = token
                                     m.library.selectAgent(a)
-                                    m.log("agent.pair","Агент привязан",target:JournalTarget(agent:a.origin))
+                                    m.log("agent.pair","Агент привязан",target:JournalTarget(agent:a.origin),network:network)
                                     if m.sessionOnly {m.message = "Не удалось сохранить привязку на устройстве."}
                                 } catch {m.message = "Не удалось привязать агента. Проверьте HTTPS и срок действия QR-кода."}
                             }

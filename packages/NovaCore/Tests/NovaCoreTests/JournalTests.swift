@@ -2,6 +2,35 @@ import XCTest
 @testable import NovaCore
 
 final class JournalTests:XCTestCase {
+    func testPhysicalNetwork() {
+        XCTAssertEqual(JournalNetwork(online:true,wifi:true,cellular:false,wired:false),.wifi)
+        XCTAssertEqual(JournalNetwork(online:true,wifi:false,cellular:true,wired:false),.cellular)
+        XCTAssertEqual(JournalNetwork(online:true,wifi:false,cellular:false,wired:true),.ethernet)
+        XCTAssertEqual(JournalNetwork(online:false,wifi:true,cellular:false,wired:false),.offline)
+        XCTAssertEqual(JournalNetwork(online:true,wifi:true,cellular:true,wired:false),.unknown)
+        XCTAssertEqual(JournalNetwork(online:true,wifi:false,cellular:false,wired:false),.unknown)
+    }
+
+    func testNetworkSnapshotFilterAndExport() throws {
+        let entries = [
+            Entry(stage:"vpn.session",result:"Подключение",milliseconds:0,network:"Wi-Fi · IPv4 · Тарифицируемая сеть"),
+            Entry(stage:"network.change",result:"Wi-Fi → Сотовая сеть",milliseconds:0,network:"Сотовая сеть · IPv6"),
+            Entry(stage:"ping",result:"Таймаут",milliseconds:5000,network:"Сотовая сеть · IPv4 · VPN включён · маршрут неизвестен"),
+            Entry(stage:"ping",result:"Таймаут",milliseconds:5000,network:"Nova VPN отключён"),
+            Entry(stage:"vpn.session",result:"Подключение",milliseconds:0)
+        ]
+        let saved = try JSONDecoder().decode([Entry].self,from:JSONEncoder().encode(entries))
+        XCTAssertEqual(saved.map(\.connection),[.wifi,.cellular,.cellular,.unknown,.unknown])
+        XCTAssertEqual(saved.filter{$0.matches("",connection:.wifi)}.count,1)
+        let mobile = saved.filter{$0.matches("Таймаут",connection:.cellular)}
+        XCTAssertEqual(mobile.count,1)
+        XCTAssertTrue(Journal.report(mobile).contains("Сотовая сеть"))
+        XCTAssertTrue(Journal.report([entries[4]]).contains("Сеть не определена"))
+        let json = Data(Journal.report(mobile,json:true).utf8)
+        let object = try JSONSerialization.jsonObject(with:json) as? [String:Any]
+        XCTAssertEqual(object?["network_type"] as? String,"cellular")
+    }
+
     func testMaskedCopyAndCompatibility() async throws {
         let user = UUID().uuidString
         let sub = try await Subscription.load("#profile-title: privateProfile\nvless://\(user)@sensitive.example.test:443#privateName")

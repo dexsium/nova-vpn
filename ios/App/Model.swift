@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import NetworkExtension
 import NovaCore
 import SwiftUI
@@ -44,6 +45,38 @@ struct SourcePrompt:Identifiable {
     @Published var since:Date?
     @Published var diagnosticTask:Task<Void,Never>?
     @Published var agentTask:Task<Void,Never>?
+    private let pathMonitor = NWPathMonitor()
+    @Published private(set) var path = JournalNetwork.unknown.label
+    @Published private(set) var available = false
+    private var lastNetwork:JournalNetwork?
+
+    private func updateNetwork(_ p:NWPath) {
+        let online = p.status == .satisfied
+        let link = JournalNetwork(online:online,wifi:p.usesInterfaceType(.wifi),
+                                  cellular:p.usesInterfaceType(.cellular),wired:p.usesInterfaceType(.wiredEthernet))
+        var details = [link.label]
+        if online {
+            if p.supportsIPv4 {details.append("IPv4")}
+            if p.supportsIPv6 {details.append("IPv6")}
+            if p.isConstrained {details.append("Экономия данных")}
+            if p.isExpensive {details.append("Тарифицируемая сеть")}
+        }
+        path = details.joined(separator:" · ")
+        available = online
+        let previous = lastNetwork
+        lastNetwork = link
+        guard previous != link else {return}
+        if let previous {
+            diagnosticTask?.cancel()
+            agentTask?.cancel()
+            stopChecking()
+            latency.removeAll()
+            log("network.change",previous.label + " → " + link.label)
+        }
+        if online {retryPending(manual:true)}
+    }
+
+    deinit {pathMonitor.cancel()}
     var nextRetry = Date.distantPast
     @Published var reconciling = false
     var currentTarget:JournalTarget? { current.map { JournalTarget($0.0,$0.1) } }
@@ -92,7 +125,7 @@ struct SourcePrompt:Identifiable {
         guard canPing,!busy,!nodes.isEmpty else {return}
         stopChecking()
         measurementStatus = status
-        let testRoute = route
+        let testRoute = path + " · " + route
         let selected = Set(nodes.map(\.id))
         var targets:[UUID:JournalTarget] = [:]
         for sub in library.records {
@@ -206,6 +239,10 @@ struct SourcePrompt:Identifiable {
             if manualOnly { library.onDemand = false }
         } catch { temporary(error) }
         restoring = false
+        pathMonitor.pathUpdateHandler = { [weak self] p in
+            Task { @MainActor [weak self] in self?.updateNetwork(p) }
+        }
+        pathMonitor.start(queue:DispatchQueue(label:"NovaVPN.network"))
         await loadPreferences()
     }
     private func loadPreferences() async {
@@ -236,7 +273,7 @@ struct SourcePrompt:Identifiable {
              target:JournalTarget? = nil,network:String? = nil,attempt:UUID? = nil,state:String? = nil,duration:Int? = nil) {
         let ms = duration ?? Int(max(0,ProcessInfo.processInfo.systemUptime-start)*1000)
         let node = target ?? (stage == "vpn.session" ? currentTarget : nil)
-        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network,attempt:attempt,state:state),at:0)
+        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network ?? path,attempt:attempt,state:state),at:0)
         trimHistory()
         save()
     }
@@ -261,12 +298,13 @@ struct SourcePrompt:Identifiable {
                     log("vpn.session",userStop ? "Остановлено пользователем" : "Туннель отключён",target:target,duration:elapsed)
                     connectedAt = nil
                     if !userStop,let manager {
+                        let disconnectPath = path
                         manager.connection.fetchLastDisconnectError { [weak self] error in
                             guard let e = error as NSError? else {return}
                             let domain = e.domain == NEVPNConnectionErrorDomain ? "iOS" : "Расширение"
                             let code = e.code
                             Task { @MainActor in
-                                self?.log("vpn.session","\(domain) · код отключения \(code)",target:target,state:"failed")
+                                self?.log("vpn.session","\(domain) · код отключения \(code)",target:target,network:disconnectPath,state:"failed")
                             }
                         }
                         if manager.isOnDemandEnabled,failures.record(ProcessInfo.processInfo.systemUptime) {
@@ -295,6 +333,7 @@ struct SourcePrompt:Identifiable {
         stopChecking()
         busy = true;defer { busy = false }
         let start = ProcessInfo.processInfo.systemUptime
+        let importPath = path
         let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
         let source = text.lowercased().hasPrefix("https://") ? URL(string:text) : nil
         let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
@@ -310,9 +349,9 @@ struct SourcePrompt:Identifiable {
                 for node in old.snapshot.nodes {latency[node.id] = nil}
                 library.records[i] = item
             } else { library.records.append(item) }
-            log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start)
+            log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start,network:importPath)
         } catch ImportError.deviceRequired {
-            log("subscription","Провайдер требует ID установки",start)
+            log("subscription","Провайдер требует ID установки",start,network:importPath)
             guard let source else {message = ImportError.deviceRequired.errorDescription;return}
             if access.allowed(source) {
                 message = "ID отправлен, но провайдер не принял его. Уточните у провайдера поддержку заголовка x-hwid."
@@ -320,7 +359,7 @@ struct SourcePrompt:Identifiable {
         } catch {
             if case ImportError.expired = error, let i = library.records.firstIndex(where:{$0.id == old?.id}) { library.records[i].revoked = true }
             message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."
-            log("subscription","Ошибка импорта",start)
+            log("subscription","Ошибка импорта",start,network:importPath)
         }
     }
     private func disableRetries(_ manager:NETunnelProviderManager) {

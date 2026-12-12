@@ -1,6 +1,36 @@
 import Foundation
 import CryptoKit
 
+public enum JournalNetwork:String,CaseIterable {
+    case wifi, cellular, ethernet, offline, unknown
+
+    public var label:String {
+        switch self {
+        case .wifi:return "Wi-Fi"
+        case .cellular:return "Сотовая сеть"
+        case .ethernet:return "Ethernet"
+        case .offline:return "Нет сетевого пути"
+        case .unknown:return "Сеть не определена"
+        }
+    }
+
+    // A VPN interface or a metered path alone doesn't identify the physical link.
+    public init(online:Bool,wifi:Bool,cellular:Bool,wired:Bool) {
+        guard online else {self = .offline;return}
+        switch (wifi,cellular,wired) {
+        case (true,false,false):self = .wifi
+        case (false,true,false):self = .cellular
+        case (false,false,true):self = .ethernet
+        default:self = .unknown
+        }
+    }
+
+    public init(snapshot:String?) {
+        let name = snapshot?.split(separator:"·",maxSplits:1).first?.trimmingCharacters(in:.whitespaces)
+        self = Self.allCases.first { $0.label == name } ?? .unknown
+    }
+}
+
 /// Stored only in the encrypted library. Never serialize this type into a shared report.
 public struct JournalTarget:Codable,Equatable {
     public let name:String
@@ -34,6 +64,7 @@ public struct Entry:Codable,Identifiable {
     // Optional so an existing encrypted library still decodes after an upgrade.
     public let target:JournalTarget?
     public let network:String?
+    public var connection:JournalNetwork { JournalNetwork(snapshot:network) }
     public let attempt:UUID?
     public let state:String?
 
@@ -53,6 +84,7 @@ public struct Entry:Codable,Identifiable {
     public var title:String {
         switch stage {
         case "network.path":return "Сеть iPhone"
+        case "network.change":return "Смена сети"
         case "dns":return "DNS сервера"
         case "tls":return "TLS агента"
         case "transport":return "Соединение с VPS"
@@ -68,7 +100,8 @@ public struct Entry:Codable,Identifiable {
         }
     }
 
-    public func matches(_ filter:String) -> Bool {
+    public func matches(_ filter:String,connection selected:JournalNetwork? = nil) -> Bool {
+        if let selected,connection != selected {return false}
         let term = filter.trimmingCharacters(in:.whitespacesAndNewlines)
         let fields = [title,stage,result,network,target?.profile,target?.name,target?.address,target?.alias]
         return term.isEmpty || fields.compactMap{$0}.contains { $0.localizedCaseInsensitiveContains(term) }
@@ -88,6 +121,7 @@ public enum Journal {
                                            "result":e.result,"duration_ms":e.milliseconds]
                 object["node"] = e.target?.alias
                 object["network"] = e.network
+                object["network_type"] = e.connection.rawValue
                 object["attempt_id"] = e.attempt?.uuidString
                 object["state"] = e.state
                 guard let data = try? JSONSerialization.data(withJSONObject:object,options:.sortedKeys) else {return nil}
@@ -95,7 +129,11 @@ public enum Journal {
             }
             let duration = e.state == "started" || e.milliseconds == 0 ? nil : "\(e.milliseconds) мс"
             let attempt = e.attempt.map {"№"+String($0.uuidString.prefix(8))}
-            let pieces:[String?] = [ts,attempt,e.title,e.target?.alias,e.network,e.result,duration]
+            var snapshot = e.network ?? e.connection.label
+            if e.connection == .unknown && !snapshot.hasPrefix(e.connection.label) {
+                snapshot = e.connection.label + " · " + snapshot
+            }
+            let pieces:[String?] = [ts,attempt,e.title,e.target?.alias,snapshot,e.result,duration]
             return pieces.compactMap{$0}.joined(separator:" · ")
         }.joined(separator:"\n")
     }
