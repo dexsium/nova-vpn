@@ -37,7 +37,9 @@ public struct SourceAccess: Codable {
     func request(for url:URL, previous:Subscription?) throws -> URLRequest {
         guard let origin = Self.origin(url) else {throw ImportError.invalid}
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
-        request.setValue("NovaVPN/1.0.0 (iOS)",forHTTPHeaderField:"User-Agent")
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
+        let client = version.map { "NovaVPN/\($0) (iOS)" } ?? "NovaVPN (iOS)"
+        request.setValue(client,forHTTPHeaderField:"User-Agent")
         let grant = grants[origin]
         if let grant,grant.enabled {
             request.setValue(grant.id.uuidString,forHTTPHeaderField:"x-hwid")

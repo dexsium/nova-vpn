@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 build="${1:?build number}"
-version=1.0.0
+version="$(awk '$1 == "MARKETING_VERSION:" {print $2}' ios/project.yml)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid MARKETING_VERSION"; exit 1; }
 root="$PWD"
 mkdir -p Builds
 cd ios
@@ -36,6 +37,7 @@ for binary in "$app/NovaVPN" "$ext/PacketTunnel"; do
  test "$(lipo -archs "$binary")" = arm64
  if codesign -d "$binary" 2>/dev/null; then echo "Unexpected signature"; exit 1; fi
  test "$(plutil -extract CFBundleVersion raw "$(dirname "$binary")/Info.plist")" = "$build"
+ test "$(plutil -extract CFBundleShortVersionString raw "$(dirname "$binary")/Info.plist")" = "$version"
 done
 test "$(stat -f %z "$ext/PacketTunnel")" -gt 5000000
 test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.networkextension.packet-tunnel

@@ -116,20 +116,23 @@ struct ExportPreview: View {
         }.padding().navigationTitle("Экспорт")
     }
 }
+extension Bundle {
+    var novaVersion:String {
+        let name = object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
+        let number = object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
+        return name + " · b" + (Int(number).map { String(format:"%03d",$0) } ?? "?")
+    }
+}
+
 private struct InstallationInfo:View {
     @EnvironmentObject var m:Model
     private let app = Bundle.main
-    private var version:String {
-        let name = app.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
-        let number = app.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
-        return name + " · b" + (Int(number).map { String(format:"%03d",$0) } ?? "?")
-    }
     private var shared:Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:Vault.group) != nil
     }
     var body:some View {
         Section {
-            LabeledContent("Nova VPN",value:version)
+            LabeledContent("Nova VPN",value:app.novaVersion)
             LabeledContent("App Group приложения",value:shared ? "Доступна" : "Нет доступа")
             LabeledContent("PacketTunnel.appex",value:m.provider == nil ? "Не найдено" : "Найдено")
             Text(app.bundleIdentifier ?? "Нет Bundle ID").font(.caption).textSelection(.enabled)
@@ -200,7 +203,7 @@ struct Settings:View {
                     }
                 }
                 NavigationLink("Конфиденциальность") {Privacy()}
-                Text("Nova VPN 1.0.0 · Xray 26.3.27")
+                Text("Xray 26.3.27")
             }.navigationTitle("Настройки").sheet(isPresented:$scan) {
                 Scanner { text in scan = false;pairing = try? JSONDecoder().decode(Pairing.self,from:Data(text.utf8));if pairing == nil {m.message = "Неверный код привязки."} }
             }

@@ -117,6 +117,7 @@ struct Home:View {
                         }
                     }.font(.subheadline)
                     Button("История подключений") {tab = 3}
+                    Text(Bundle.main.novaVersion).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("Nova VPN")
         }
