@@ -54,7 +54,10 @@ extension Snapshot {
         case "ws": stream["wsSettings"] = ["path":path,"host":host]
         case "grpc": stream["grpcSettings"] = ["serviceName":options["serviceName"] ?? options["path"] ?? ""]
         case "httpupgrade": stream["httpupgradeSettings"] = ["path":path,"host":host]
-        case "xhttp": stream["xhttpSettings"] = ["path":path,"host":host,"mode":options["mode"] ?? "auto"]
+        case "xhttp":
+            var xhttp:Map = ["path":path,"host":host,"mode":options["mode"] ?? "auto"]
+            if let raw = options["extra"] { xhttp["extra"] = try SubscriptionParser.xhttpExtra(raw) }
+            stream["xhttpSettings"] = xhttp
         case "tcp","raw": break
         default: throw ImportError.unsupported
         }

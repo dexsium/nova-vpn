@@ -20,6 +20,8 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 	"io"
 	"net"
+	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -35,6 +37,11 @@ type Tunnel struct {
 }
 
 func Start(config []byte) (*Tunnel, error) {
+	if runtime.GOOS == "ios" {
+		// Leave room for the extension, packet buffers and Objective-C objects.
+		debug.SetMemoryLimit(24 << 20)
+		debug.SetGCPercent(40)
+	}
 	instance, e := core.StartInstance("json", config)
 	if e != nil {
 		return nil, errors.New("core configuration rejected")

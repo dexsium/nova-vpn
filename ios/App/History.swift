@@ -1,0 +1,112 @@
+import SwiftUI
+import NovaCore
+import UIKit
+
+struct EventResult:View {
+    let event:Entry
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(event.result).font(.subheadline.weight(.medium))
+                .foregroundStyle(event.state == "ok" ? Color.green : (["failed","timeout"].contains(event.state ?? "") ? Color.orange : Color.primary))
+            HStack {
+                Text(event.time.formatted(date:.abbreviated,time:.standard))
+                if event.state != "started" {Text("· \(event.milliseconds) мс")}
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct Row:View {
+    let event:Entry
+    var body:some View {
+        DisclosureGroup {
+            if let t = event.target {
+                Text(t.address).textSelection(.enabled)
+                Text(t.profile)
+                Text(t.alias)
+            } else if event.stage == "tcp" {Text("В старой записи сервер не сохранён.")}
+            if let n = event.network {Text(n)}
+            CopyLog(text:Journal.report([event]),label:"Скопировать запись")
+        } label:{
+            VStack(alignment:.leading,spacing:5) {
+                Text(event.title).font(.caption).foregroundStyle(.secondary)
+                if let t = event.target {
+                    Text(event.stage.hasPrefix("agent.") ? t.address : t.name).font(.headline)
+                }
+                EventResult(event:event)
+            }.padding(.vertical,4)
+        }
+    }
+}
+
+struct CopyLog:View {
+    let text:String
+    var label = "Скопировать"
+    @State private var copied = false
+    var body:some View {
+        Button {
+            UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(600)])
+            copied = true
+        } label:{
+            Label(copied ? "Скопировано" : label,systemImage:copied ? "checkmark" : "doc.on.doc")
+        }.disabled(text.isEmpty).buttonStyle(.borderless)
+            .task(id:copied) {
+                guard copied else {return}
+                try? await Task.sleep(nanoseconds:2_000_000_000)
+                copied = false
+            }
+    }
+}
+
+struct History:View {
+    @EnvironmentObject var m:Model
+    @State private var filter = ""
+    @State private var clear = false
+    var body:some View {
+        let events = m.library.history.filter {$0.matches(filter)}
+        NavigationStack {
+            List {
+                Section {
+                    CopyLog(text:Journal.report(events))
+                    NavigationLink("Экспорт TXT или JSONL") {ExportPreview(entries:events)}
+                        .disabled(events.isEmpty)
+                } footer:{Text("В буфер попадут показанные записи (\(events.count)). Вместо имён и адресов серверов используются псевдонимы.")}
+                if events.isEmpty {Text(filter.isEmpty ? "Событий пока нет" : "Нет совпадений")}
+                ForEach(events) {e in
+                    Row(event:e).swipeActions {
+                        Button("Удалить",role:.destructive){m.library.history.removeAll{$0.id == e.id};m.save()}
+                    }
+                }
+            }.navigationTitle("Журнал").searchable(text:$filter,prompt:"Сервер, сеть, этап или результат")
+            .toolbar {
+                ToolbarItem(placement:.navigationBarTrailing) {
+                    Button(role:.destructive) {clear = true} label:{ Image(systemName:"trash").foregroundStyle(.red) }
+                        .accessibilityLabel("Очистить журнал").disabled(m.library.history.isEmpty)
+                }
+            }
+            .confirmationDialog("Удалить все записи журнала?",isPresented:$clear,titleVisibility:.visible) {
+                Button("Удалить все записи",role:.destructive){m.library.history = [];m.save()}
+            }
+        }
+    }
+}
+
+struct ExportPreview: View {
+    let entries:[Entry]
+    @State private var machine = false
+    var body: some View {
+        let report = Journal.report(entries,json:machine)
+        VStack {
+            Picker("Формат",selection:$machine) {
+                Text("TXT").tag(false)
+                Text("JSONL").tag(true)
+            }.pickerStyle(.segmented)
+            ScrollView { Text(report).textSelection(.enabled) }
+            HStack {
+                CopyLog(text:report)
+                Spacer()
+                ShareLink(item:report) {Label("Поделиться",systemImage:"square.and.arrow.up")}
+            }
+        }.padding().navigationTitle("Экспорт")
+    }
+}

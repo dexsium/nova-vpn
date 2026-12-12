@@ -3,13 +3,33 @@ import Network
 
 public enum Latency: Equatable, Sendable {
     case milliseconds(Int)
-    case timeout, failed, cancelled
+    case timeout, failed, cancelled, dns, refused, reset
+    public var outcome:String {
+        switch self {
+        case .milliseconds:return "ok"
+        case .timeout:return "timeout"
+        case .cancelled:return "cancelled"
+        default:return "failed"
+        }
+    }
+    public var summary:String {
+        switch self {
+        case .milliseconds:return "TCP-соединение установлено"
+        case .timeout:return "Таймаут · нет ответа за 5 с"
+        case .failed:return "Не удалось открыть TCP-соединение"
+        case .cancelled:return "Проверка остановлена"
+        case .dns:return "Ошибка DNS"
+        case .refused:return "Сервер отклонил TCP-соединение"
+        case .reset:return "TCP-соединение сброшено"
+        }
+    }
 
     public var label:String {
         switch self {
         case .milliseconds(let ms): return "\(ms) мс"
         case .timeout: return "Таймаут"
-        case .failed: return "Нет связи"
+        case .failed,.refused,.reset: return "Нет связи"
+        case .dns:return "DNS"
         case .cancelled: return "Пинг"
         }
     }
@@ -26,7 +46,13 @@ public enum Latency: Equatable, Sendable {
                 case .ready:
                     let delta = DispatchTime.now().uptimeNanoseconds - start
                     stream.yield(.milliseconds(max(1,Int((delta+500_000)/1_000_000))))
-                case .failed: stream.yield(.failed)
+                case .failed(let error):
+                    switch error {
+                    case .dns:stream.yield(.dns)
+                    case .posix(.ECONNREFUSED):stream.yield(.refused)
+                    case .posix(.ECONNRESET):stream.yield(.reset)
+                    default:stream.yield(.failed)
+                    }
                 case .cancelled: stream.yield(.cancelled)
                 default: return
                 }
@@ -46,5 +72,13 @@ public enum Latency: Equatable, Sendable {
         }
         for await result in stream {return Task.isCancelled ? .cancelled : result}
         return .cancelled
+    }
+
+    public static func timed(_ node:Endpoint) async -> (UUID,Latency,Int) {
+        let start = ProcessInfo.processInfo.systemUptime
+        let value = await measure(host:node.host,port:node.port)
+        let ms = Int((ProcessInfo.processInfo.systemUptime-start)*1000)
+        if case .milliseconds(let t) = value { return (node.id,value,t) }
+        return (node.id,value,ms)
     }
 }

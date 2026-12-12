@@ -92,7 +92,7 @@ public enum SubscriptionParser {
             let tls = m["tls"] as? Map
             let tr = m["transport"] as? Map
             var opts = [String:String]()
-            for key in ["sni","alpn","fp","pbk","sid","flow","path","host","serviceName","method","encryption","udp","scy","aid","spx","mode"] {
+            for key in ["sni","alpn","fp","pbk","sid","flow","path","host","serviceName","method","encryption","udp","scy","aid","spx","mode","extra"] {
                 if !str(key).isEmpty { opts[key] = str(key) }
             }
             if let serverName = tls?["server_name"] as? String { opts["sni"] = serverName }
@@ -199,7 +199,9 @@ public enum SubscriptionParser {
                 m.removeValue(forKey:"extra")
             }
         }
-        let allowed = Set(["type","security","sni","alpn","fp","pbk","sid","flow","path","host","serviceName","encryption","spx","mode","allowInsecure","headerType"])
+        var allowed = Set(["type","security","sni","alpn","fp","pbk","sid","flow","path","host","serviceName","encryption","spx","mode","allowInsecure","headerType"])
+        if kind == "vless",m["type"] as? String == "xhttp",let raw = m["extra"] as? String,
+           (try? xhttpExtra(raw)) != nil {allowed.insert("extra")}
         if !Set(m.keys).isSubset(of:allowed) || (m["headerType"] as? String ?? "none") != "none" { m["blocked"] = true }
         m["network"] = m["type"] ?? "tcp"; m["type"] = kind; m["server"] = host; m["port"] = port
         m["name"] = fragment ?? host

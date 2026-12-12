@@ -46,15 +46,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         if let failure { core.stop(); self.engine = nil; completionHandler(failure); return }
                         self.input(core)
                         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-                            while let packet = core.read(), !packet.isEmpty {
-                                let family = packet[0] >> 4 == 6 ? AF_INET6 : AF_INET
-                                guard let self else { core.stop(); break }
-                                let ok = self.queue.sync { () -> Bool in
-                                    guard self.engine === core else { return false }
-                                    if self.packetFlow.writePackets([packet],withProtocols:[NSNumber(value:family)]) {
-                                        self.received &+= UInt64(packet.count)
+                            // gomobile bridges every packet through Objective-C. Drain its
+                            // temporary objects per read, even when the tunnel lives for hours.
+                            while true {
+                                let ok = autoreleasepool { () -> Bool in
+                                    guard let packet = core.read(), !packet.isEmpty else {return false}
+                                    let family = packet[0] >> 4 == 6 ? AF_INET6 : AF_INET
+                                    guard let self else {core.stop();return false}
+                                    return self.queue.sync {
+                                        guard self.engine === core else { return false }
+                                        if self.packetFlow.writePackets([packet],withProtocols:[NSNumber(value:family)]) {
+                                            self.received &+= UInt64(packet.count)
+                                        }
+                                        return true
                                     }
-                                    return true
                                 }
                                 if !ok { break }
                             }
@@ -70,7 +75,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let self else { return }
             self.queue.async {
                 guard self.engine === core else { return }
-                for packet in packets { core.input(packet); self.sent &+= UInt64(packet.count) }
+                autoreleasepool {
+                    for packet in packets { core.input(packet); self.sent &+= UInt64(packet.count) }
+                }
                 self.input(core)
             }
         }

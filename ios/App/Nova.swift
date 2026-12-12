@@ -26,8 +26,8 @@ struct Root: View {
                 TabView(selection:$tab) {
                     Home(tab:$tab).tabItem { Label("VPN",systemImage:"power") }.tag(0)
                     Servers(tab:$tab).tabItem { Label("Подписки",systemImage:"server.rack") }.tag(1)
-                    Diagnostics().tabItem { Label("Проверка",systemImage:"waveform.path.ecg") }.tag(2)
-                    History().tabItem { Label("История",systemImage:"clock") }.tag(3)
+                    Diagnostics(tab:$tab).tabItem { Label("Проверка",systemImage:"waveform.path.ecg") }.tag(2)
+                    History().tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
                     Settings().tabItem { Label("Настройки",systemImage:"gear") }.tag(4)
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
@@ -116,7 +116,7 @@ struct Home:View {
                             }.frame(maxWidth:.infinity)
                         }
                     }.font(.subheadline)
-                    Button("История подключений") {tab = 3}
+                    Button("Открыть журнал") {tab = 3}
                     Text(Bundle.main.novaVersion).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("Nova VPN")
@@ -181,7 +181,7 @@ struct Servers:View {
                         if let issue = sub.snapshot.serviceError {
                             ServiceNotice(sub:sub,issue:issue)
                         } else {
-                            SubscriptionSummary(sub:sub)
+                            SubscriptionSummary(sub:sub,work:$work)
                         }
                         if sub.snapshot.skipped > 0 {Text("Пропущено строк: \(sub.snapshot.skipped)")}
                         ForEach(sub.snapshot.nodes.filter { n in
@@ -189,7 +189,7 @@ struct Servers:View {
                             (!favorite || m.library.favorites.contains(n.id)) && (search.isEmpty || (n.name+" "+n.address+" "+n.kind).localizedCaseInsensitiveContains(search))
                         }) { node in
                             ServerRow(node:node,tab:$tab)
-                            .disabled(!m.idle || m.busy || sub.revoked)
+                            .disabled(!m.canPing || m.busy || sub.revoked)
                             .swipeActions { Button("Избранное") {
                                 if !m.library.favorites.insert(node.id).inserted {m.library.favorites.remove(node.id)}
                                 m.save()

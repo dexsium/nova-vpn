@@ -26,6 +26,8 @@ struct ServiceNotice:View {
 struct SubscriptionSummary: View {
     @EnvironmentObject var m:Model
     let sub:Subscription
+    @Binding var work:Task<Void,Never>?
+    @State private var refreshing = false
 
     private var usage:String {
         var numbers:[String:Int64] = [:]
@@ -52,18 +54,35 @@ struct SubscriptionSummary: View {
             HStack {
                 Label("Серверы · \(sub.snapshot.nodes.count)",systemImage:"server.rack").font(.subheadline)
                 Spacer()
-                if m.checking.isEmpty {
-                    Button("Проверить пинг") { m.measure(sub.snapshot.nodes) }
-                        .disabled(!m.idle || m.busy || sub.revoked)
-                } else {
-                    Button("Стоп · \(m.checking.count)") {m.stopChecking()}
+                if let url = sub.source {
+                    Button {
+                        refreshing = true
+                        work = Task {
+                            defer {refreshing = false}
+                            await m.load(url.absoluteString,replacing:sub)
+                        }
+                    } label:{
+                        ZStack {
+                            if refreshing {ProgressView()}
+                            else {Image(systemName:"arrow.clockwise")}
+                        }.frame(width:44,height:44).background(.indigo.opacity(0.13),in:Circle())
+                    }.disabled(m.busy || !m.idle)
+                        .accessibilityLabel("Обновить подписку")
                 }
+                let count = sub.snapshot.nodes.filter {m.checking.contains($0.id)}.count
+                Button {
+                    if count > 0 {m.stopChecking()} else {m.measure(sub.snapshot.nodes)}
+                } label:{
+                    Image(systemName:count == 0 ? "waveform.path.ecg" : "stop.fill")
+                        .frame(width:44,height:44).background(.indigo.opacity(0.13),in:Circle())
+                }.disabled(!m.canPing || m.busy || sub.revoked || (!m.checking.isEmpty && count == 0))
+                    .accessibilityLabel(count == 0 ? "Проверить пинг" : "Остановить проверку")
             }.buttonStyle(.borderless)
             if !usage.isEmpty { Text(usage).font(.footnote) }
             if let url = sub.source,m.access.allowed(url) {
                 Label("ID установки разрешён",systemImage:"iphone").font(.caption).foregroundStyle(.secondary)
             }
-            Text("Время подключения TCP с учётом DNS. Проверяйте только доверенные узлы при отключённом VPN.")
+            Text("Время подключения TCP с учётом DNS. \(m.route).")
                 .foregroundStyle(.secondary).font(.caption)
         }
     }
@@ -71,6 +90,7 @@ struct SubscriptionSummary: View {
 
 struct ServerRow: View {
     @EnvironmentObject var m:Model
+    @State private var confirmSwitch = false
     let node:Endpoint
     @Binding var tab:Int
     var color:Color {
@@ -84,6 +104,11 @@ struct ServerRow: View {
         HStack(spacing:10) {
             Button {
                 if let reason = node.restriction {m.message = reason;return}
+                if !m.idle {
+                    if m.library.selected == node.id {tab = 0}
+                    else {confirmSwitch = true}
+                    return
+                }
                 m.library.selected = node.id
                 m.save()
                 tab = 0
@@ -103,6 +128,13 @@ struct ServerRow: View {
                     Spacer(minLength:0)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
+                .confirmationDialog("Переключиться на \(node.name)?",isPresented:$confirmSwitch,titleVisibility:.visible) {
+                    Button("Переключить сервер") {
+                        tab = 0
+                        Task {await m.toggle(switchTo:node)}
+                    }
+                    Button("Отмена",role:.cancel){}
+                } message:{Text("Во время переподключения трафик может идти вне VPN. Если новый сервер не ответит, VPN останется отключён.")}
             Button { m.measure([node]) } label:{
                 if m.checking.contains(node.id) { ProgressView().controlSize(.small) }
                 else {

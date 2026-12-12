@@ -62,14 +62,14 @@ final class SourceAccessTests:XCTestCase {
         let tcp = base + "type=tcp&security=reality&sni=node.test&pbk=example"
         let xhttp = base + "type=xhttp&security=tls&mode=auto"
         let rows = (1...8).map { index -> String in
-            let link = index > 6 ? xhttp : (index == 1 ? tcp + extra : tcp)
+            let link = index > 6 ? (index == 7 ? xhttp + extra : xhttp) : (index == 1 ? tcp + extra : tcp)
             return link + "#Node%20\(index)"
         }
         let snapshot = try SubscriptionParser.parse(Data(rows.joined(separator:"\n").utf8).base64EncodedData())
         XCTAssertEqual(snapshot.nodes.count,8)
         XCTAssertEqual(snapshot.nodes.last?.name,"Node 8")
         for node in snapshot.nodes {XCTAssertNoThrow(try snapshot.configuration(for:node))}
-        for link in [xhttp + extra, tcp + "&extra=%7B%22unexpected%22%3A1%7D"] {
+        for link in [xhttp + "&extra=%7B%22downloadSettings%22%3A%7B%7D%7D", tcp + "&extra=%7B%22unexpected%22%3A1%7D"] {
             let parsed = try SubscriptionParser.parse(Data(link.utf8))
             XCTAssertNotNil(parsed.nodes.first?.restriction)
         }

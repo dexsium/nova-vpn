@@ -10,6 +10,18 @@ struct Library: Codable {
     var history:[Entry] = []
     var accepted = false
     var agent:Agent?
+    var otherAgents:[Agent]?
+    var agents:[Agent] { [agent].compactMap{$0} + (otherAgents ?? []) }
+    mutating func selectAgent(_ new:Agent) {
+        let rest = agents.filter { $0.origin != new.origin }
+        agent = new
+        otherAgents = rest
+    }
+    mutating func removeAgent(_ old:Agent) {
+        let rest = agents.filter { $0.origin != old.origin }
+        agent = rest.first
+        otherAgents = Array(rest.dropFirst())
+    }
     var onDemand = false
     // Optional for compatibility with encrypted libraries from builds 001–003.
     var sourceAccess:SourceAccess?
@@ -18,13 +30,6 @@ struct SourcePrompt:Identifiable {
     let id = UUID()
     let url:URL
     let origin:String
-}
-struct Entry: Codable, Identifiable {
-    var id = UUID()
-    var time = Date()
-    let stage:String
-    let result:String
-    let milliseconds:Int
 }
 
 @MainActor final class Model: ObservableObject {
@@ -35,7 +40,9 @@ struct Entry: Codable, Identifiable {
     @Published var bytes:[UInt64] = [0,0]
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
-    @Published var diagnostic = ""
+    @Published var diagnosticTask:Task<Void,Never>?
+    @Published var agentTask:Task<Void,Never>?
+    var currentTarget:JournalTarget? { current.map { JournalTarget($0.0,$0.1) } }
     @Published var sourcePrompt:SourcePrompt?
     var access:SourceAccess { library.sourceAccess ?? SourceAccess() }
     func askForID(_ url:URL) {
@@ -65,6 +72,9 @@ struct Entry: Codable, Identifiable {
         if sessionOnly { message = "Передача отключена для этой сессии. Не удалось сохранить изменение." }
     }
     @Published var latency:[UUID:Latency] = [:]
+    var canPing:Bool { idle || status == .connected }
+    var route:String { idle ? "Nova VPN отключён" : "VPN включён · маршрут неизвестен" }
+    private var measurementStatus:NEVPNStatus?
     @Published var checking:Set<UUID> = []
     private var checkTask:Task<Void,Never>?
     private var checkID = UUID()
@@ -75,32 +85,47 @@ struct Entry: Codable, Identifiable {
         checking.removeAll()
     }
     func measure(_ nodes:[Endpoint]) {
-        guard idle,!busy,!nodes.isEmpty else {return}
+        guard canPing,!busy,!nodes.isEmpty else {return}
         stopChecking()
+        measurementStatus = status
+        let testRoute = route
+        let selected = Set(nodes.map(\.id))
+        var targets:[UUID:JournalTarget] = [:]
+        for sub in library.records {
+            for node in sub.snapshot.nodes where selected.contains(node.id) {
+                targets[node.id] = JournalTarget(sub,node)
+            }
+        }
         let run = checkID
         checking = Set(nodes.map(\.id))
         for id in checking { latency[id] = nil }
         checkTask = Task {
             let deadline = ProcessInfo.processInfo.systemUptime + 45
-            await withTaskGroup(of:(UUID,Latency).self) { group in
+            await withTaskGroup(of:(UUID,Latency,Int).self) { group in
                 var iterator = nodes.makeIterator()
                 for _ in 0..<2 {
                     if let node = iterator.next() {
-                        group.addTask { (node.id,await Latency.measure(host:node.host,port:node.port)) }
+                        group.addTask { await Latency.timed(node) }
                     }
                 }
-                while let (id,result) = await group.next() {
-                    guard run == checkID, idle, !Task.isCancelled else {group.cancelAll();break}
+                while let (id,result,elapsed) = await group.next() {
+                    guard run == checkID, status == measurementStatus, !Task.isCancelled else {group.cancelAll();break}
                     latency[id] = result
+                    if let target = targets[id] {
+                        library.history.insert(Entry(stage:"ping",result:result.summary,milliseconds:elapsed,
+                                                     target:target,network:testRoute,state:result.outcome),at:0)
+                    }
                     checking.remove(id)
                     if ProcessInfo.processInfo.systemUptime < deadline,let node = iterator.next() {
-                        group.addTask { (node.id,await Latency.measure(host:node.host,port:node.port)) }
+                        group.addTask { await Latency.timed(node) }
                     }
                 }
             }
             if run == checkID {
                 if !checking.isEmpty { message = "Проверка завершена по лимиту времени. Оставшиеся узлы можно проверить отдельно." }
                 checking.removeAll()
+                trimHistory()
+                save()
                 checkTask = nil
             }
         }
@@ -114,6 +139,10 @@ struct Entry: Codable, Identifiable {
     private var preferencesLoaded = false
     var sessionOnly:Bool { !restoring && libraryScope == nil }
     var lastState:NEVPNStatus?
+    private var connectedAt:Date?
+    private var userStop = false
+    private var failures = ReconnectWindow()
+    @Published private(set) var switching = false
     var current:(Subscription,Endpoint)? {
         for sub in library.records {
             if sub.snapshot.serviceError == nil, let node = sub.snapshot.nodes.first(where:{$0.id == library.selected}) { return (sub,node) }
@@ -129,6 +158,7 @@ struct Entry: Codable, Identifiable {
         return bundle.bundleIdentifier
     }
     var state:String {
+        if switching {return "Переключение сервера…"}
         switch status {
         case .connected:return "Туннель запущен · связь не подтверждена"
         case .connecting:return "Подключение"
@@ -194,18 +224,53 @@ struct Entry: Codable, Identifiable {
         do { try Vault.put(JSONEncoder().encode(library),id:"library",scope:scope) }
         catch { temporary(error) }
     }
-    func log(_ stage:String,_ result:String,_ start:TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func trimHistory() {
         library.history.removeAll { $0.time < Date().addingTimeInterval(-604800) }
-        library.history.insert(Entry(stage:stage,result:result,milliseconds:Int(max(0,ProcessInfo.processInfo.systemUptime-start)*1000)),at:0)
-        library.history = Array(library.history.prefix(1500))
+        if library.history.count > 1500 {library.history = Array(library.history.prefix(1500))}
+    }
+    func log(_ stage:String,_ result:String,_ start:TimeInterval = ProcessInfo.processInfo.systemUptime,
+             target:JournalTarget? = nil,network:String? = nil,attempt:UUID? = nil,state:String? = nil,duration:Int? = nil) {
+        let ms = duration ?? Int(max(0,ProcessInfo.processInfo.systemUptime-start)*1000)
+        let node = target ?? (stage == "vpn.session" ? currentTarget : nil)
+        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network,attempt:attempt,state:state),at:0)
+        trimHistory()
         save()
     }
     func sync() {
         status = manager?.connection.status ?? .invalid
-        if !idle && !checking.isEmpty {stopChecking()}
+        if status != lastState {
+            diagnosticTask?.cancel()
+            latency.removeAll()
+            if !checking.isEmpty {stopChecking()}
+        }
         since = manager?.connection.connectedDate
         if status != lastState {
-            if lastState != nil { log("vpn.session",state) }
+            if status == .connected {
+                connectedAt = since ?? Date()
+                userStop = false
+            }
+            if lastState != nil {
+                if idle {
+                    let elapsed = connectedAt.map {max(0,Int(Date().timeIntervalSince($0)*1000))}
+                    let target = currentTarget
+                    log("vpn.session",userStop ? "Остановлено пользователем" : "Туннель отключён",target:target,duration:elapsed)
+                    connectedAt = nil
+                    if !userStop,let manager {
+                        manager.connection.fetchLastDisconnectError { [weak self] error in
+                            guard let e = error as NSError? else {return}
+                            let domain = e.domain == NEVPNConnectionErrorDomain ? "iOS" : "Расширение"
+                            let code = e.code
+                            Task { @MainActor in
+                                self?.log("vpn.session","\(domain) · код отключения \(code)",target:target,state:"failed")
+                            }
+                        }
+                        if manager.isOnDemandEnabled,failures.record(ProcessInfo.processInfo.systemUptime) {
+                            disableRetries(manager)
+                        }
+                    }
+                    userStop = false
+                } else {log("vpn.session",state)}
+            }
             lastState = status
         }
         guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else {
@@ -253,19 +318,58 @@ struct Entry: Codable, Identifiable {
             log("subscription","Ошибка импорта",start)
         }
     }
-    func toggle() async {
+    private func disableRetries(_ manager:NETunnelProviderManager) {
+        library.onDemand = false
+        manager.isOnDemandEnabled = false
+        manager.onDemandRules = []
+        Task {
+            do {
+                try await manager.saveToPreferences()
+                message = "Три обрыва за 5 минут. Автоподключение выключено. Выберите другой сервер или подключитесь вручную."
+                log("vpn.session","Повторные обрывы · автоподключение выключено")
+            } catch {
+                message = "Не удалось отключить автоподключение. Проверьте настройки VPN в iOS."
+                log("vpn.session","Не удалось остановить автоподключение")
+            }
+        }
+    }
+    func toggle(switchTo next:Endpoint? = nil) async {
         guard !busy,!restoring else { return }
         stopChecking()
-        busy = true;defer { busy = false }
+        diagnosticTask?.cancel()
+        busy = true;defer { busy = false; switching = false }
         do {
+            if let next {
+                guard status == .connected,let sub = library.records.first(where: { !$0.revoked && $0.snapshot.nodes.contains(next) }) else {return}
+                _ = try sub.snapshot.configuration(for:next)
+                switching = true
+                log("vpn.session","Начато переключение сервера")
+            }
             if !idle {
                 if let m = manager, m.isOnDemandEnabled {
                     m.isOnDemandEnabled = false
+                    m.onDemandRules = []
                     try await m.saveToPreferences()
                 }
+                userStop = true
                 manager?.connection.stopVPNTunnel()
-                sync();return
+                sync()
+                guard let next,let connection = manager?.connection else {return}
+                for _ in 0..<120 {
+                    if connection.status == .disconnected || connection.status == .invalid {break}
+                    try await Task.sleep(nanoseconds:100_000_000)
+                }
+                sync()
+                guard idle else {
+                    message = "iOS ещё не отключила предыдущий сервер. Новый туннель не запускался."
+                    log("vpn.session","Истекло время ожидания отключения",state:"timeout")
+                    return
+                }
+                library.selected = next.id
+                save()
             }
+            failures = ReconnectWindow()
+            userStop = false
             if let vpnNotice { message = vpnNotice; return }
             guard preferencesLoaded, let provider else { message = "Загружаются настройки VPN. Повторите попытку.";return }
             guard let (record,node) = current,!record.revoked else { message = "Сначала выберите доступный узел.";return }
@@ -296,7 +400,9 @@ struct Entry: Codable, Identifiable {
             guard let session = m.connection as? NETunnelProviderSession else { throw CocoaError(.featureUnsupported) }
             // Only a locally generated single outbound goes over Apple's per-launch channel.
             // The persistent VPN profile contains only the opaque ID.
-            try session.startTunnel(options:["novaID":id,"novaOutbound":data as NSData])
+            if session.status == .disconnected || session.status == .invalid {
+                try session.startTunnel(options:["novaID":id,"novaOutbound":data as NSData])
+            }
             sync()
         } catch {
             message = (error as? ImportError)?.errorDescription ?? "iOS не запустила VPN. Разрешите создание профиля и проверьте подпись обоих компонентов."
