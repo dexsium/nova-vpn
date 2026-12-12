@@ -195,6 +195,11 @@ struct SourcePrompt:Identifiable {
     @Published private(set) var manualOnly = false
     private var libraryScope:Vault.Scope?
     private var preferencesLoaded = false
+    @Published private var startingVPN = false
+    var controlState:VPNControlState {
+        VPNControlState(status:status,loaded:preferencesLoaded || vpnNotice != nil,
+                        selected:current != nil,starting:startingVPN,switching:switching)
+    }
     var sessionOnly:Bool { !restoring && libraryScope == nil }
     var lastState:NEVPNStatus?
     private var connectedAt:Date?
@@ -304,7 +309,8 @@ struct SourcePrompt:Identifiable {
              target:JournalTarget? = nil,network:String? = nil,attempt:UUID? = nil,state:String? = nil,duration:Int? = nil,agent:JournalAgent? = nil) {
         let ms = duration ?? Int(max(0,ProcessInfo.processInfo.systemUptime-start)*1000)
         let node = target ?? (stage == "vpn.session" ? currentTarget : nil)
-        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network ?? path,attempt:attempt,state:state,agent:agent),at:0)
+        let version = stage == "vpn.session" ? Bundle.main.novaVersion : nil
+        library.history.insert(Entry(stage:stage,result:result,milliseconds:ms,target:node,network:network ?? path,attempt:attempt,state:state,agent:agent,appVersion:version),at:0)
         trimHistory()
         save()
     }
@@ -316,22 +322,33 @@ struct SourcePrompt:Identifiable {
             latency.removeAll()
             if !checking.isEmpty {stopChecking()}
         }
-        since = manager?.connection.connectedDate
+        let newDate = manager?.connection.connectedDate
+        // While the app was suspended the system may have replaced the session.
+        if status == .connected, lastState == .connected, let since, let newDate, newDate != since {
+            connectedAt = newDate
+            log("vpn.session","iOS сообщает о новом сеансе VPN. Момент разрыва неизвестен.")
+        }
+        since = newDate
         if status != lastState {
             if status == .connected {
                 connectedAt = since ?? Date()
                 userStop = false
             }
             if lastState != nil {
-                if idle {
+                if idle && lastState != .invalid && lastState != .disconnected {
                     let elapsed = connectedAt.map {max(0,Int(Date().timeIntervalSince($0)*1000))}
                     let target = currentTarget
-                    log("vpn.session",userStop ? "Остановлено пользователем" : "Туннель отключён",target:target,duration:elapsed)
+                    log("vpn.session",userStop ? "Остановлено по команде Nova" : "Отключение без команды Nova",target:target,duration:elapsed)
                     connectedAt = nil
                     if !userStop,let manager {
                         let disconnectPath = path
                         manager.connection.fetchLastDisconnectError { [weak self] error in
-                            guard let e = error as NSError? else {return}
+                            guard let e = error as NSError? else {
+                                Task { @MainActor in
+                                    self?.log("vpn.session","iOS не сообщила причину отключения",target:target,network:disconnectPath)
+                                }
+                                return
+                            }
                             let domain = e.domain == NEVPNConnectionErrorDomain ? "iOS" : "Расширение"
                             let code = e.code
                             Task { @MainActor in
@@ -343,7 +360,7 @@ struct SourcePrompt:Identifiable {
                         }
                     }
                     userStop = false
-                } else {log("vpn.session",state)}
+                } else if !idle {log("vpn.session",state)}
             }
             lastState = status
         }
@@ -412,7 +429,8 @@ struct SourcePrompt:Identifiable {
         guard !busy,!restoring else { return }
         stopChecking()
         diagnosticTask?.cancel()
-        busy = true;defer { busy = false; switching = false }
+        startingVPN = idle
+        busy = true;defer { busy = false; switching = false; startingVPN = false }
         do {
             if let next {
                 guard status == .connected,let sub = library.records.first(where: { !$0.revoked && $0.snapshot.nodes.contains(next) }) else {return}

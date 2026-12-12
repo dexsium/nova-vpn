@@ -51,7 +51,8 @@ struct Row:View {
             CopyLog(text:Journal.report([event]),label:"Скопировать запись")
         } label:{
             VStack(alignment:.leading,spacing:5) {
-                Text(event.title).font(.caption).foregroundStyle(.secondary)
+                Text([event.title,event.appVersion].compactMap{$0}.joined(separator:" · "))
+                    .font(.caption).foregroundStyle(.secondary)
                 if let record = event.inspection {Text(record.destination.address).font(.headline)}
                 if let t = event.target {
                     Text(event.stage.hasPrefix("agent.") ? t.address : t.name).font(.headline)
@@ -103,6 +104,13 @@ struct History:View {
                     CopyLog(text:Journal.report(events))
                     NavigationLink("Экспорт TXT или JSONL") {ExportPreview(entries:events)}
                         .disabled(events.isEmpty)
+                    DisclosureGroup("Где найти отчёт об отключении?") {
+                        VStack(alignment:.leading,spacing:10) {
+                            Text("Запомните местное время отключения и версию в строке «Подключение VPN». В скопированном журнале время указано в UTC.")
+                            Text("На iPhone откройте Настройки → Конфиденциальность и безопасность → Аналитика и улучшения → Данные аналитики.")
+                            Text("Ищите PacketTunnel…ips с тем же временем и версией. Если его нет, проверьте JetsamEvent за эту минуту. При обычном отключении отчёта о сбое может не быть.")
+                        }.font(.subheadline)
+                    }
                 } footer:{Text("В буфер попадут показанные записи (\(events.count)). Вместо имён и адресов серверов используются псевдонимы.")}
                 if events.isEmpty {Text(m.library.history.isEmpty ? "Событий пока нет" : "Нет совпадений")}
                 ForEach(events) {e in

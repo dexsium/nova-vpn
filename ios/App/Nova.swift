@@ -76,6 +76,70 @@ struct Privacy:View {
         }.navigationTitle("Конфиденциальность").navigationBarTitleDisplayMode(.inline)
     }
 }
+private struct VPNPowerControl:View {
+    let phase:VPNControlState
+    let busy:Bool
+    let perform:() -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+
+    private var tone:Color {
+        switch phase {
+        case .on: return Color(red:0.02,green:0.44,blue:0.30)
+        case .off,.choose: return Color(red:0.72,green:0.12,blue:0.20)
+        default: return Color(red:0.62,green:0.32,blue:0.01)
+        }
+    }
+
+    private var symbol:String {
+        switch phase {
+        case .on: return "checkmark.shield.fill"
+        case .off: return "power"
+        case .choose: return "server.rack"
+        case .unknown: return "questionmark.circle"
+        default: return "arrow.triangle.2.circlepath"
+        }
+    }
+
+    var body:some View {
+        let large = typeSize.isAccessibilitySize
+        let shape = RoundedRectangle(cornerRadius:large ? 30 : 96,style:.circular)
+        VStack(spacing:16) {
+            Text(phase.title).font(.title2.bold()).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Button(action:perform) {
+                VStack(spacing:12) {
+                    if phase == .on || phase == .off || phase == .choose || phase == .unknown {
+                        Image(systemName:symbol).font(.system(size:52,weight:.semibold))
+                    } else {
+                        ProgressView().controlSize(.large).tint(.white)
+                    }
+                    if let action = phase.action {
+                        Text(action).font(.headline).multilineTextAlignment(.center)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(large ? 20 : 14)
+                .frame(width:large ? nil : 192,height:large ? nil : 192)
+                .frame(maxWidth:large ? .infinity : nil)
+                .background(tone,in:shape)
+                .overlay(shape.fill(LinearGradient(colors:[.clear,.black.opacity(0.14)],
+                                                   startPoint:.center,endPoint:.bottom)))
+                .overlay(shape.strokeBorder(.white.opacity(0.22),lineWidth:1))
+                .contentShape(shape)
+                .padding(8)
+                .background(tone.opacity(scheme == .dark ? 0.32 : 0.13),
+                            in:RoundedRectangle(cornerRadius:large ? 38 : 104,style:.circular))
+            }
+            .buttonStyle(.plain)
+            .disabled(busy || phase.action == nil)
+            .accessibilityLabel(Text(phase.action ?? phase.title))
+            .accessibilityValue(Text(phase.title))
+        }
+    }
+}
+
 struct Home:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
@@ -83,19 +147,22 @@ struct Home:View {
     var body:some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing:24) {
-                    Button { if m.current == nil && m.idle {tab = 1} else {Task {await m.toggle()}} } label: {
-                        Image(systemName:"power").font(.system(size:66,weight:.medium))
-                            .foregroundStyle(.white).frame(width:164,height:164)
-                            .background(LinearGradient(colors:m.idle ? [.indigo,.blue] : [.teal,.cyan],startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
-                            .padding(12).background(.indigo.opacity(0.08),in:Circle())
-                    }.disabled(m.busy || m.status == .disconnecting).accessibilityLabel(m.idle ? "Подключить" : "Отключить")
-                    Text(m.busy ? "Подготовка" : m.state).font(.headline).multilineTextAlignment(.center)
+                VStack(spacing:18) {
+                    VPNPowerControl(phase:m.controlState,busy:m.busy) {
+                        if m.controlState == .choose {tab = 1}
+                        else { Task {await m.toggle()} }
+                    }
+                    if m.controlState == .on {
+                        VStack(spacing:5) {
+                            if let date = m.since { Text(date,style:.timer).font(.headline.monospacedDigit()) }
+                            Text(m.state).font(.subheadline).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
                     if let notice = m.vpnNotice {
                         Label(notice,systemImage:"exclamationmark.triangle")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    if let date = m.since { Text(date,style:.timer).monospacedDigit() }
                     Button {tab = 1} label:{
                         HStack {
                             Image(systemName:"globe")

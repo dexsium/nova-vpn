@@ -84,10 +84,11 @@ public struct Entry:Codable,Identifiable {
     public let attempt:UUID?
     public let state:String?
     public let inspection:InspectionRecord?
+    public let appVersion:String?
 
     public init(stage:String,result:String,milliseconds:Int,target:JournalTarget? = nil,
                 network:String? = nil,attempt:UUID? = nil,state:String? = nil,agent:JournalAgent? = nil,time:Date = Date(),
-                inspection:InspectionRecord? = nil) {
+                inspection:InspectionRecord? = nil,appVersion:String? = nil) {
         id = UUID()
         self.time = time
         self.stage = stage
@@ -99,6 +100,7 @@ public struct Entry:Codable,Identifiable {
         self.attempt = attempt
         self.state = state
         self.inspection = inspection
+        self.appVersion = appVersion
     }
 
     public var title:String {
@@ -134,7 +136,7 @@ public struct Entry:Codable,Identifiable {
         if let selected,connection != selected {return false}
         let term = filter.trimmingCharacters(in:.whitespacesAndNewlines)
         let fields:[String?] = [title,stage,result,network,target?.profile,target?.name,target?.address,target?.alias,agent?.name,agent?.id,attempt?.uuidString,inspection?.destination.address,inspection?.destination.sni]
-        return term.isEmpty || fields.compactMap{$0}.contains { $0.localizedCaseInsensitiveContains(term) }
+        return term.isEmpty || (fields + [appVersion]).compactMap{$0}.contains { $0.localizedCaseInsensitiveContains(term) }
     }
 }
 
@@ -156,6 +158,7 @@ public enum Journal {
                 object["network_type"] = e.connection.rawValue
                 object["attempt_id"] = e.attempt?.uuidString
                 object["state"] = e.state
+                object["app_version"] = e.appVersion
                 guard let data = try? JSONSerialization.data(withJSONObject:object,options:.sortedKeys) else {return nil}
                 return String(decoding:data,as:UTF8.self)
             }
@@ -165,7 +168,7 @@ public enum Journal {
             if e.connection == .unknown && !snapshot.hasPrefix(e.connection.label) {
                 snapshot = e.connection.label + " · " + snapshot
             }
-            let pieces:[String?] = [ts,attempt,e.title,e.target?.alias,e.agent?.label,snapshot,e.result,duration]
+            let pieces:[String?] = [ts,attempt,e.title,e.appVersion,e.target?.alias,e.agent?.label,snapshot,e.result,duration]
             return pieces.compactMap{$0}.joined(separator:" · ")
         }.joined(separator:"\n")
     }

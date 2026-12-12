@@ -2,6 +2,20 @@ import XCTest
 @testable import NovaCore
 
 final class JournalTests:XCTestCase {
+    func testSessionBuildBelongsToOriginalRecord() throws {
+        let version = "1.10.0 · b013"
+        let event = Entry(stage:"vpn.session",result:"Подключение",milliseconds:0,appVersion:version)
+        let saved = try JSONDecoder().decode(Entry.self,from:JSONEncoder().encode(event))
+        XCTAssertTrue(saved.matches("b013"))
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(saved)) as? [String:Any])
+        old.removeValue(forKey:"appVersion")
+        let legacy = try JSONDecoder().decode(Entry.self,from:JSONSerialization.data(withJSONObject:old))
+        XCTAssertNil(legacy.appVersion)
+        for json in [true,false] {
+            XCTAssertTrue(Journal.report([saved],json:json).contains(version))
+            XCTAssertFalse(Journal.report([legacy],json:json).contains(version))
+        }
+    }
     func testXrayStageSeparation() throws {
         let json = #"{"Stage":"node.reality","Tag":"","Status":0,"Code":"EOF","Steps":[{"Attempt":5,"Stage":"tcp","Code":"ok","DurationMS":54,"OffsetMS":2021},{"Attempt":5,"Stage":"reality","Code":"EOF","DurationMS":180,"OffsetMS":2075}]}"#
         let result = try JSONDecoder().decode(XrayResult.self,from:Data(json.utf8))
