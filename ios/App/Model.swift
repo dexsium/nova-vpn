@@ -61,7 +61,13 @@ struct SourcePrompt:Identifiable {
             if p.isConstrained {details.append("Экономия данных")}
             if p.isExpensive {details.append("Тарифицируемая сеть")}
         }
-        path = details.joined(separator:" · ")
+        let next = details.joined(separator:" · ")
+        if path != next,let node = current?.1,node.isRTC {
+            if checking.contains(node.id) {stopChecking()}
+            diagnosticTask?.cancel()
+            latency[node.id] = nil
+        }
+        path = next
         available = online
         let previous = lastNetwork
         lastNetwork = link
@@ -109,6 +115,10 @@ struct SourcePrompt:Identifiable {
         if sessionOnly { message = "Передача отключена для этой сессии. Не удалось сохранить изменение." }
     }
     @Published var latency:[UUID:Latency] = [:]
+    var activeRTC:Endpoint? {
+        guard status == .connected,!switching,let (sub,node) = current,node.isRTC,!sub.revoked else {return nil}
+        return node
+    }
     var canPing:Bool { idle || status == .connected }
     var route:String { idle ? "Nova VPN отключён" : "VPN включён · маршрут неизвестен" }
     private var measurementStatus:NEVPNStatus?
@@ -123,7 +133,8 @@ struct SourcePrompt:Identifiable {
     }
     func measure(_ endpoints:[Endpoint]) {
         let nodes = endpoints.filter {$0.supportsTCPProbe}
-        guard canPing,!busy,!nodes.isEmpty else {return}
+        let rtc = activeRTC.flatMap {node in endpoints.contains(node) ? node : nil}
+        guard canPing,!busy,diagnosticTask == nil,!nodes.isEmpty || rtc != nil else {return}
         stopChecking()
         measurementStatus = status
         let active = status == .connected
@@ -138,8 +149,14 @@ struct SourcePrompt:Identifiable {
         }
         let run = checkID
         checking = Set(nodes.map(\.id))
+        if let rtc {checking.insert(rtc.id)}
         for id in checking { latency[id] = nil }
         checkTask = Task {
+            if let rtc {
+                await pingInternet(rtc)
+                guard run == checkID,!Task.isCancelled else {return}
+                checking.remove(rtc.id)
+            }
             let deadline = ProcessInfo.processInfo.systemUptime + 45
             await withTaskGroup(of:(UUID,Latency,Int).self) { group in
                 var iterator = nodes.makeIterator()
@@ -202,7 +219,12 @@ struct SourcePrompt:Identifiable {
         if switching {return "Переключение сервера…"}
         switch status {
         case .connected:
-            if current?.1.isRTC == true {return "olcRTC · туннель запущен. Для проверки выхода откройте «Проверка»."}
+            if let node = activeRTC {
+                if checking.contains(node.id) {return "olcRTC · проверяем интернет…"}
+                if case .milliseconds = latency[node.id] {return "olcRTC · выход в интернет подтверждён"}
+                if latency[node.id] != nil {return "olcRTC · выход в интернет не подтверждён"}
+                return "olcRTC · туннель запущен"
+            }
             return "Туннель запущен · связь не подтверждена"
         case .connecting:return "Подключение"
         case .reasserting:return "Переподключение"
@@ -289,7 +311,7 @@ struct SourcePrompt:Identifiable {
     func sync() {
         retryPending()
         status = manager?.connection.status ?? .invalid
-        if status != lastState {
+        if status != lastState || (status == .connected && since != manager?.connection.connectedDate) {
             diagnosticTask?.cancel()
             latency.removeAll()
             if !checking.isEmpty {stopChecking()}

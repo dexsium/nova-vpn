@@ -57,6 +57,29 @@ private func outboundCheck(_ tunnel:NETunnelProviderSession,tag:String) async ->
 }
 
 extension Model {
+    // Both the quick button and the diagnostic flow use the extension's clock.
+    // Never use the duration of a failed request or a local TCP connect as a ping.
+    func pingInternet(_ node:Endpoint) async {
+        guard !Task.isCancelled,activeRTC?.id == node.id,let target = currentTarget else {return}
+        let network = path
+        let sessionDate = since
+        let result:XrayResult?
+        if available,let tunnel = manager?.connection as? NETunnelProviderSession {
+            result = await outboundCheck(tunnel,tag:node.outboundTag)
+        } else {result = nil}
+        guard !Task.isCancelled,activeRTC?.id == node.id,currentTarget == target,
+              network == path,sessionDate == manager?.connection.connectedDate,
+              manager?.connection.status == .connected else {return}
+        let reading = result?.internetLatency(expected:node.outboundTag) ?? .failed
+        latency[node.id] = reading
+        let summary = result?.summary(expected:node.outboundTag).0 ??
+            (available ? "Нет ответа от расширения VPN" : "Нет сетевого пути")
+        let ms:Int
+        if case .milliseconds(let value) = reading {ms = value} else {ms = 0}
+        log("ping.https",summary,target:target,network:network + " · olcRTC",attempt:UUID(),
+            state:reading.outcome,duration:ms)
+    }
+
     func scheduleWindow(agent:Agent,attempt:UUID,started:Date,path:String,target:JournalTarget,error:Error) -> Bool {
         guard agent.certificate != nil,let failure = error as? AgentReply,
               ["connect","tls","response"].contains(failure.Stage),
@@ -80,6 +103,9 @@ extension Model {
         let target = JournalTarget(sub,node)
         let path = network + " · " + route
         let active = status == .connected
+        let rtc = active && node.isRTC
+        let sessionDate = since
+        if rtc {latency[node.id] = nil}
         let agent = xrayOnly ? nil : library.agent
         let tunnel = manager?.connection as? NETunnelProviderSession
         let snapshot = agent?.journal
@@ -96,16 +122,22 @@ extension Model {
             record("network.path",network,available ? "ok" : "unavailable")
             record("vpn.session",active ? "Туннель запущен. Передача ещё не подтверждена." : "Проверка до подключения VPN",active ? "ok" : "skipped")
             guard available else {
+                if rtc {latency[node.id] = .failed}
                 record(xrayOnly ? "xray" : "agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
                 return
             }
             // This leg neither creates an agent session nor reads its credentials.
             if active,let tunnel {
-                let sent = clock.systemUptime
                 record("xray","cp.cloudflare.com · HTTPS через выбранный outbound","started")
+                let sent = clock.systemUptime
                 let wallStart = Date()
                 let result = await outboundCheck(tunnel,tag:node.outboundTag)
                 if stopped() {return}
+                if rtc {
+                    guard activeRTC?.id == node.id,network == self.path,sessionDate == tunnel.connectedDate,
+                          tunnel.status == .connected else {record("stop","Маршрут изменился","cancelled");return}
+                    latency[node.id] = result?.internetLatency(expected:node.outboundTag) ?? .failed
+                }
                 for step in (result?.Steps ?? []).prefix(97) {
                     let when = wallStart.addingTimeInterval(Double(step.OffsetMS)/1000)
                     let event = Entry(stage:"xray.dial",result:step.label,milliseconds:step.DurationMS,
@@ -113,8 +145,9 @@ extension Model {
                     library.history.insert(event,at:0)
                 }
                 let (text,state) = result?.summary(expected:node.outboundTag) ?? ("Нет ответа от расширения VPN","unavailable")
-                record("xray",text,state,sent)
+                record("xray",text,state,sent,state == "ok" ? result?.HTTPSMS : nil)
             } else {
+                if rtc {latency[node.id] = .failed}
                 record("xray",active ? "Расширение VPN недоступно" : "Для проверки Xray подключите VPN",active ? "unavailable" : "skipped")
             }
             if xrayOnly {return}
@@ -125,7 +158,7 @@ extension Model {
             record("dns",summary,dnsState,dns)
             let tcpStage = active ? "tcp.vpn" : "tcp.direct"
             if node.isRTC {
-                record("rtc","olcRTC · " + (node.options["provider"] ?? "") + " · TCP-пинг сайта не измеряет туннель. Результат выхода указан в проверке HTTPS через Xray.","skipped")
+                record("rtc","olcRTC · " + (node.options["provider"] ?? "") + " · пинг интернета измеряется по ответу HTTPS через активный туннель.","skipped")
             } else if node.kind == "hysteria2" {
                 record(tcpStage,"Hysteria 2 использует QUIC поверх UDP. Проверяйте через Xray.","skipped")
             } else if dnsState != "failed" {

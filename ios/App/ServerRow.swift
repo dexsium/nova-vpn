@@ -70,21 +70,59 @@ struct SubscriptionSummary: View {
                         .accessibilityLabel("Обновить подписку")
                 }
                 let count = sub.snapshot.nodes.filter {m.checking.contains($0.id)}.count
+                let rtcID = m.activeRTC?.id
+                let eligible = sub.snapshot.nodes.contains { $0.supportsTCPProbe || $0.id == rtcID }
                 Button {
                     if count > 0 {m.stopChecking()} else {m.measure(sub.snapshot.nodes)}
                 } label:{
                     Image(systemName:count == 0 ? "waveform.path.ecg" : "stop.fill")
                         .frame(width:44,height:44).background(.indigo.opacity(0.13),in:Circle())
-                }.disabled(!m.canPing || m.busy || sub.revoked || sub.snapshot.nodes.allSatisfy({!$0.supportsTCPProbe}) || (!m.checking.isEmpty && count == 0))
+                }.disabled(!m.canPing || m.busy || sub.revoked || !eligible || m.diagnosticTask != nil || (!m.checking.isEmpty && count == 0))
                     .accessibilityLabel(count == 0 ? "Проверить пинг" : "Остановить проверку")
             }.buttonStyle(.borderless)
             if !usage.isEmpty { Text(usage).font(.footnote) }
             if let url = sub.source,m.access.allowed(url) {
                 Label("ID установки разрешён",systemImage:"iphone").font(.caption).foregroundStyle(.secondary)
             }
-            Text("Время подключения TCP с учётом DNS. \(m.route).")
-                .foregroundStyle(.secondary).font(.caption)
+            if sub.snapshot.nodes.contains(where:{$0.isRTC}) {
+                Text("olcRTC · пинг интернета доступен после подключения. Измеряется время HTTPS-запроса через выбранный туннель до cp.cloudflare.com.")
+                    .foregroundStyle(.secondary).font(.caption)
+            }
+            if sub.snapshot.nodes.contains(where:{$0.supportsTCPProbe}) {
+                Text("Время подключения TCP с учётом DNS. \(m.route).")
+                    .foregroundStyle(.secondary).font(.caption)
+            }
         }
+    }
+}
+
+struct InternetPing:View {
+    @EnvironmentObject private var m:Model
+    let node:Endpoint
+    private var running:Bool {m.checking.contains(node.id)}
+    private var value:String {
+        switch m.latency[node.id] {
+        case .milliseconds(let ms):return "\(ms) мс"
+        case .timeout:return "Таймаут"
+        case .failed:return "Ошибка"
+        default:return "Интернет"
+        }
+    }
+    var body:some View {
+        Button {
+            if running {m.stopChecking()} else {m.measure([node])}
+        } label:{
+            HStack(spacing:5) {
+                if running {ProgressView().controlSize(.small)}
+                Label(running ? "Стоп" : value,systemImage:running ? "stop.fill" : "globe")
+            }.font(.subheadline.monospacedDigit().weight(.medium))
+                .padding(.horizontal,10).padding(.vertical,8)
+                .background(Color.indigo.opacity(0.13),in:Capsule())
+                .frame(minHeight:44)
+        }.buttonStyle(.borderless)
+            .disabled(!running && (!m.checking.isEmpty || m.busy || m.diagnosticTask != nil || m.activeRTC?.id != node.id))
+            .accessibilityLabel(running ? "Остановить проверку" : "Пинг интернета через " + node.name)
+            .accessibilityValue(value)
     }
 }
 
@@ -136,7 +174,8 @@ struct ServerRow: View {
                     Button("Отмена",role:.cancel){}
                 } message:{Text("Во время переподключения трафик может идти вне VPN. Если новый сервер не ответит, VPN останется отключён.")}
             if node.isRTC {
-                Label("RTC",systemImage:"video").font(.caption).foregroundStyle(.indigo)
+                if m.activeRTC?.id == node.id {InternetPing(node:node)}
+                else {Label("RTC",systemImage:"video").font(.caption).foregroundStyle(.secondary)}
             } else if node.kind == "hysteria2" {
                 Text("UDP").font(.caption).foregroundStyle(.secondary)
             } else {
@@ -148,7 +187,7 @@ struct ServerRow: View {
                             .foregroundStyle(color).padding(.horizontal,10).padding(.vertical,7)
                             .background(color.opacity(0.12),in:Capsule())
                     }
-                }.buttonStyle(.borderless).disabled(!m.checking.isEmpty)
+                }.buttonStyle(.borderless).disabled(!m.checking.isEmpty || m.diagnosticTask != nil)
                     .accessibilityLabel("Пинг, " + node.name)
                     .accessibilityValue(m.latency[node.id]?.label ?? "Не измерен")
             }

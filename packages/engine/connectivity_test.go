@@ -40,6 +40,7 @@ func TestIndependentOutbound(t *testing.T) {
 			t.Error("unexpected control request")
 		}
 		w.Header().Set("Location", "https://example.invalid/")
+		time.Sleep(25 * time.Millisecond)
 		w.WriteHeader(int(status.Load()))
 	}))
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
@@ -52,17 +53,17 @@ func TestIndependentOutbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tunnel.Stop()
-	if r := tunnel.checkOutbound(tag[:len(tag)-1]+"D", roots); r.Stage != "selection" || hits.Load() != 0 {
+	if r := tunnel.checkOutbound(tag[:len(tag)-1]+"D", roots); r.Stage != "selection" || r.HTTPSMS != 0 || hits.Load() != 0 {
 		t.Fatal(r)
 	}
-	if r := tunnel.checkOutbound(tag, roots); r.Stage != "ok" || r.Tag != tag || hits.Load() != 1 {
+	if r := tunnel.checkOutbound(tag, roots); r.Stage != "ok" || r.Tag != tag || r.HTTPSMS < 25 || hits.Load() != 1 {
 		t.Fatal(r)
 	}
 	status.Store(302)
-	if r := tunnel.checkOutbound(tag, roots); r.Stage != "http" || r.Status != 302 || r.Tag != "" || hits.Load() != 2 {
+	if r := tunnel.checkOutbound(tag, roots); r.Stage != "http" || r.Status != 302 || r.Tag != "" || r.HTTPSMS != 0 || hits.Load() != 2 {
 		t.Fatal(r)
 	}
-	if r := tunnel.checkOutbound(tag, x509.NewCertPool()); r.Stage != "site.certificate" || r.Tag != "" || hits.Load() != 2 {
+	if r := tunnel.checkOutbound(tag, x509.NewCertPool()); r.Stage != "site.certificate" || r.Tag != "" || r.HTTPSMS != 0 || hits.Load() != 2 {
 		t.Fatal(r)
 	}
 }

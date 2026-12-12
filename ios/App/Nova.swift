@@ -105,11 +105,21 @@ struct Home:View {
                                 if let node = m.current?.1 { Text(node.kind.uppercased()+" · "+node.address).font(.caption).foregroundStyle(.secondary) }
                             }
                             Spacer()
-                            if let id = m.current?.1.id,let latency = m.latency[id] {
+                            if let node = m.current?.1,!node.isRTC,let latency = m.latency[node.id] {
                                 Text(latency.label).font(.caption.monospacedDigit())
                             }
                             Image(systemName:"chevron.right")
                         }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:20))
+                    }
+                    if let node = m.activeRTC {
+                        HStack {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text("Пинг интернета").font(.subheadline.bold())
+                                Text("HTTPS через olcRTC").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            InternetPing(node:node)
+                        }.padding(.horizontal)
                     }
                     HStack {
                         ForEach(0..<2,id:\.self) { i in

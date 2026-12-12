@@ -3,6 +3,23 @@ import XCTest
 
 final class RTCTests:XCTestCase {
     let key = String(repeating:"ab",count:32)
+    func testInternetPingRequiresVerifiedOutboundAndDuration() throws {
+        func reading(_ stage:String = "ok",status:Int = 204,tag:String = "current",ms:Int? = 345) throws -> Latency {
+            var payload:[String:Any] = ["Stage":stage,"Tag":tag,"Status":status]
+            payload["HTTPSMS"] = ms
+            let data = try JSONSerialization.data(withJSONObject:payload)
+            return try JSONDecoder().decode(XrayResult.self,from:data).internetLatency(expected:"current")
+        }
+        XCTAssertEqual(try reading(),.milliseconds(345))
+        XCTAssertEqual(try reading(tag:"another"),.failed)
+        XCTAssertEqual(try reading(status:302),.failed)
+        XCTAssertEqual(try reading("site.certificate"),.failed)
+        XCTAssertEqual(try reading("timeout"),.timeout)
+        XCTAssertEqual(try reading(ms:nil),.failed)
+        XCTAssertEqual(try reading(ms:0),.failed)
+        XCTAssertEqual(try reading(ms:-1),.failed)
+    }
+
     func testProfiles() async throws {
         for (service,room) in [(RTCService.dion,"https://dion.vc/event/demo-room"),(.mtslink,"https://my.mts-link.ru/j/100/200"),(.ktalk,"https://example.ktalk.ru/demo-room"),(.jitsi,"https://meet.example.org/demo-room")] {
             let input = try service.profile(room:room,key:key)

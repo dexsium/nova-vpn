@@ -105,6 +105,7 @@ public struct Entry:Codable,Identifiable {
         switch stage {
         case "inspection":return "Тест с iPhone"
         case "rtc":return "Видеосвязь · olcRTC"
+        case "ping.https":return "Пинг интернета · HTTPS через VPN"
         case "network.path":return "Сеть iPhone"
         case "network.change":return "Смена сети"
         case "dns":return "DNS сервера"

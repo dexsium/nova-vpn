@@ -26,6 +26,7 @@ var tagFormat = regexp.MustCompile("^nova-[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A
 type outboundResult struct {
 	Stage, Tag string
 	Status     int
+	HTTPSMS    int64
 	Steps      []dialStep
 	Code       string
 }
@@ -83,7 +84,9 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 	}
 	req.Header.Set("Cache-Control", "no-store")
 	req.Header.Set("User-Agent", "NovaVPN")
+	start := time.Now()
 	response, err := client.Do(req)
+	elapsed := time.Since(start)
 	if err != nil {
 		r.Code = safeCode(err)
 		switch {
@@ -104,6 +107,7 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 	if r.Status == 204 && dispatched.Load() && verified.Load() && response.TLS != nil && ctx.Err() == nil {
 		r.Stage = "ok"
 		r.Tag = tag
+		r.HTTPSMS = max(1, elapsed.Round(time.Millisecond).Milliseconds())
 	}
 	return r
 }

@@ -36,8 +36,16 @@ public struct XrayResult:Decodable {
     }
     public let Stage,Tag:String
     public let Status:Int
+    public let HTTPSMS:Int?
     public let Steps:[Step]?
     public let Code:String?
+
+    public func internetLatency(expected:String) -> Latency {
+        if Stage == "timeout" {return .timeout}
+        guard Stage == "ok",Status == 204,!expected.isEmpty,Tag == expected,
+              let ms = HTTPSMS,ms > 0 else {return .failed}
+        return .milliseconds(ms)
+    }
 
     public func summary(expected:String) -> (String,String) {
         if Stage == "ok",Status == 204,Tag == expected {
