@@ -41,6 +41,7 @@ struct Row:View {
     let event:Entry
     var body:some View {
         DisclosureGroup {
+            if let record = event.inspection { InspectionDetails(record:record) }
             if let t = event.target {
                 Text(t.address).textSelection(.enabled)
                 Text(t.profile)
@@ -51,6 +52,7 @@ struct Row:View {
         } label:{
             VStack(alignment:.leading,spacing:5) {
                 Text(event.title).font(.caption).foregroundStyle(.secondary)
+                if let record = event.inspection {Text(record.destination.address).font(.headline)}
                 if let t = event.target {
                     Text(event.stage.hasPrefix("agent.") ? t.address : t.name).font(.headline)
                     if t.alias != "Агент" {Text(t.alias).font(.caption.monospaced())}

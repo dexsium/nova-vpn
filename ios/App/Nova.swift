@@ -27,8 +27,8 @@ struct Root: View {
                     Home(tab:$tab).tabItem { Label("VPN",systemImage:"power") }.tag(0)
                     Servers(tab:$tab).tabItem { Label("Подписки",systemImage:"server.rack") }.tag(1)
                     Diagnostics(tab:$tab).tabItem { Label("Проверка",systemImage:"waveform.path.ecg") }.tag(2)
+                    NetworkTests().tabItem { Label("Тесты",systemImage:"network") }.tag(4)
                     History().tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
-                    Settings().tabItem { Label("Настройки",systemImage:"gear") }.tag(4)
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync() }
@@ -67,6 +67,7 @@ struct Privacy:View {
                 Text("При проверке Xray по вашей команде приложение отправляет запрос HTTPS на cp.cloudflare.com через выбранный узел. Cloudflare видит адрес выхода. Ссылка подписки, ID устройства и данные агента не отправляются.")
             }
             Section("По желанию") {
+                Text("В разделе «Тесты» адрес разрешает системная служба DNS. Сервер видит IP подключения и переданное имя SNI. Обычный HTTP передаётся открыто. Адреса и SNI сохраняются в локальной истории и исключены из экспорта.")
                 Text("Для провайдеров с лимитом устройств Nova может передавать случайный ID установки (HWID) только с вашего разрешения. У каждого HTTPS-источника свой ID. Отключение передачи не удаляет устройство на сервере.")
                 Text("После привязки и запуска проверки сервер диагностики получает случайные идентификаторы и время запроса. История хранится 24 часа, доступ устройства — до отзыва. Журналы посещений не отправляются.")
                 Text("Сервер до 24 часов хранит общие счётчики TCP и TLS на порту агента без IP-адресов. После сбоя Nova может запросить сводку за время проверки.")
@@ -122,6 +123,11 @@ struct Home:View {
                     Text(Bundle.main.novaVersion).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("Nova VPN")
+            .toolbar {
+                ToolbarItem(placement:.navigationBarTrailing) {
+                    NavigationLink { Settings() } label:{ Label("Настройки",systemImage:"gearshape") }
+                }
+            }
         }
     }
 }

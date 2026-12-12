@@ -102,9 +102,9 @@ public enum SubscriptionParser {
             var reason: String?
             if m["blocked"] != nil { reason = "Неизвестные параметры профиля" }
             if complex { reason = "Только просмотр конфигурации" }
-            if !["vless","vmess","trojan","ss","shadowsocks"].contains(kind) { reason = "Протокол не поддержан" }
+            if !["vless","vmess","trojan","ss","shadowsocks","hysteria2"].contains(kind) { reason = "Протокол не поддержан" }
             else if auth.isEmpty || (["vmess","vless"].contains(kind) && UUID(uuidString:auth) == nil) { reason = "Проверьте учётные данные" }
-            if !["tcp","raw","ws","grpc","httpupgrade","xhttp"].contains(net) { reason = "Неизвестный транспорт" }
+            if !(kind == "hysteria2" ? net == "hysteria" : ["tcp","raw","ws","grpc","httpupgrade","xhttp"].contains(net)) { reason = "Неизвестный транспорт" }
             if ["1","true"].contains(str("allowInsecure")) || tls?["insecure"] as? Bool == true { reason = "Проверка TLS отключена в профиле" }
             result.credentials[id] = auth
             result.nodes.append(Endpoint(name:str("name").isEmpty ? host : str("name"), host:host, kind:kind,
@@ -181,11 +181,28 @@ public enum SubscriptionParser {
             link = "ss://" + (try decode(String(link.dropFirst(5))))
         }
         guard let c = URLComponents(string:link), let kind = c.scheme, let host = c.host,
-              let port = c.port, let user = c.user else { throw ImportError.invalid }
+              let user = c.user else { throw ImportError.invalid }
+        let hy2 = kind == "hy2" || kind == "hysteria2"
+        guard let port = c.port ?? (hy2 ? 443 : nil) else {throw ImportError.invalid}
         var m = Map()
         for item in c.queryItems ?? [] {
             guard m[item.name] == nil else { throw ImportError.invalid }
             m[item.name] = item.value ?? ""
+        }
+        if hy2 {
+            let keys:Set<String> = ["sni","insecure","alpn"]
+            if !Set(m.keys).isSubset(of:keys) || !(c.path.isEmpty || c.path == "/") {m["blocked"] = true}
+            if !["0","false"].contains((m["insecure"] as? String ?? "0").lowercased()) {m["allowInsecure"] = "1"}
+            m["password"] = user + (c.password.map {":" + $0} ?? "")
+            m["type"] = "hysteria2"
+            m["network"] = "hysteria"
+            m["server"] = host
+            m["port"] = port
+            m["security"] = "tls"
+            m["name"] = fragment ?? host
+            m["uuid"] = nil
+            m["id"] = nil
+            return m
         }
         // Some VLESS/TCP links carry unused XHTTP settings. Never execute arbitrary JSON
         // or silently discard settings for the active transport.

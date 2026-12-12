@@ -7,9 +7,13 @@ extension Snapshot {
         typealias Map = [String:Any]
         let options = node.options
         var peer:Map = ["address":node.host,"port":node.port]
-        let kind = node.kind == "ss" ? "shadowsocks" : node.kind
+        let kind = node.kind == "ss" ? "shadowsocks" : (node.kind == "hysteria2" ? "hysteria" : node.kind)
         let settings:Map
         switch kind {
+        case "hysteria":
+            guard node.kind == "hysteria2",node.transport == "hysteria",node.security == "tls" else {throw ImportError.unsupported}
+            peer["version"] = 2
+            settings = peer
         case "vless","vmess":
             var user:Map = ["id":secret]
             if kind == "vless" {
@@ -51,6 +55,9 @@ extension Snapshot {
         let path = options["path"] ?? "/"
         let host = options["host"] ?? options["sni"] ?? node.host
         switch node.transport {
+        case "hysteria":
+            guard kind == "hysteria" else {throw ImportError.unsupported}
+            stream["hysteriaSettings"] = ["version":2,"auth":secret] as Map
         case "ws": stream["wsSettings"] = ["path":path,"host":host]
         case "grpc": stream["grpcSettings"] = ["serviceName":options["serviceName"] ?? options["path"] ?? ""]
         case "httpupgrade": stream["httpupgradeSettings"] = ["path":path,"host":host]

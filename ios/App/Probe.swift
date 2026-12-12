@@ -73,14 +73,14 @@ extension Model {
         guard let t = currentTarget,let id = library.history.first(where:{$0.stage == "network.path" && $0.target == t})?.attempt else {return []}
         return library.history.filter { $0.attempt == id && $0.state != "started" }.reversed()
     }
-    func fullCheck(network:String,available:Bool,attempt:UUID = UUID()) {
+    func fullCheck(network:String,available:Bool,attempt:UUID = UUID(),xrayOnly:Bool = false) {
         if let task = diagnosticTask {task.cancel();return}
         guard let (sub,node) = current,canPing,!busy,!sub.revoked,agentTask == nil else {return}
         stopChecking()
         let target = JournalTarget(sub,node)
         let path = network + " · " + route
         let active = status == .connected
-        let agent = library.agent
+        let agent = xrayOnly ? nil : library.agent
         let tunnel = manager?.connection as? NETunnelProviderSession
         let snapshot = agent?.journal
         let clock = ProcessInfo.processInfo
@@ -96,7 +96,7 @@ extension Model {
             record("network.path",network,available ? "ok" : "unavailable")
             record("vpn.session",active ? "Туннель запущен. Передача ещё не подтверждена." : "Проверка до подключения VPN",active ? "ok" : "skipped")
             guard available else {
-                record("agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
+                record(xrayOnly ? "xray" : "agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
                 return
             }
             // This leg neither creates an agent session nor reads its credentials.
@@ -117,13 +117,16 @@ extension Model {
             } else {
                 record("xray",active ? "Расширение VPN недоступно" : "Для проверки Xray подключите VPN",active ? "unavailable" : "skipped")
             }
+            if xrayOnly {return}
             let dns = clock.systemUptime
             record("dns","Получение адреса","started")
             let (summary,dnsState) = await lookup(node.host)
             if stopped() {return}
             record("dns",summary,dnsState,dns)
             let tcpStage = active ? "tcp.vpn" : "tcp.direct"
-            if dnsState != "failed" {
+            if node.kind == "hysteria2" {
+                record(tcpStage,"Hysteria 2 использует QUIC поверх UDP. Проверяйте через Xray.","skipped")
+            } else if dnsState != "failed" {
                 record(tcpStage,"Открытие соединения","started")
                 let (_,value,ms) = await Latency.timed(node)
                 if stopped() {return}

@@ -81,9 +81,11 @@ public struct Entry:Codable,Identifiable {
     public var connection:JournalNetwork { JournalNetwork(snapshot:network) }
     public let attempt:UUID?
     public let state:String?
+    public let inspection:InspectionRecord?
 
     public init(stage:String,result:String,milliseconds:Int,target:JournalTarget? = nil,
-                network:String? = nil,attempt:UUID? = nil,state:String? = nil,agent:JournalAgent? = nil,time:Date = Date()) {
+                network:String? = nil,attempt:UUID? = nil,state:String? = nil,agent:JournalAgent? = nil,time:Date = Date(),
+                inspection:InspectionRecord? = nil) {
         id = UUID()
         self.time = time
         self.stage = stage
@@ -94,10 +96,12 @@ public struct Entry:Codable,Identifiable {
         self.network = network
         self.attempt = attempt
         self.state = state
+        self.inspection = inspection
     }
 
     public var title:String {
         switch stage {
+        case "inspection":return "Тест с iPhone"
         case "network.path":return "Сеть iPhone"
         case "network.change":return "Смена сети"
         case "dns":return "DNS сервера"
@@ -125,7 +129,7 @@ public struct Entry:Codable,Identifiable {
     public func matches(_ filter:String,connection selected:JournalNetwork? = nil) -> Bool {
         if let selected,connection != selected {return false}
         let term = filter.trimmingCharacters(in:.whitespacesAndNewlines)
-        let fields:[String?] = [title,stage,result,network,target?.profile,target?.name,target?.address,target?.alias,agent?.name,agent?.id,attempt?.uuidString]
+        let fields:[String?] = [title,stage,result,network,target?.profile,target?.name,target?.address,target?.alias,agent?.name,agent?.id,attempt?.uuidString,inspection?.destination.address,inspection?.destination.sni]
         return term.isEmpty || fields.compactMap{$0}.contains { $0.localizedCaseInsensitiveContains(term) }
     }
 }

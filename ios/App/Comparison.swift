@@ -22,7 +22,7 @@ struct ComparisonView:View {
     private var candidates:[Candidate] {
         var items:[Candidate] = []
         for sub in m.library.records where !sub.revoked && sub.snapshot.serviceError == nil {
-            for n in sub.snapshot.nodes where n.restriction == nil {
+            for n in sub.snapshot.nodes where n.restriction == nil && n.kind != "hysteria2" {
                 items.append(Candidate(node:n,target:JournalTarget(sub,n)))
             }
         }

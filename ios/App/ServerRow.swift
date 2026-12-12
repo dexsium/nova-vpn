@@ -75,7 +75,7 @@ struct SubscriptionSummary: View {
                 } label:{
                     Image(systemName:count == 0 ? "waveform.path.ecg" : "stop.fill")
                         .frame(width:44,height:44).background(.indigo.opacity(0.13),in:Circle())
-                }.disabled(!m.canPing || m.busy || sub.revoked || (!m.checking.isEmpty && count == 0))
+                }.disabled(!m.canPing || m.busy || sub.revoked || sub.snapshot.nodes.allSatisfy {$0.kind == "hysteria2"} || (!m.checking.isEmpty && count == 0))
                     .accessibilityLabel(count == 0 ? "Проверить пинг" : "Остановить проверку")
             }.buttonStyle(.borderless)
             if !usage.isEmpty { Text(usage).font(.footnote) }
@@ -135,17 +135,21 @@ struct ServerRow: View {
                     }
                     Button("Отмена",role:.cancel){}
                 } message:{Text("Во время переподключения трафик может идти вне VPN. Если новый сервер не ответит, VPN останется отключён.")}
-            Button { m.measure([node]) } label:{
-                if m.checking.contains(node.id) { ProgressView().controlSize(.small) }
-                else {
-                    Text((m.idle ? "" : "VPN · ") + (m.latency[node.id]?.label ?? "Пинг"))
-                        .font(.subheadline.monospacedDigit().weight(.medium))
-                        .foregroundStyle(color).padding(.horizontal,10).padding(.vertical,7)
-                        .background(color.opacity(0.12),in:Capsule())
-                }
-            }.buttonStyle(.borderless).disabled(!m.checking.isEmpty)
-                .accessibilityLabel("Пинг, " + node.name)
-                .accessibilityValue(m.latency[node.id]?.label ?? "Не измерен")
+            if node.kind == "hysteria2" {
+                Text("UDP").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Button { m.measure([node]) } label:{
+                    if m.checking.contains(node.id) { ProgressView().controlSize(.small) }
+                    else {
+                        Text((m.idle ? "" : "VPN · ") + (m.latency[node.id]?.label ?? "Пинг"))
+                            .font(.subheadline.monospacedDigit().weight(.medium))
+                            .foregroundStyle(color).padding(.horizontal,10).padding(.vertical,7)
+                            .background(color.opacity(0.12),in:Capsule())
+                    }
+                }.buttonStyle(.borderless).disabled(!m.checking.isEmpty)
+                    .accessibilityLabel("Пинг, " + node.name)
+                    .accessibilityValue(m.latency[node.id]?.label ?? "Не измерен")
+            }
         }.padding(.vertical,4)
     }
 }

@@ -197,33 +197,31 @@ private struct InstallationInfo:View {
 struct Settings:View {
     @EnvironmentObject var m:Model
     var body:some View {
-        NavigationStack {
-            Form {
-                Section("VPN") {
-                    Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil || m.manualOnly)
-                    if m.manualOnly {
-                        Text("Доступен ручной запуск из Nova VPN. Для автоподключения приложению и расширению нужна общая группа \(Vault.group) и общая связка ключей.").font(.footnote)
-                    }
-                    if let notice = m.vpnNotice { Text(notice).font(.footnote) }
+        Form {
+            Section("VPN") {
+                Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil || m.manualOnly)
+                if m.manualOnly {
+                    Text("Доступен ручной запуск из Nova VPN. Для автоподключения приложению и расширению нужна общая группа \(Vault.group) и общая связка ключей.").font(.footnote)
                 }
-                InstallationInfo()
-                if !m.access.allowedOrigins.isEmpty {
-                    Section {
-                        ForEach(m.access.allowedOrigins,id:\.self) { origin in
-                            VStack(alignment:.leading,spacing:6) {
-                                Text(origin).font(.subheadline)
-                                Button("Отключить передачу ID",role:.destructive) {m.revoke(origin)}
-                                    .disabled(m.busy)
-                            }
+                if let notice = m.vpnNotice { Text(notice).font(.footnote) }
+            }
+            InstallationInfo()
+            if !m.access.allowedOrigins.isEmpty {
+                Section {
+                    ForEach(m.access.allowedOrigins,id:\.self) { origin in
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(origin).font(.subheadline)
+                            Button("Отключить передачу ID",role:.destructive) {m.revoke(origin)}
+                                .disabled(m.busy)
                         }
-                    } header: { Text("ID установки для подписок") } footer: {
-                        Text("Отключение действует для всех подписок указанного источника. ID остаётся в зашифрованном хранилище для повторного включения. Место в лимите освобождается у провайдера.")
                     }
+                } header: { Text("ID установки для подписок") } footer: {
+                    Text("Отключение действует для всех подписок указанного источника. ID остаётся в зашифрованном хранилище для повторного включения. Место в лимите освобождается у провайдера.")
                 }
-                NavigationLink("Агенты диагностики") {AgentSettings()}
-                NavigationLink("Конфиденциальность") {Privacy()}
-                Text("Xray 26.3.27")
-            }.navigationTitle("Настройки")
-        }
+            }
+            NavigationLink("Агенты диагностики") {AgentSettings()}
+            NavigationLink("Конфиденциальность") {Privacy()}
+            Text("Xray 26.3.27")
+        }.navigationTitle("Настройки")
     }
 }

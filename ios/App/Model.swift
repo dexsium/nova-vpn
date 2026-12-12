@@ -121,7 +121,8 @@ struct SourcePrompt:Identifiable {
         checkTask = nil
         checking.removeAll()
     }
-    func measure(_ nodes:[Endpoint]) {
+    func measure(_ endpoints:[Endpoint]) {
+        let nodes = endpoints.filter {$0.kind != "hysteria2"}
         guard canPing,!busy,!nodes.isEmpty else {return}
         stopChecking()
         measurementStatus = status
@@ -239,6 +240,9 @@ struct SourcePrompt:Identifiable {
             let scope:Vault.Scope = location == .shared ? .shared : .local
             library = try openLibrary(scope) ?? Library()
             libraryScope = scope
+            let count = library.history.count
+            trimHistory()
+            if count != library.history.count {save()}
             if manualOnly { library.onDemand = false }
         } catch { temporary(error) }
         restoring = false
