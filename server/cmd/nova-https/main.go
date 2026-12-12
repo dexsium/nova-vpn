@@ -23,7 +23,8 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "close")
 	p, ok := strings.CutPrefix(r.URL.Path, "/nova-diagnostics")
-	if !ok || !routes.MatchString(r.Method+" "+p) || r.RequestURI != r.URL.Path {
+	window := observationPath.FindStringSubmatch(r.Method + " " + p)
+	if !ok || (window == nil && !routes.MatchString(r.Method+" "+p)) || r.RequestURI != r.URL.Path {
 		w.WriteHeader(404)
 		return
 	}
@@ -38,6 +39,9 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(413)
 		return
+	}
+	if window != nil {
+		p = "/v1/observations/" + window[1]
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, "http://127.0.0.1:17891"+p, bytes.NewReader(data))
 	if err != nil {
@@ -57,6 +61,13 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(502)
 		return
 	}
+	if window != nil && resp.StatusCode == 200 {
+		b, err = ingress.report(b, window[2], window[3], time.Now().Unix())
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(resp.StatusCode)
@@ -69,5 +80,6 @@ func main() {
 		log.Fatal("invalid listen IP")
 	}
 	server := http.Server{Addr: net.JoinHostPort(ip.String(), "17892"), Handler: http.HandlerFunc(serve), ReadTimeout: 6 * time.Second, WriteTimeout: 12 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 4096, ErrorLog: log.New(io.Discard, "", 0), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
+	ingress.install(&server)
 	log.Fatal(server.ListenAndServeTLS("leaf.pem", "leaf.key"))
 }

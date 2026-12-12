@@ -18,6 +18,22 @@
     }
   },
   "paths": {
+    "/v1/observations/{id}/{from}/{until}": {
+      "get": {
+        "description": "Authenticated HTTPS edge. Counts are anonymous totals across the agent port, never proof of device identity. Time bounds are UTC Unix seconds, inclusive.",
+        "parameters": [
+          {"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"from","in":"path","required":true,"schema":{"type":"integer","format":"int64"}},
+          {"name":"until","in":"path","required":true,"schema":{"type":"integer","format":"int64"}}
+        ],
+        "responses":{
+          "200":{"description":"Device session confirmation and aggregate handshake data if the window was retained","content":{"application/json":{"schema":{"type":"object","properties":{
+            "session_seen":{"type":"boolean"},"covered":{"type":"boolean"},"tcp_count":{"type":"integer"},"hello_count":{"type":"integer"},"incomplete_count":{"type":"integer"},"http_count":{"type":"integer"}
+          }}}}},
+          "default":{"description":"Invalid request, unavailable or unauthorized"}
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "responses": {

@@ -2,6 +2,22 @@ import XCTest
 @testable import NovaCore
 
 final class JournalTests:XCTestCase {
+    func testXrayStageSeparation() throws {
+        let json = #"{"Stage":"node.reality","Tag":"","Status":0,"Code":"EOF","Steps":[{"Attempt":5,"Stage":"tcp","Code":"ok","DurationMS":54,"OffsetMS":2021},{"Attempt":5,"Stage":"reality","Code":"EOF","DurationMS":180,"OffsetMS":2075}]}"#
+        let result = try JSONDecoder().decode(XrayResult.self,from:Data(json.utf8))
+        let steps = try XCTUnwrap(result.Steps)
+        XCTAssertEqual(steps.map(\.state),["ok","failed"])
+        XCTAssertTrue(steps[1].label.contains("Попытка 5"))
+        XCTAssertTrue(result.summary(expected:"configured").0.contains("REALITY"))
+        for stage in ["node.tcp","node.tls","node.transport","site.certificate","tls","ok"] {
+            let payload = "{\"Stage\":\"\(stage)\",\"Tag\":\"configured\",\"Status\":204}"
+            let r = try JSONDecoder().decode(XrayResult.self,from:Data(payload.utf8))
+            XCTAssertNotEqual(r.summary(expected:"other").1,"ok")
+            XCTAssertEqual(r.summary(expected:"configured").1 == "ok",stage == "ok")
+            if stage == "site.certificate" {XCTAssertTrue(r.summary(expected:"configured").0.contains("сертификата"))}
+        }
+    }
+
     func testAgentSnapshotAndRouteLabels() throws {
         let url = try XCTUnwrap(URL(string:"https://private.example.test:17892"))
         let a = JournalAgent(origin:url,certificate:Data([1,2]),name:"PrivateName")

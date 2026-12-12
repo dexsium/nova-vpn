@@ -78,7 +78,7 @@ func (r *Reply) failure(err error) {
 }
 
 var errPin = errors.New("certificate mismatch")
-var routes = regexp.MustCompile("^(GET sessions/[0-9A-Fa-f-]{36}/events|POST (sessions|probe|pair)|DELETE device)$")
+var routes = regexp.MustCompile("^(GET sessions/[0-9A-Fa-f-]{36}/events|GET observations/[0-9A-Fa-f-]{36}/[0-9]{10}/[0-9]{10}|POST (sessions|probe|pair)|DELETE device)$")
 var hex = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func Do(ctx context.Context, payload []byte, dial func(context.Context, string, string) (net.Conn, error)) []byte {

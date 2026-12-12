@@ -83,9 +83,9 @@ public struct Entry:Codable,Identifiable {
     public let state:String?
 
     public init(stage:String,result:String,milliseconds:Int,target:JournalTarget? = nil,
-                network:String? = nil,attempt:UUID? = nil,state:String? = nil,agent:JournalAgent? = nil) {
+                network:String? = nil,attempt:UUID? = nil,state:String? = nil,agent:JournalAgent? = nil,time:Date = Date()) {
         id = UUID()
-        time = Date()
+        self.time = time
         self.stage = stage
         self.result = result
         self.milliseconds = milliseconds
@@ -105,6 +105,8 @@ public struct Entry:Codable,Identifiable {
         case "transport":return "Соединение с VPS"
         case "data":return "Контрольный запрос"
         case "xray":return "Контроль HTTPS через Xray"
+        case "xray.dial":return "Xray · подключение к VPN-узлу"
+        case "agent.window":return "VPS · входящие соединения агента"
         case "agent.session":return "Сеанс агента"
         case "agent.probe":return "Запрос к агенту"
         case "tcp.vpn":return "TCP при включённом VPN"

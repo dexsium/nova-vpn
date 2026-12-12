@@ -26,6 +26,8 @@ var tagFormat = regexp.MustCompile("^nova-[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A
 type outboundResult struct {
 	Stage, Tag string
 	Status     int
+	Steps      []dialStep
+	Code       string
 }
 
 // CheckOutbound has no client-provided destination, credentials, DNS resolver or direct fallback.
@@ -35,8 +37,8 @@ func (t *Tunnel) CheckOutbound(tag string) []byte {
 	return data
 }
 
-func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) outboundResult {
-	r := outboundResult{Stage: "selection"}
+func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResult) {
+	r.Stage = "selection"
 	if !tagFormat.MatchString(tag) || t.ctx.Err() != nil {
 		return r
 	}
@@ -50,6 +52,9 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) outboundResult 
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, 12*time.Second)
 	defer cancel()
+	tracer := &dialTrace{start: time.Now()}
+	ctx = context.WithValue(ctx, struct{ NovaXrayTrace int }{1}, tracer.observe)
+	defer func() { tracer.finish(&r) }()
 	var started, verified, dispatched atomic.Bool
 	trace := &httptrace.ClientTrace{
 		TLSHandshakeStart: func() { started.Store(true) },
@@ -80,6 +85,7 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) outboundResult 
 	req.Header.Set("User-Agent", "NovaVPN")
 	response, err := client.Do(req)
 	if err != nil {
+		r.Code = safeCode(err)
 		switch {
 		case ctx.Err() != nil:
 			r.Stage = "timeout"

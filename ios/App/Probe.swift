@@ -11,6 +11,7 @@ struct PendingProbe:Codable,Identifiable {
     let path:String
     let target:JournalTarget
     let agent:JournalAgent?
+    var windowEnd:Date? = nil
 }
 
 private func lookup(_ host:String) async -> (String,String) {
@@ -33,13 +34,7 @@ private func lookup(_ host:String) async -> (String,String) {
     }.value
 }
 
-private struct ControlReply:Decodable {
-    let Stage:String
-    let Status:Int
-    let Tag:String
-}
-
-private func outboundCheck(_ tunnel:NETunnelProviderSession,tag:String) async -> (String,String) {
+private func outboundCheck(_ tunnel:NETunnelProviderSession,tag:String) async -> XrayResult? {
     var request = Data([3])
     request.append(contentsOf:tag.utf8)
     let stream = AsyncStream<Data> { replies in
@@ -56,23 +51,24 @@ private func outboundCheck(_ tunnel:NETunnelProviderSession,tag:String) async ->
         } catch {replies.finish()}
     }
     for await bytes in stream {
-        guard let r = try? JSONDecoder().decode(ControlReply.self,from:bytes) else {break}
-        if r.Stage == "ok",r.Status == 204,r.Tag == tag {
-            return ("Выбранный outbound Xray · TLS проверен · HTTP 204","ok")
-        }
-        switch r.Stage {
-        case "selection":return ("Выбранный узел не совпал с активным outbound. Переподключите VPN.","unavailable")
-        case "tls":return ("Не завершён TLS контрольного сайта. Удалённый этап не установлен.","failed")
-        case "timeout":return ("Таймаут HTTPS через Xray","timeout")
-        case "response":return ("TLS подтверждён · нет полного ответа HTTPS","failed")
-        case "http":return ("Получен HTTP \(r.Status) · ожидался 204","failed")
-        default:return ("Передача через выбранный outbound не подтверждена","failed")
-        }
+        return try? JSONDecoder().decode(XrayResult.self,from:bytes)
     }
-    return ("Нет ответа от расширения VPN","unavailable")
+    return nil
 }
 
 extension Model {
+    func scheduleWindow(agent:Agent,attempt:UUID,started:Date,path:String,target:JournalTarget,error:Error) -> Bool {
+        guard agent.certificate != nil,let failure = error as? AgentReply,
+              ["connect","tls","response"].contains(failure.Stage),
+              library.agents.contains(where:{$0.journal == agent.journal}) else {return false}
+        var queue = library.pending ?? []
+        let request = PendingProbe(id:attempt,probe:UUID(),origin:agent.origin,time:started,path:path,target:target,
+                                   agent:agent.journal,windowEnd:Date())
+        queue.append(request)
+        library.pending = Array(queue.suffix(100))
+        return true
+    }
+
     var diagnosticEntries:[Entry] {
         guard let t = currentTarget,let id = library.history.first(where:{$0.stage == "network.path" && $0.target == t})?.attempt else {return []}
         return library.history.filter { $0.attempt == id && $0.state != "started" }.reversed()
@@ -107,8 +103,16 @@ extension Model {
             if active,let tunnel {
                 let sent = clock.systemUptime
                 record("xray","cp.cloudflare.com · HTTPS через выбранный outbound","started")
-                let (text,state) = await outboundCheck(tunnel,tag:node.outboundTag)
+                let wallStart = Date()
+                let result = await outboundCheck(tunnel,tag:node.outboundTag)
                 if stopped() {return}
+                for step in (result?.Steps ?? []).prefix(97) {
+                    let when = wallStart.addingTimeInterval(Double(step.OffsetMS)/1000)
+                    let event = Entry(stage:"xray.dial",result:step.label,milliseconds:step.DurationMS,
+                                      target:target,network:path,attempt:attempt,state:step.state,agent:snapshot,time:when)
+                    library.history.insert(event,at:0)
+                }
+                let (text,state) = result?.summary(expected:node.outboundTag) ?? ("Нет ответа от расширения VPN","unavailable")
                 record("xray",text,state,sent)
             } else {
                 record("xray",active ? "Расширение VPN недоступно" : "Для проверки Xray подключите VPN",active ? "unavailable" : "skipped")
@@ -142,8 +146,9 @@ extension Model {
             } catch {
                 if stopped() {return}
                 let state = (error as? AgentReply)?.TimedOut == true ? "timeout" : "failed"
+                let queued = scheduleWindow(agent:agent,attempt:attempt,started:pending.time,path:path,target:target,error:error)
                 record("agent.session",system + " · " + agentFailure(error),state,start)
-                record("agent.http","Сеанс не подтверждён · запрос агенту не отправлен","skipped")
+                record("agent.http",queued ? "Сеанс не подтверждён · ожидается сверка TCP с VPS" : "Сеанс не подтверждён · проба не отправлена","skipped")
                 return
             }
             let nonce = UUID().uuidString
@@ -168,12 +173,16 @@ extension Model {
 
     func retryPending(manual:Bool = false) {
         guard !reconciling,diagnosticTask == nil,agentTask == nil,let items = library.pending,!items.isEmpty else {return}
-        guard manual || Date() >= nextRetry else {return}
+        let due = items.filter { p in
+            guard let end = p.windowEnd else {return true}
+            return Date().timeIntervalSince(end) >= 12
+        }
+        guard !due.isEmpty,manual || Date() >= nextRetry else {return}
         nextRetry = Date().addingTimeInterval(60)
         reconciling = true
         Task {
             defer {reconciling = false}
-            for p in items.prefix(5) {
+            for p in due.prefix(5) {
                 guard let a = library.agents.first(where:{$0.origin == p.origin && (p.agent == nil || p.agent?.id == $0.journal.id)}) else {continue}
                 await reconcile(p,agent:a,initial:false)
             }
@@ -181,6 +190,10 @@ extension Model {
     }
 
     private func reconcile(_ p:PendingProbe,agent:Agent,initial:Bool) async {
+        if let end = p.windowEnd {
+            await readWindow(p,end:end,agent:agent)
+            return
+        }
         var text = "Серверное подтверждение пока недоступно. Сверка повторится при открытом приложении."
         var result = "unavailable"
         var done = false
@@ -210,5 +223,31 @@ extension Model {
         if initial || done {
             log("agent.http","Сверка · системный маршрут iOS · " + text,target:p.target,network:p.path,attempt:p.id,state:result,agent:p.agent)
         }
+    }
+
+    private func readWindow(_ p:PendingProbe,end:Date,agent:Agent) async {
+        let from = Int(p.time.timeIntervalSince1970)-2
+        let until = min(from+60,Int(end.timeIntervalSince1970)+8)
+        var text = "Срок сверки истёк. Данных о TCP нет."
+        var state = "unavailable"
+        if Date().timeIntervalSince(p.time)<86400 {
+            do {
+                let data = try await agent.call("observations/\(p.id.uuidString)/\(from)/\(until)",verb:"GET")
+                guard let seen = data["session_seen"] as? Bool,let covered = data["covered"] as? Bool else {return}
+                text = seen ? "VPS подтвердил сеанс по ID." : "Сеанс по ID не найден."
+                if seen {state = "ok"}
+                if covered,let tcp = data["tcp_count"] as? Int,let hello = data["hello_count"] as? Int,
+                   let incomplete = data["incomplete_count"] as? Int,let http = data["http_count"] as? Int {
+                    text += " За \(until-from+1) с по всему порту агента · принято TCP \(tcp) · ClientHello \(hello) · без завершения TLS \(incomplete) · HTTP \(http). Счётчики не определяют устройство."
+                } else {text += " Нет полного интервала наблюдения."}
+            } catch {
+                if let failure = error as? AgentReply,[401,403,404].contains(failure.Status) {
+                    text = "Сверка недоступна · " + failure.summary
+                } else {return}
+            }
+        }
+        guard library.pending?.contains(where:{$0.id == p.id}) == true else {return}
+        library.pending?.removeAll{$0.id == p.id}
+        log("agent.window",text,target:p.target,network:p.path,attempt:p.id,state:state,agent:p.agent)
     }
 }

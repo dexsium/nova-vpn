@@ -15,10 +15,11 @@ extension Model {
         agentTask = Task {
             defer {agentTask = nil}
             let start = ProcessInfo.processInfo.systemUptime
+            let startedAt = Date()
             var state = "failed"
             var result:String
             do {
-                let seen = try await agent.probe()
+                let seen = try await agent.probe(attempt:attempt)
                 try Task.checkCancellation()
                 state = seen ? "ok" : "unavailable"
                 result = seen ? "Агент подтвердил получение запроса" : "Агент ответил без подтверждения события"
@@ -27,6 +28,9 @@ extension Model {
                 else {
                     if (error as? URLError)?.code == .timedOut || (error as? AgentReply)?.TimedOut == true {state = "timeout"}
                     result = agentFailure(error)
+                    if scheduleWindow(agent:agent,attempt:attempt,started:startedAt,path:path,target:target,error:error) {
+                        result += " · ожидается сверка TCP с VPS"
+                    }
                 }
             }
             log("agent.http","Системный маршрут iOS · " + result,start,target:target,network:path,attempt:attempt,state:state,agent:agent.journal)

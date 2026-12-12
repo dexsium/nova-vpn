@@ -245,6 +245,20 @@ func handler(db *sql.DB) http.Handler {
 			finish(obj{"ok": true})
 			return
 		}
+		if r.Method == "GET" && strings.HasPrefix(path, "/v1/observations/") {
+			sid := strings.TrimPrefix(path, "/v1/observations/")
+			if !valid.MatchString(sid) {
+				fail(400)
+				return
+			}
+			var found bool
+			if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND owner=? AND expires>unixepoch())", sid, id).Scan(&found); e != nil {
+				fail(503)
+				return
+			}
+			finish(obj{"session_seen": found})
+			return
+		}
 		sid := in.Session
 		if r.Method != "POST" {
 			sid = strings.TrimSuffix(strings.TrimPrefix(path, "/v1/sessions/"), "/events")

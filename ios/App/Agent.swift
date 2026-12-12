@@ -59,8 +59,8 @@ struct Agent:Codable {
         guard let json = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw ImportError.invalid }
         return json
     }
-    func probe() async throws -> Bool {
-        let session = UUID().uuidString, probe = UUID().uuidString, nonce = UUID().uuidString
+    func probe(attempt:UUID) async throws -> Bool {
+        let session = attempt.uuidString, probe = UUID().uuidString, nonce = UUID().uuidString
         let info = try await call("sessions",body:["session_id":session])
         guard info["server_time"] is String else { throw ImportError.invalid }
         let response = try await call("probe",body:["session_id":session,"probe_id":probe,"nonce":nonce])
@@ -114,12 +114,20 @@ struct AgentBody:Decodable {
     struct Event:Decodable {let probe_id:String;let phase:String}
     let token,probe_id,nonce,server_time:String?
     let events:[Event]?
+    let session_seen,covered:Bool?
+    let tcp_count,hello_count,incomplete_count,http_count:Int?
     var dictionary:[String:Any] {
         var value:[String:Any] = [:]
         value["token"] = token
         value["probe_id"] = probe_id
         value["nonce"] = nonce
         value["server_time"] = server_time
+        value["session_seen"] = session_seen
+        value["covered"] = covered
+        value["tcp_count"] = tcp_count
+        value["hello_count"] = hello_count
+        value["incomplete_count"] = incomplete_count
+        value["http_count"] = http_count
         value["events"] = events?.map {["probe_id":$0.probe_id,"phase":$0.phase]}
         return value
     }

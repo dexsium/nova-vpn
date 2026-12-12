@@ -62,7 +62,7 @@ func TestIndependentOutbound(t *testing.T) {
 	if r := tunnel.checkOutbound(tag, roots); r.Stage != "http" || r.Status != 302 || r.Tag != "" || hits.Load() != 2 {
 		t.Fatal(r)
 	}
-	if r := tunnel.checkOutbound(tag, x509.NewCertPool()); r.Stage != "tls" || r.Tag != "" || hits.Load() != 2 {
+	if r := tunnel.checkOutbound(tag, x509.NewCertPool()); r.Stage != "site.certificate" || r.Tag != "" || hits.Load() != 2 {
 		t.Fatal(r)
 	}
 }

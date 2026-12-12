@@ -50,6 +50,11 @@ func TestAgent(t *testing.T) {
 	sid := secret()
 	path := "/v1/sessions/" + sid
 	call("POST", "/v1/sessions", a, obj{"session_id": sid}, 200)
+	receipt := "/v1/observations/" + sid
+	call("GET", receipt, "", nil, 401)
+	if call("GET", receipt, a, nil, 200)["session_seen"] != true || call("GET", receipt, b, nil, 200)["session_seen"] != false {
+		t.Fatal("receipt ownership")
+	}
 	call("GET", path+"/events", b, nil, 404)
 	call("DELETE", path, b, nil, 404)
 	payload := obj{"session_id": sid, "probe_id": secret(), "nonce": secret()}
