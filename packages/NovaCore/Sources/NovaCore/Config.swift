@@ -128,7 +128,11 @@ public struct Subscription: Codable, Identifiable {
             try validate(http)
             switch http.statusCode {
             case 200: break
-            case 304 where req.value(forHTTPHeaderField:"If-None-Match") != nil || req.value(forHTTPHeaderField:"If-Modified-Since") != nil: return record
+            case 304 where req.value(forHTTPHeaderField:"If-None-Match") != nil || req.value(forHTTPHeaderField:"If-Modified-Since") != nil:
+                if let info = http.value(forHTTPHeaderField:"subscription-userinfo") {
+                    record.usage = info
+                }
+                return record
             case 300...399: throw ImportError.redirect
             case 401,403: throw ImportError.denied
             case 410: throw ImportError.expired

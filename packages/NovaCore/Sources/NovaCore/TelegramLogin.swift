@@ -17,6 +17,27 @@ extension Cabinet {
         }
     }
 
+    /// HTTP 202 can also mean the bot has asked the user to register.
+    /// Keep polling the current ticket, but let the user replace it explicitly.
+    public enum LoginStage {
+        case idle
+        case opening
+        case pending(PendingLogin)
+
+        public var canStart: Bool {
+            if case .opening = self { return false }
+            return true
+        }
+        public var inProgress: Bool {
+            if case .idle = self { return false }
+            return true
+        }
+        public var ticket: PendingLogin? {
+            guard case .pending(let ticket) = self else { return nil }
+            return ticket
+        }
+    }
+
     public enum LoginError: Error { case invalid }
 
     public struct LoginSuccess: Decodable {

@@ -3,6 +3,32 @@ import XCTest
 import NovaCore
 
 final class LoginTests: XCTestCase {
+    func testRegistrationPromptKeepsAnotherLoginAvailable() throws {
+        let challenge = try Cabinet.decode(Cabinet.Challenge.self,
+            Data(#"{"token":"new_account_ticket","bot_username":"example_bot","expires_in":300}"#.utf8))
+        let ticket = try Cabinet.PendingLogin(challenge)
+        let saved = try JSONEncoder().encode(ticket)
+        let stage = Cabinet.LoginStage.pending(try JSONDecoder().decode(Cabinet.PendingLogin.self,from:saved))
+        // Registration and a late confirmation both leave the same pending response.
+        for _ in 0..<3 {
+            guard case .pending = try Cabinet.LoginReply.parse(status:202,data:Data()) else {return XCTFail()}
+            XCTAssertTrue(stage.canStart)
+            XCTAssertTrue(stage.inProgress)
+            XCTAssertEqual(stage.ticket?.token, ticket.token)
+        }
+    }
+
+    func testOnlyOpeningPreventsAnotherTap() {
+        let idle = Cabinet.LoginStage.idle
+        XCTAssertTrue(idle.canStart)
+        XCTAssertFalse(idle.inProgress)
+        XCTAssertNil(idle.ticket)
+        let opening = Cabinet.LoginStage.opening
+        XCTAssertFalse(opening.canStart)
+        XCTAssertTrue(opening.inProgress)
+        XCTAssertNil(opening.ticket)
+    }
+
     func testResumeAfterTelegramAndRelaunch() throws {
         let start = Date(timeIntervalSince1970: 10000)
         let ticket = try Cabinet.decode(Cabinet.Challenge.self,

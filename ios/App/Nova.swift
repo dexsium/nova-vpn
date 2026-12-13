@@ -107,6 +107,8 @@ struct Servers:View {
     @State var file = false
     @State var scan = false
     @State var favorite = false
+    @State var filtering = false
+    @State var info:Subscription?
     @State var rename:UUID?
     @State var title = ""
     @State var work:Task<Void,Never>?
@@ -131,65 +133,8 @@ struct Servers:View {
     }
     var body:some View {
         NavigationStack {
-            List {
-                if let notice = m.storageNotice {
-                    Label(notice,systemImage:"lock.shield").font(.footnote)
-                }
-                if m.busy { Button("Остановить") { work?.cancel() } }
-                if m.library.records.isEmpty {
-                    Button("Войти в магазин через Telegram") {tab = 4}
-                    Button("Добавить подписку") { add = true }
-                    Text("Вставьте HTTPS-ссылку поставщика или импортируйте файл. Здесь появятся адреса серверов.").foregroundStyle(.secondary)
-                } else {
-                    Toggle("Только избранные",isOn:$favorite)
-                    Button("Обновить все") {
-                        work = Task {
-                            for sub in m.library.records {
-                                if Task.isCancelled || m.sourcePrompt != nil {return}
-                                if let url = sub.source {await m.load(url.absoluteString,replacing:sub)}
-                            }
-                        }
-                    }.disabled(m.busy || !m.idle)
-                }
-                ForEach(m.library.records) { sub in
-                    Section {
-                        if sub.revoked { Text("Подписка отозвана").foregroundStyle(.red) }
-                        if let issue = sub.snapshot.serviceError {
-                            ServiceNotice(sub:sub,issue:issue)
-                        } else {
-                            SubscriptionSummary(sub:sub,work:$work)
-                        }
-                        if sub.snapshot.skipped > 0 {Text("Пропущено строк: \(sub.snapshot.skipped)")}
-                        ForEach(sub.snapshot.nodes.filter { n in
-                            sub.snapshot.serviceError == nil &&
-                            (!favorite || m.library.favorites.contains(n.id)) && (search.isEmpty || (n.name+" "+n.address+" "+n.kind).localizedCaseInsensitiveContains(search))
-                        }) { node in
-                            ServerRow(node:node,tab:$tab)
-                            .disabled(!m.canPing || m.busy || sub.revoked)
-                            .swipeActions { Button("Избранное") {
-                                if !m.library.favorites.insert(node.id).inserted {m.library.favorites.remove(node.id)}
-                                m.save()
-                            }.tint(.orange) }
-                        }
-                    } header: {
-                        HStack {
-                            Text(sub.title).font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
-                            Spacer()
-                            Menu {
-                                if let url = sub.source {
-                                    Button("Обновить") {work = Task {await m.load(url.absoluteString,replacing:sub)}}
-                                    if !m.access.allowed(url) {
-                                        Button("Обновить с ID установки…") {m.askForID(url)}
-                                    }
-                                }
-                                Button("Переименовать") {title = sub.title;rename = sub.id}
-                                Button("Удалить",role:.destructive) {Task {await m.remove(sub)}}
-                            } label: { Image(systemName:"ellipsis.circle").font(.title3) }.disabled(!m.idle || m.busy)
-                        }
-                    }
-                }
-            }.navigationTitle("Подписки").searchable(text:$search,prompt:"Имя или адрес")
-            .toolbar { Button {add = true} label:{ Image(systemName:"plus") }.disabled(m.busy) }
+            subscriptionList
+                .toolbar(.hidden,for:.navigationBar)
             .alert("Название",isPresented:Binding(get:{rename != nil},set:{_ in})) {
                 TextField("Название",text:$title)
                 Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.library.records[i].renamed = true;m.save()};rename = nil }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)

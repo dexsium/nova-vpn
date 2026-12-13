@@ -66,7 +66,8 @@ enum ShopFailure:LocalizedError {
     @Published private(set) var plans:[Cabinet.Membership] = []
     @Published private(set) var authorized = false
     @Published private(set) var loading = false
-    @Published private(set) var waiting = false
+    @Published private(set) var loginStage: Cabinet.LoginStage = .idle
+    var waiting: Bool { loginStage.inProgress }
     @Published private(set) var locked = false
     @Published private(set) var protected = UserDefaults.standard.bool(forKey:"Nova.Shop.protected")
     @Published private(set) var multiple = false
@@ -181,7 +182,6 @@ enum ShopFailure:LocalizedError {
     @Published private(set) var checkingLogin = false
     @Published private(set) var loginStatus = ""
     @Published private(set) var sessionWarning: String?
-    private var pending: Cabinet.PendingLogin?
     private var nextPoll = Date.distantPast
     private var pollTask: Task<Void,Never>?
     private var limitedUntil = Date.distantPast
@@ -202,16 +202,19 @@ enum ShopFailure:LocalizedError {
                 await reload(m,forceImport:true)
             } else if let saved = try StoreKey.readPending() {
                 guard saved.isValid() else {endLogin(ShopFailure.server(410));return}
-                pending = saved
-                waiting = true
+                loginStage = .pending(saved)
+                loginStatus = "Проверяем подтверждение…"
                 profileRequest = UUID()
                 checkLogin(m,now:true)
             }
         } catch {note = Self.message(error)}
     }
     func login(_ m:Model) {
-        guard !waiting,!authorized,!locked else {return}
-        waiting = true
+        guard !authorized, !locked, loginStage.canStart else {return}
+        // Retire the existing request before creating a new one. Its late reply
+        // must never sign the user into the wrong Telegram account.
+        if waiting {cancelLogin()}
+        loginStage = .opening
         loginStatus = "Открываем Telegram…"
         note = nil
         let gen = generation
@@ -225,7 +228,7 @@ enum ShopFailure:LocalizedError {
                 let state = try Cabinet.PendingLogin(ticket)
                 do {try StoreKey.putPending(state)}
                 catch {note = "Ожидание входа хранится только в памяти. Не выгружайте Nova до подтверждения."}
-                pending = state
+                loginStage = .pending(state)
                 nextPoll = Date().addingTimeInterval(2)
                 limitedUntil = .distantPast
                 loginStatus = "Подтвердите вход в боте и вернитесь сюда."
@@ -239,7 +242,7 @@ enum ShopFailure:LocalizedError {
     }
 
     func checkLogin(_ m:Model,now:Bool = false) {
-        guard waiting, let pending, foreground, !locked, !authorized, pollTask == nil,
+        guard let pending = loginStage.ticket, foreground, !locked, !authorized, pollTask == nil,
               UIApplication.shared.applicationState == .active else {return}
         guard pending.isValid() else {endLogin(ShopFailure.server(410));return}
         guard Date() >= limitedUntil, now || Date() >= nextPoll else {return}
@@ -265,7 +268,7 @@ enum ShopFailure:LocalizedError {
                 }
                 switch result {
                 case .pending:
-                    loginStatus = "Ждём подтверждения в Telegram…"
+                    loginStatus = "Подтверждения пока нет. Продолжаем проверку."
                     nextPoll = Date().addingTimeInterval(2)
                 case .throttled:
                     limitedUntil = Date().addingTimeInterval(60)
@@ -279,9 +282,9 @@ enum ShopFailure:LocalizedError {
                     tokens = value.tokens
                     authorized = true
                     profile = value.profile
-                    self.pending = nil
+                    loginStage = .idle
+                    loginStatus = ""
                     try? StoreKey.clearPending()
-                    waiting = false
                     checkingLogin = false
                     note = nil
                     profileRequest = UUID()
@@ -301,9 +304,8 @@ enum ShopFailure:LocalizedError {
         nextPoll = Date().addingTimeInterval(4)
     }
     private func endLogin(_ error:Error? = nil) {
-        pending = nil
+        loginStage = .idle
         try? StoreKey.clearPending()
-        waiting = false
         checkingLogin = false
         loginStatus = ""
         if let error {note = Self.message(error)}
@@ -313,7 +315,12 @@ enum ShopFailure:LocalizedError {
         generation = UUID()
         loginTask?.cancel()
         loginTask = nil
+        // Keep a sent request alive only to revoke a session that the server
+        // may already have issued. The generation check protects the new attempt.
         pollTask = nil
+        nextPoll = .distantPast
+        limitedUntil = .distantPast
+        note = nil
         endLogin()
     }
     func reload(_ m:Model,forceImport:Bool = false) async {
@@ -393,6 +400,7 @@ enum ShopFailure:LocalizedError {
         renewal = nil
         tokens = nil
         sessionWarning = nil
+        loginStage = .idle
         try? StoreKey.clearPending()
         generation = UUID()
         profile = nil
