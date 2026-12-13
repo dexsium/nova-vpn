@@ -7,7 +7,7 @@ packages:
     path: ../packages/NovaCore
 settings:
   base:
-    MARKETING_VERSION: 1.17.0
+    MARKETING_VERSION: 1.17.1
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
@@ -30,7 +30,7 @@ targets:
         INFOPLIST_KEY_UIRequiresFullScreen: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: РљР°РјРµСЂР° СЃС‡РёС‚С‹РІР°РµС‚ QR-РєРѕРґС‹ РїРѕРґРїРёСЃРєРё РёР»Рё РїСЂРёРІСЏР·РєРё РґРёР°РіРЅРѕСЃС‚РёРєРё.
-        INFOPLIST_KEY_NSFaceIDUsageDescription: Р Р°Р·Р±Р»РѕРєРёСЂРѕРІРєР° Р»РёС‡РЅРѕРіРѕ РєР°Р±РёРЅРµС‚Р° Nova VPN.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Разблокировка профиля Nova VPN.
         CODE_SIGN_ENTITLEMENTS: NovaVPN.entitlements
         OTHER_LDFLAGS: ["$(inherited)", "-lresolv"]
     dependencies:

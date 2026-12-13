@@ -22,6 +22,10 @@ struct StoreNotice:View {
             .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
     }
 }
+enum ProfileRoute:Hashable {
+    case history, promo, invite, tickets, settings, topUp, plans(Int?), devices(Int)
+}
+
 struct ShopProfile:View {
     @EnvironmentObject var shop:Shop
     @EnvironmentObject var m:Model
@@ -29,40 +33,85 @@ struct ShopProfile:View {
     let phase:ScenePhase
     @State private var leave = false
     @State private var showSettings = false
+    @State private var routes:[ProfileRoute] = []
+
     var body:some View {
-        ZStack {
-            NightSky()
-            if shop.locked {
-                unlock
-            } else if shop.authorized {
-                NavigationStack {account}
-                    .privacySensitive(phase != .active)
-                if phase != .active {
-                    Color.profileNight.ignoresSafeArea().overlay {
-                        Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(Color.profileAccent)
-                    }.transition(.identity)
-                }
-            } else {
-                welcome
-                    .sheet(isPresented:$showSettings) {
-                        NavigationStack {
-                            Settings()
-                                .toolbar {
-                                    ToolbarItem(placement:.confirmationAction) {
-                                        Button("Готово") {showSettings = false}
-                                    }
-                                }
+        // Keep the tab, navigation controller and root scroll view mounted across Face ID.
+        NavigationStack(path:$routes) {
+            ScrollViewReader { reader in
+                ScrollView(showsIndicators:false) {
+                    VStack(spacing:0) {
+                        Text("Профиль").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth:.infinity,alignment:shop.profileScreen == .signIn ? .center : .leading)
+                            .padding(.horizontal,22).padding(.top,12).padding(.bottom,18)
+                            .id("profile-top")
+                        switch shop.profileScreen {
+                        case .locked: unlock
+                        case .signIn: welcome
+                        case .account: account
                         }
                     }
+                    .frame(maxWidth:534).frame(maxWidth:.infinity)
+                }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .refreshable {
+                    if shop.profileScreen == .account {await shop.reload(m,forceImport:true)}
+                }
+                .background {
+                    if shop.profileScreen == .account {Color.profileNight.ignoresSafeArea()}
+                    else {NightSky()}
+                }
+                .onChange(of:shop.profileScreen) { _ in
+                    if routes.isEmpty {reader.scrollTo("profile-top",anchor:.top)}
+                }
+            }
+            .foregroundStyle(.white)
+            .navigationTitle("Профиль")
+            .toolbar(.hidden,for:.navigationBar)
+            .navigationDestination(for:ProfileRoute.self) { route in
+                if shop.profileScreen == .account {destination(route)}
+                else {ProgressView("Возвращаемся в профиль…")}
             }
         }
-        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .onChange(of:shop.profileScreen) { screen in
+            if screen != .account {routes.removeAll();leave = false}
+            showSettings = false
+        }
+        .overlay {
+            if phase != .active && shop.authorized {
+                Color.profileNight.ignoresSafeArea().overlay {
+                    Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(Color.profileAccent)
+                }.transition(.identity)
+            }
+        }
         .environment(\.colorScheme,.dark)
-        .onChange(of:shop.authorized) { _ in showSettings = false }
+        .sheet(isPresented:$showSettings) {
+            NavigationStack {
+                Settings().toolbar {Button("Готово") {showSettings = false}}
+            }
+        }
         .onAppear {
             if shop.authorized && !shop.locked && !shop.loading && shop.lastUpdate == nil {
                 Task {await shop.reload(m)}
             }
+        }
+    }
+
+    @ViewBuilder private func destination(_ route:ProfileRoute) -> some View {
+        switch route {
+        case .history: StoreHistory()
+        case .promo: StorePromo()
+        case .invite: StoreInvite()
+        case .tickets: StoreTickets()
+        case .settings: Settings()
+        case .topUp: StoreTopUp()
+        case .plans(nil): StorePlans(item:nil)
+        case .plans(.some(let id)):
+            if let item = shop.plans.first(where:{$0.id == id}) {StorePlans(item:item)}
+            else {StoreNotice(text:"Подписка больше недоступна.")}
+        case .devices(let id):
+            if let item = shop.plans.first(where:{$0.id == id}) {StoreDevices(item:item)}
+            else {StoreNotice(text:"Подписка больше недоступна.")}
         }
     }
     private var unlock:some View {
@@ -79,53 +128,38 @@ struct ShopProfile:View {
             }.disabled(shop.verifying)
             Button("Настройки приложения") {showSettings = true}.foregroundStyle(Color.profileAccent)
         }.padding(24).background(GlassPanel(emphasized:true)).padding(18)
-            .sheet(isPresented:$showSettings) {
-                NavigationStack {
-                    Settings().toolbar {Button("Готово") {showSettings = false}}
-                }
-            }
     }
     private var account:some View {
-        ScrollView(showsIndicators:false) {
-            VStack(alignment:.leading,spacing:18) {
-                Text("Профиль").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal,10)
-                if shop.authorized {
-                    if let user = shop.profile {
-                        AccountSummary(user:user)
-                        ForEach(shop.plans) {item in
-                            ProfileSubscription(item:item,tab:$tab)
-                        }
-                        if shop.plans.isEmpty || shop.multiple {
-                            NavigationLink {StorePlans(item:nil)} label:{
-                                Label("Купить подписку",systemImage:"plus.circle")
-                                    .foregroundStyle(Color.profileAccent).frame(maxWidth:.infinity,minHeight:46)
-                                    .background(GlassPanel(radius:13))
-                            }
-                        }
-                        actions
-                    } else if !shop.loading {
-                        VStack(alignment:.leading,spacing:10) {
-                            Text("Не удалось загрузить профиль").font(.headline)
-                            Button("Повторить") {Task {await shop.reload(m)}}
-                                .foregroundStyle(Color.profileAccent).frame(minHeight:44)
-                        }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(GlassPanel())
-                    }
-                    if let warning = shop.sessionWarning {StoreNotice(text:warning)}
-                    if let note = shop.importNote {StoreNotice(text:note)}
+        VStack(alignment:.leading,spacing:18) {
+            if let user = shop.profile {
+                AccountSummary(user:user)
+                ForEach(shop.plans) {item in
+                    ProfileSubscription(item:item,tab:$tab)
                 }
-                if shop.loading && shop.addingPlan == nil {ProgressView("Обновляем профиль…")}
-                if let note = shop.note {StoreNotice(text:note)}
-                preferences
+                if shop.plans.isEmpty || shop.multiple {
+                    NavigationLink(value:ProfileRoute.plans(nil)) {
+                        Label("Купить подписку",systemImage:"plus.circle")
+                            .foregroundStyle(Color.profileAccent).frame(maxWidth:.infinity,minHeight:46)
+                            .background(GlassPanel(radius:13))
+                    }
+                }
+                actions
+            } else if !shop.loading {
+                VStack(alignment:.leading,spacing:10) {
+                    Text("Не удалось загрузить профиль").font(.headline)
+                    Button("Повторить") {Task {await shop.reload(m)}}
+                        .foregroundStyle(Color.profileAccent).frame(minHeight:44)
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(GlassPanel())
             }
-            .padding(.horizontal,12).padding(.top,6).padding(.bottom,22)
-            .frame(maxWidth:510,alignment:.leading).frame(maxWidth:.infinity)
+            if let warning = shop.sessionWarning {StoreNotice(text:warning)}
+            if let note = shop.importNote {StoreNotice(text:note)}
+            if shop.loading && shop.addingPlan == nil {ProgressView("Обновляем профиль…")}
+            if let note = shop.note {StoreNotice(text:note)}
+            preferences
         }
-        .background(Color.profileNight.ignoresSafeArea())
-        .foregroundStyle(.white).buttonStyle(.plain)
-        .navigationTitle("Профиль")
-        .toolbar(.hidden,for:.navigationBar)
-        .refreshable {await shop.reload(m,forceImport:true)}
+        .padding(.horizontal,12).padding(.bottom,22)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .buttonStyle(.plain)
         .confirmationDialog("Выйти из магазина?",isPresented:$leave,titleVisibility:.visible) {
             Button("Выйти",role:.destructive) {Task {await shop.logout(m)}}
         } message: {Text("Сеанс и подписки, добавленные из магазина, будут удалены с этого iPhone. Вручную добавленные подписки сохранятся.")}
@@ -134,20 +168,20 @@ struct ShopProfile:View {
     private var actions:some View {
         VStack(alignment:.leading,spacing:0) {
             ProfileHeading(title:"Аккаунт")
-            NavigationLink {StoreHistory()} label:{ProfileLine(title:"История операций",icon:"creditcard")}
+            NavigationLink(value:ProfileRoute.history) {ProfileLine(title:"История операций",icon:"creditcard")}
             Divider().padding(.leading,44)
-            NavigationLink {StorePromo()} label:{ProfileLine(title:"Активировать промокод",icon:"gift")}
+            NavigationLink(value:ProfileRoute.promo) {ProfileLine(title:"Активировать промокод",icon:"gift")}
             Divider().padding(.leading,44)
-            NavigationLink {StoreInvite()} label:{ProfileLine(title:"Пригласить друзей",icon:"person.2")}
+            NavigationLink(value:ProfileRoute.invite) {ProfileLine(title:"Пригласить друзей",icon:"person.2")}
             Divider().padding(.leading,44)
-            NavigationLink {StoreTickets()} label:{ProfileLine(title:"Поддержка",icon:"bubble.left.and.bubble.right")}
+            NavigationLink(value:ProfileRoute.tickets) {ProfileLine(title:"Поддержка",icon:"bubble.left.and.bubble.right")}
         }.padding(.horizontal,12)
     }
 
     private var preferences:some View {
         VStack(alignment:.leading,spacing:0) {
             ProfileHeading(title:"Настройки")
-            NavigationLink {Settings()} label:{ProfileLine(title:"Настройки приложения",icon:"gearshape")}
+            NavigationLink(value:ProfileRoute.settings) {ProfileLine(title:"Настройки приложения",icon:"gearshape")}
             if shop.authorized && !shop.locked {
                 Divider().padding(.leading,44)
                 Toggle(isOn:Binding(get:{shop.protected},set:{_ in Task {await shop.biometric(m,toggle:true)}})) {
@@ -170,33 +204,29 @@ struct ShopProfile:View {
         }.padding(.horizontal,12)
     }
     private var welcome:some View {
-        ScrollView(showsIndicators:false) {
-            VStack(spacing:0) {
-                Text("Профиль").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                SkyLetter()
-                    .padding(.horizontal,8).padding(.top,19).padding(.bottom,26)
-                signInCard
-                HStack(spacing:12) {
-                    Image(systemName:"lock").font(.title3)
-                    Text("Сеанс хранится в связке ключей iPhone. Никому не передавайте ссылку для входа.")
-                        .font(.footnote).fixedSize(horizontal:false,vertical:true)
-                }
-                .foregroundStyle(Color.white.opacity(0.8)).padding(.horizontal,32).padding(.top,14)
-                Button {showSettings = true} label:{
-                    HStack(spacing:13) {
-                        Image(systemName:"gearshape").font(.title3).foregroundStyle(Color.novaViolet)
-                        Text("Настройки").font(.body)
-                        Spacer()
-                        Image(systemName:"chevron.right").font(.subheadline.bold()).foregroundStyle(Color.novaMuted)
-                    }
-                    .frame(minHeight:47).padding(.horizontal,18)
-                    .background(GlassPanel(radius:14))
-                }.buttonStyle(.plain).padding(.horizontal,15).padding(.top,24)
+        VStack(spacing:0) {
+            SkyLetter()
+                .padding(.horizontal,8).padding(.top,19).padding(.bottom,26)
+            signInCard
+            HStack(spacing:12) {
+                Image(systemName:"lock").font(.title3)
+                Text("Сеанс хранится в связке ключей iPhone. Никому не передавайте ссылку для входа.")
+                    .font(.footnote).fixedSize(horizontal:false,vertical:true)
             }
-            .frame(maxWidth:440).padding(.top,18)
-            .padding(.bottom,12).frame(maxWidth:.infinity)
+            .foregroundStyle(Color.white.opacity(0.8)).padding(.horizontal,32).padding(.top,14)
+            Button {showSettings = true} label:{
+                HStack(spacing:13) {
+                    Image(systemName:"gearshape").font(.title3).foregroundStyle(Color.novaViolet)
+                    Text("Настройки").font(.body)
+                    Spacer()
+                    Image(systemName:"chevron.right").font(.subheadline.bold()).foregroundStyle(Color.novaMuted)
+                }
+                .frame(minHeight:47).padding(.horizontal,18)
+                .background(GlassPanel(radius:14))
+            }.buttonStyle(.plain).padding(.horizontal,15).padding(.top,24)
         }
-        .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .frame(maxWidth:440)
+        .padding(.bottom,12).frame(maxWidth:.infinity)
         .foregroundStyle(.white)
     }
     private var signInCard:some View {

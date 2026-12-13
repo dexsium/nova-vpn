@@ -55,7 +55,7 @@ struct AccountSummary:View {
     }
 
     private var topUp:some View {
-        NavigationLink { StoreTopUp() } label:{
+        NavigationLink(value:ProfileRoute.topUp) {
             Label("Пополнить",systemImage:"plus").font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.profileNight)
                 .padding(.horizontal,13).frame(minHeight:34)

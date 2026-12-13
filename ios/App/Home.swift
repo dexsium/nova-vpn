@@ -92,7 +92,7 @@ private struct EndpointBadge:View {
             }.frame(width:33,height:33).clipShape(Circle())
             VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.headline).lineLimit(2)
-                Text(detail).font(.caption).foregroundStyle(Color.novaMuted)
+                Text(detail).font(.caption).foregroundStyle(Color.novaMuted).lineLimit(2).minimumScaleFactor(0.75)
             }
             Spacer(minLength:0)
             if let latency {
@@ -156,14 +156,27 @@ struct Home:View {
             Text(amount(m.speed[i])+"/с").font(.subheadline).foregroundStyle(Color.novaMuted)
         }.lineLimit(1).minimumScaleFactor(0.64).frame(maxWidth:.infinity)
     }
-    private func controls(_ w:CGFloat) -> some View {
+    private func controls(compact:Bool) -> some View {
         Button {
             if phase == .choose {tab = 1} else {Task {await m.toggle()}}
         } label:{
-            VStack(spacing:12) {
-                PowerDial(phase:phase,size:w*0.49)
-                Text(action).font(.title2.bold()).multilineTextAlignment(.center)
-            }.contentShape(Rectangle())
+            VStack(spacing:compact ? 5:12) {
+                // Use the space left by the status, endpoint and counters, including RTC ping.
+                GeometryReader { area in
+                    let width = area.size.width
+                    let height = area.size.height
+                    let diameter = min(width * 0.49, height * 0.84)
+                    let top = min(width * 0.16, max(0,height - diameter))
+                    ZStack(alignment:.top) {
+                        StarMap().frame(width:width * 0.97,height:min(height,width * 0.46)).opacity(0.85)
+                        PowerDial(phase:phase,size:diameter).padding(.top,top)
+                    }
+                    .frame(width:width,height:height,alignment:.center)
+                    .contentShape(Rectangle())
+                }
+                .frame(minHeight:60)
+                Text(action).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.65)
+            }
         }
         .buttonStyle(.plain)
         .disabled(m.busy || phase.action == nil)
@@ -172,52 +185,52 @@ struct Home:View {
     var body:some View {
         GeometryReader { geo in
             let w = min(geo.size.width,440)
-            let compact = geo.size.height < 630
-            ScrollView(showsIndicators:false) {
-                VStack(spacing:0) {
-                    HStack(spacing:10) {
-                        Circle().fill(titleColor).frame(width:12,height:12).shadow(color:titleColor.opacity(0.48),radius:6)
-                        Text(phase.title).font(.system(.title,design:.default,weight:.bold))
-                            .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-                    }.padding(.horizontal,12)
-                    Text(elapsed).font(.system(.title3,design:.monospaced)).foregroundStyle(Color.novaMuted)
-                        .padding(.top,5)
-                    ZStack(alignment:.top) {
-                        StarMap().frame(width:w*0.97).opacity(0.85)
-                        controls(w).padding(.top,w*0.16)
-                    }.padding(.top,10)
-                    VStack(spacing:15) {
-                        if phase == .on {
-                            Text(m.state).font(.footnote).foregroundStyle(Color.novaMuted)
-                                .multilineTextAlignment(.center)
-                        }
-                        if let notice = m.vpnNotice {
-                            Label(notice,systemImage:"exclamationmark.triangle")
-                                .font(.footnote).foregroundStyle(Color.novaMuted)
-                        }
-                        Button {tab = 1} label:{
-                            EndpointBadge(node:m.current?.1,latency:m.current.flatMap {m.latency[$0.1.id]})
-                        }.buttonStyle(.plain)
-                        if let node = m.activeRTC {
-                            HStack {
-                                Text("Пинг интернета").font(.subheadline.bold())
-                                Spacer()
-                                InternetPing(node:node)
-                            }.padding(.horizontal,10)
-                        }
-                        HStack(spacing:0) {
-                            traffic(0)
-                            Rectangle().fill(.white.opacity(0.14)).frame(width:0.75,height:60)
-                            traffic(1)
-                        }.padding(.vertical,16).background(GlassPanel())
-                        Text(Bundle.main.novaVersion).font(.caption2.monospacedDigit())
-                            .foregroundStyle(Color.novaMuted.opacity(0.8))
+            let compact = geo.size.height < 630 || m.activeRTC != nil || m.vpnNotice != nil
+            VStack(spacing:0) {
+                HStack(spacing:10) {
+                    Circle().fill(titleColor).frame(width:12,height:12).shadow(color:titleColor.opacity(0.48),radius:6)
+                    Text(phase.title).font(.system(.title,design:.default,weight:.bold))
+                        .lineLimit(1).minimumScaleFactor(0.55).accessibilityAddTraits(.isHeader)
+                }.padding(.horizontal,12)
+                Text(elapsed).font(.system(.title3,design:.monospaced)).foregroundStyle(Color.novaMuted)
+                    .padding(.top,5)
+                controls(compact:compact).padding(.top,compact ? 4:10)
+                VStack(spacing:compact ? 6:13) {
+                    if phase == .on {
+                        Text(m.state).font(.footnote).foregroundStyle(Color.novaMuted)
+                            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
                     }
-                    .padding(.top,phase == .on || compact ? 14:w*0.10)
-                    .padding(.horizontal,16)
-                }.frame(width:w).padding(.top,compact ? 8:28).padding(.bottom,10)
-                    .frame(maxWidth:.infinity)
+                    if let notice = m.vpnNotice {
+                        Button {m.message = notice} label:{
+                            Label(notice,systemImage:"exclamationmark.triangle")
+                                .font(.footnote).foregroundStyle(Color.novaMuted).lineLimit(2)
+                        }.buttonStyle(.plain).accessibilityHint("Показать полностью")
+                    }
+                    Button {tab = 1} label:{
+                        EndpointBadge(node:m.current?.1,latency:m.current.flatMap {m.latency[$0.1.id]})
+                    }.buttonStyle(.plain)
+                    if let node = m.activeRTC {
+                        HStack {
+                            Text("Пинг интернета").font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                            Spacer()
+                            InternetPing(node:node)
+                        }.padding(.horizontal,10)
+                    }
+                    HStack(spacing:0) {
+                        traffic(0)
+                        Rectangle().fill(.white.opacity(0.14)).frame(width:0.75,height:compact ? 46:60)
+                        traffic(1)
+                    }.padding(.vertical,compact ? 6:14).background(GlassPanel())
+                    Text(Bundle.main.novaVersion).font(.caption2.monospacedDigit())
+                        .foregroundStyle(Color.novaMuted.opacity(0.8))
+                }
+                .padding(.top,compact ? 8:22)
+                .padding(.horizontal,16)
             }
+            .padding(.top,compact ? 4:18).padding(.bottom,compact ? 3:8)
+            .frame(width:w,height:geo.size.height)
+            .frame(maxWidth:.infinity)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
         .foregroundStyle(.white).background(NightSky())
         .environment(\.colorScheme,.dark)

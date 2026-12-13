@@ -26,14 +26,17 @@ struct Root: View {
             if m.restoring {
                 ProgressView("Открываем библиотеку…")
             } else if m.library.accepted {
-                TabView(selection:$tab) {
-                    Home(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("VPN",systemImage:"power") }.tag(0)
-                    Servers(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
-                    Diagnostics(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
-                    History().toolbar(.hidden,for:.tabBar).tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
-                    ShopProfile(tab:$tab,phase:phase).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
+                // Give the dock its own layout space, including above the home indicator.
+                VStack(spacing:0) {
+                    TabView(selection:$tab) {
+                        Home(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("VPN",systemImage:"power") }.tag(0)
+                        Servers(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
+                        Diagnostics(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
+                        History().toolbar(.hidden,for:.tabBar).tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
+                        ShopProfile(tab:$tab,phase:phase).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
+                    }
+                    NovaDock(tab:$tab).fixedSize(horizontal:false,vertical:true)
                 }
-                .safeAreaInset(edge:.bottom,spacing:0) {NovaDock(tab:$tab)}
                 .background(Color.novaInk.ignoresSafeArea())
                 .environmentObject(shop)
                 .onChange(of:shop.profileRequest) { _ in tab = 4 }
@@ -41,8 +44,8 @@ struct Root: View {
                     if id != nil {tab = 1}
                 }
                 .task {
+                    shop.scene(phase,model:m)
                     await shop.start(m)
-                    await shop.scene(phase,model:m)
                     if tab == 4 && phase == .active {await shop.unlockIfNeeded(m)}
                 }
                 .onChange(of:tab) { value in
@@ -52,9 +55,9 @@ struct Root: View {
                     }
                 }
                 .onChange(of:phase) { value in
-                    Task {
-                        await shop.scene(value,model:m)
-                        if tab == 4 && value == .active && phase == .active {await shop.unlockIfNeeded(m)}
+                    shop.scene(value,model:m)
+                    if value == .active && tab == 4 {
+                        Task {if tab == 4 {await shop.unlockIfNeeded(m)}}
                     }
                 }
                 .onChange(of:m.idle) { idle in

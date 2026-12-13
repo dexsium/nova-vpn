@@ -72,6 +72,7 @@ enum ShopFailure:LocalizedError {
     var waiting: Bool { loginStage.inProgress }
     @Published private var protection = ProfileAccess(enabled:UserDefaults.standard.bool(forKey:"Nova.Shop.protected"))
     var locked:Bool {protection.locked}
+    var profileScreen:ProfileAccess.Screen {protection.screen(authorized:authorized)}
     var protected:Bool {protection.enabled}
     var verifying:Bool {protection.verifying}
     @Published private(set) var multiple = false
@@ -198,7 +199,7 @@ enum ShopFailure:LocalizedError {
         await restore(m)
     }
     private func restore(_ m:Model,afterUnlock:Bool = false) async {
-        guard !waiting else {return}
+        guard !waiting, !locked else {return}
         do {
             if tokens == nil {tokens = try StoreKey.read()}
             authorized = tokens != nil
@@ -449,7 +450,7 @@ enum ShopFailure:LocalizedError {
             if !(error is CancellationError) {note = Self.message(error)}
         }
     }
-    func scene(_ phase:ScenePhase,model:Model) async {
+    func scene(_ phase:ScenePhase,model:Model) {
         foreground = phase == .active
         if phase == .background {
             authContext?.invalidate()
@@ -464,11 +465,15 @@ enum ShopFailure:LocalizedError {
             connectionLinks = [:]
             plans = []
         }
+        if foreground && locked && protection.resumeUnlock() {
+            Task {await restore(model,afterUnlock:true)}
+            return
+        }
         if foreground && waiting {checkLogin(model,now:true);return}
         guard foreground,authorized,!locked,!waiting,!changing else {return}
         if showOnReturn || lastUpdate.map({Date().timeIntervalSince($0)>60}) != false {
             showOnReturn = false
-            await reload(model)
+            Task {await reload(model)}
         }
     }
     func paymentOpened() {showOnReturn = true}
@@ -494,13 +499,15 @@ enum ShopFailure:LocalizedError {
             let passed = try await context.evaluatePolicy(policy,localizedReason:"Доступ к профилю Nova VPN")
             guard authContext === context else {return}
             authContext = nil
-            guard protection.finish(ticket,authenticated:passed) else {
+            guard passed else {
+                protection.finish(ticket,authenticated:false)
                 note = "Не удалось подтвердить вход. Повторите попытку."
                 return
             }
             if toggle {
+                guard protection.finish(ticket,authenticated:true) else {return}
                 UserDefaults.standard.set(protected,forKey:"Nova.Shop.protected")
-            } else {
+            } else if protection.confirmUnlock(ticket,active:foreground) {
                 await restore(m,afterUnlock:true)
             }
         } catch {

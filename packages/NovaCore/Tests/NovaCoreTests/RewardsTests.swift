@@ -55,6 +55,46 @@ final class RewardsTests:XCTestCase {
 }
 
 final class ProfileAccessTests:XCTestCase {
+    func testFaceIDReplyBeforeSceneActivation() throws {
+        for authorized in [true,false] {
+            var state = ProfileAccess(enabled:true)
+            let ticket = try XCTUnwrap(state.begin())
+            XCTAssertFalse(state.confirmUnlock(ticket,active:false))
+            XCTAssertEqual(state.screen(authorized:authorized),.locked)
+            XCTAssertFalse(state.wantsAutomaticUnlock)
+            XCTAssertTrue(state.resumeUnlock())
+            XCTAssertEqual(state.screen(authorized:authorized),authorized ? .account : .signIn)
+            XCTAssertFalse(state.resumeUnlock())
+            XCTAssertFalse(state.verifying)
+        }
+    }
+
+    func testActivationBeforeFaceIDReplyAndColdSessionRestore() throws {
+        var state = ProfileAccess(enabled:true)
+        let ticket = try XCTUnwrap(state.begin())
+        XCTAssertFalse(state.resumeUnlock())
+        XCTAssertTrue(state.confirmUnlock(ticket,active:true))
+        XCTAssertEqual(state.screen(authorized:false),.signIn)
+        XCTAssertEqual(state.screen(authorized:true),.account)
+        XCTAssertFalse(state.resumeUnlock())
+        state.background()
+        XCTAssertEqual(state.screen(authorized:true),.locked)
+    }
+
+    func testDeferredFaceIDReplyCannotSurviveLeavingOrBackgrounding() throws {
+        for background in [true,false] {
+            var state = ProfileAccess(enabled:true)
+            let ticket = try XCTUnwrap(state.begin())
+            XCTAssertFalse(state.confirmUnlock(ticket,active:false))
+            if background {state.background()} else {state.leaveProfile()}
+            let next = try XCTUnwrap(state.begin())
+            XCTAssertFalse(state.resumeUnlock())
+            XCTAssertFalse(state.confirmUnlock(ticket,active:true))
+            XCTAssertEqual(state.screen(authorized:true),.locked)
+            XCTAssertTrue(state.confirmUnlock(next,active:true))
+        }
+    }
+
     func testOneAutomaticAttemptPerProfileVisit() throws {
         var state = ProfileAccess(enabled:true)
         XCTAssertTrue(state.wantsAutomaticUnlock)

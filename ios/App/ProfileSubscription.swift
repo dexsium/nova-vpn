@@ -74,10 +74,10 @@ struct ProfileSubscription:View {
     private var planActions:some View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:8)) : AnyLayout(HStackLayout(spacing:6))
         return layout {
-            NavigationLink { StorePlans(item:item) } label:{
+            NavigationLink(value:ProfileRoute.plans(item.id)) {
                 outline("Тариф и продление","calendar")
             }
-            NavigationLink { StoreDevices(item:item) } label:{
+            NavigationLink(value:ProfileRoute.devices(item.id)) {
                 outline("Мои устройства","iphone.and.arrow.forward")
             }
         }
