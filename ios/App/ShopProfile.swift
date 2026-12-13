@@ -23,7 +23,7 @@ struct StoreNotice:View {
     }
 }
 enum ProfileRoute:Hashable {
-    case history, promo, invite, tickets, settings, topUp, plans(Int?), devices(Int)
+    case history, promo, invite, tickets, newTicket, ticket(Int), settings, topUp, plans(Int?), devices(Int)
 }
 
 struct ShopProfile:View {
@@ -44,7 +44,7 @@ struct ShopProfile:View {
                         Text("Профиль").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                             .frame(maxWidth:.infinity,alignment:shop.profileScreen == .signIn ? .center : .leading)
                             .padding(.horizontal,22).padding(.top,12).padding(.bottom,18)
-                            .id("profile-top")
+                            .novaScrollHeading().id("profile-top")
                         switch shop.profileScreen {
                         case .locked: unlock
                         case .signIn: welcome
@@ -61,6 +61,7 @@ struct ShopProfile:View {
                     if shop.profileScreen == .account {Color.profileNight.ignoresSafeArea()}
                     else {NightSky()}
                 }
+                .novaScrollEdge()
                 .onChange(of:shop.profileScreen) { _ in
                     if routes.isEmpty {reader.scrollTo("profile-top",anchor:.top)}
                 }
@@ -102,7 +103,9 @@ struct ShopProfile:View {
         case .history: StoreHistory()
         case .promo: StorePromo()
         case .invite: StoreInvite()
-        case .tickets: StoreTickets()
+        case .tickets: StoreTickets(routes:$routes)
+        case .newTicket: NewTicket(routes:$routes)
+        case .ticket(let id): TicketThread(id:id)
         case .settings: Settings()
         case .topUp: StoreTopUp()
         case .plans(nil): StorePlans(item:nil)

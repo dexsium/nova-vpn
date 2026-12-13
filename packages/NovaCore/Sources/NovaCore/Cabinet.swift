@@ -197,7 +197,7 @@ public enum Cabinet {
     public struct Ticket:Decodable,Identifiable {
         public let id:Int
         public let title,status:String
-        public let updatedAt:String?
+        public let createdAt,updatedAt,closedAt:String?
         public let isReplyBlocked:Bool?
         public let messages:[Reply]?
     }
@@ -206,5 +206,7 @@ public enum Cabinet {
         public let messageText,createdAt:String?
         public let isFromAdmin:Bool
         public let hasMedia:Bool?
+        public let mediaType,mediaFileId,mediaCaption,mediaToken:String?
+        public let mediaItems:[TicketMedia]?
     }
 }

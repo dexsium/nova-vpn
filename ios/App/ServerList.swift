@@ -5,7 +5,7 @@ extension Servers {
     var subscriptionList: some View {
         ScrollViewReader { proxy in
             List {
-                heading.serverListRow().id("subscription-top")
+                heading.novaScrollHeading().serverListRow().id("subscription-top")
                 if filtering || favorite {
                     filters.serverListRow()
                 }
@@ -32,6 +32,7 @@ extension Servers {
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .background(NightSky())
+            .novaScrollEdge()
             .environment(\.colorScheme,.dark)
             .tint(.novaViolet)
             .onChange(of:filtering) { active in

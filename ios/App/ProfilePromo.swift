@@ -133,7 +133,7 @@ extension View {
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible,for:.navigationBar)
-        .toolbarBackground(.hidden,for:.navigationBar)
+        .toolbarBackground(.automatic,for:.navigationBar)
         .foregroundStyle(.white).tint(Color.profileAccent)
     }
 }

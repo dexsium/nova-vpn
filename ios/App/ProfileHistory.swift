@@ -57,8 +57,7 @@ struct StoreHistory:View {
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible,for:.navigationBar)
-        .toolbarBackground(Color(red:0.018,green:0.034,blue:0.105),for:.navigationBar)
-        .toolbarBackground(.visible,for:.navigationBar)
+        .toolbarBackground(.automatic,for:.navigationBar)
         .foregroundStyle(.white).tint(Color.profileAccent)
         .task {if history.page == 0 {await fetch(1)}}
         .refreshable {await fetch(1)}

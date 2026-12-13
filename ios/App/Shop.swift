@@ -107,7 +107,7 @@ enum ShopFailure:LocalizedError {
         return ShopFailure.invalid.localizedDescription
     }
     private func request(_ path:String, verb:String = "GET", data:[String:Any]? = nil,
-                         bearer:String? = nil) async throws -> (Int,Data) {
+                         bearer:String? = nil,upload:Cabinet.TicketBody? = nil) async throws -> (Int,Data) {
         guard let url = URL(string:Cabinet.home.absoluteString+"/api/cabinet/"+path),
               url.scheme == "https",url.host == Cabinet.home.host, url.path.hasPrefix("/api/cabinet/")
         else {throw ShopFailure.invalid}
@@ -117,11 +117,15 @@ enum ShopFailure:LocalizedError {
         let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "iOS"
         r.setValue("NovaVPN/\(version) (iOS)",forHTTPHeaderField:"User-Agent")
         if let bearer {r.setValue("Bearer "+bearer,forHTTPHeaderField:"Authorization")}
-        if let data {
+        if let upload {
+            guard path == "media/upload",verb == "POST",data == nil,bearer != nil else {throw ShopFailure.invalid}
+            r.setValue("multipart/form-data; boundary=\(upload.boundary)",forHTTPHeaderField:"Content-Type")
+            r.httpBody = upload.bytes
+        } else if let data {
             r.setValue("application/json",forHTTPHeaderField:"Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject:data)
         }
-        let (bytes,response) = try await session.bytes(for:r,delegate:NoRedirect())
+        let (bytes,response) = try await (upload == nil ? session : mediaSession).bytes(for:r,delegate:NoRedirect())
         guard let http = response as? HTTPURLResponse,http.url?.host == Cabinet.home.host,
               http.expectedContentLength < 4_194_304 else {throw ShopFailure.invalid}
         var body = Data()
@@ -164,25 +168,47 @@ enum ShopFailure:LocalizedError {
         renewal = work
         return try await work.value
     }
-    func call<T:Decodable>(_ path:String,_ type:T.Type,verb:String = "GET",data:[String:Any]? = nil) async throws -> T {
+    private let mediaSession:URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 180
+        return URLSession(configuration:config)
+    }()
+
+    func ticketFile(_ media:Cabinet.TicketMedia) async throws -> URL {
+        guard authorized,!locked,let url = media.downloadURL else {throw ShopFailure.invalid}
+        let gen = generation
+        let (file,response) = try await mediaSession.download(for:URLRequest(url:url),delegate:NoRedirect())
+        guard gen == generation,authorized,!locked,!Task.isCancelled,
+              let http = response as? HTTPURLResponse,http.statusCode == 200,http.url == url else {
+            try? FileManager.default.removeItem(at:file)
+            throw ShopFailure.invalid
+        }
+        return file
+    }
+
+    func call<T:Decodable>(_ path:String,_ type:T.Type,verb:String = "GET",data:[String:Any]? = nil,
+                           upload:Cabinet.TicketBody? = nil) async throws -> T {
         guard let current = tokens,!locked else {throw ShopFailure.session}
         let gen = generation
-        var response = try await request(path,verb:verb,data:data,bearer:current.accessToken)
+        var response = try await request(path,verb:verb,data:data,bearer:current.accessToken,upload:upload)
         guard gen == generation, !locked else {throw CancellationError()}
         if response.0 == 401 {
             let pair = try await refresh(current)
             guard gen == generation, !locked else {throw CancellationError()}
-            response = try await request(path,verb:verb,data:data,bearer:pair.accessToken)
+            response = try await request(path,verb:verb,data:data,bearer:pair.accessToken,upload:upload)
         }
         guard gen == generation, !locked else {throw CancellationError()}
         return try Cabinet.decode(type,Self.check(response))
     }
-    func runChange(_ action:() async throws -> Void) async throws {
+    func runChange(uncertain:String? = nil,_ action:() async throws -> Void) async throws {
         guard !changing, !locked else {throw ShopFailure.notice("Дождитесь завершения операции.")}
         changing = true
         defer { changing = false }
         do {try await action()}
-        catch is URLError {throw ShopFailure.notice("Ответ не получен. Перед повтором проверьте историю операций и состояние подписки.")}
+        catch is URLError {throw ShopFailure.notice(uncertain ?? "Ответ не получен. Перед повтором проверьте историю операций и состояние подписки.")}
     }
     @Published private(set) var profileRequest = UUID()
     @Published private(set) var checkingLogin = false

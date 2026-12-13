@@ -24,6 +24,45 @@ struct NightSky: View {
     }
 }
 
+// These two tab roots draw their own headings instead of a navigation bar.
+// Resolve the heading in the viewport, without publishing offsets to the model.
+private struct ScrollHeading:PreferenceKey {
+    static var defaultValue:Anchor<CGPoint>? {nil}
+    static func reduce(value:inout Anchor<CGPoint>?,nextValue:()->Anchor<CGPoint>?) {
+        if let next = nextValue() {value = next}
+    }
+}
+
+extension View {
+    func novaScrollHeading() -> some View {
+        anchorPreference(key:ScrollHeading.self,value:.top) { $0 }
+    }
+
+    func novaScrollEdge() -> some View {
+        overlayPreferenceValue(ScrollHeading.self) { heading in
+            GeometryReader { viewport in
+                let top = viewport.safeAreaInsets.top
+                let fade:CGFloat = 18
+                // A List recycles its first row once it leaves the viewport.
+                let distance = heading.map {top - viewport[$0].y} ?? fade
+                let progress = min(1,max(0,distance / fade))
+                if progress > 0 {
+                    VStack(spacing:0) {
+                        Color.clear.frame(height:top + 1)
+                            .background(.regularMaterial,ignoresSafeAreaEdges:.top)
+                        Rectangle().fill(.regularMaterial)
+                            .frame(height:fade)
+                            .mask(LinearGradient(colors:[.black,.clear],startPoint:.top,endPoint:.bottom))
+                    }
+                    .opacity(Double(progress))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 struct GlassPanel: View {
     var radius:CGFloat = 17
     var emphasized = false

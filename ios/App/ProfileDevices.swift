@@ -50,8 +50,7 @@ struct StoreDevices:View {
         .foregroundStyle(.white).tint(Color.profileAccent)
         .navigationTitle("Устройства").navigationBarTitleDisplayMode(.large)
         .toolbar(.visible,for:.navigationBar)
-        .toolbarBackground(Color.profileNight,for:.navigationBar)
-        .toolbarBackground(.visible,for:.navigationBar)
+        .toolbarBackground(.automatic,for:.navigationBar)
         .task(id:item.id) {await reload()}
         .refreshable {await reload()}
         .safeAreaInset(edge:.bottom,spacing:0) {

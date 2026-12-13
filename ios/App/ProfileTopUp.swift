@@ -46,8 +46,7 @@ struct StoreTopUp:View {
         .background(Color.profileNight.ignoresSafeArea()).foregroundStyle(.white).tint(Color.profileAccent)
         .navigationTitle("Пополнить баланс").navigationBarTitleDisplayMode(.large)
         .toolbar(.visible,for:.navigationBar)
-        .toolbarBackground(Color.profileNight,for:.navigationBar)
-        .toolbarBackground(.visible,for:.navigationBar)
+        .toolbarBackground(.automatic,for:.navigationBar)
         .refreshable {version = UUID()}
     }
 
@@ -132,7 +131,7 @@ private struct InvoiceForm:View {
         .foregroundStyle(.white).tint(Color.profileAccent)
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible,for:.navigationBar)
-        .toolbarBackground(.hidden,for:.navigationBar)
+        .toolbarBackground(.automatic,for:.navigationBar)
         .toolbar {
             ToolbarItemGroup(placement:.keyboard) {
                 Spacer()
