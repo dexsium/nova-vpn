@@ -17,6 +17,8 @@ import VisionKit
 
 struct Root: View {
     @EnvironmentObject var m:Model
+    @StateObject private var shop = Shop()
+    @Environment(\.scenePhase) private var phase
     @State var tab = 0
     var body: some View {
         Group {
@@ -25,10 +27,16 @@ struct Root: View {
             } else if m.library.accepted {
                 TabView(selection:$tab) {
                     Home(tab:$tab).tabItem { Label("VPN",systemImage:"power") }.tag(0)
-                    Servers(tab:$tab).tabItem { Label("Подписки",systemImage:"server.rack") }.tag(1)
-                    Diagnostics(tab:$tab).tabItem { Label("Проверка",systemImage:"waveform.path.ecg") }.tag(2)
-                    NetworkTests().tabItem { Label("Тесты",systemImage:"network") }.tag(4)
+                    Servers(tab:$tab).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
+                    Diagnostics(tab:$tab).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
                     History().tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
+                    ShopProfile(tab:$tab).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
+                }
+                .environmentObject(shop)
+                .task {await shop.start(m)}
+                .onChange(of:phase) { value in Task {await shop.scene(value,model:m)} }
+                .onChange(of:m.idle) { idle in
+                    if idle && shop.importNote != nil {Task {await shop.reload(m,forceImport:true)}}
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync() }
@@ -47,8 +55,14 @@ struct Root: View {
                             if let notice = m.storageNotice {
                                 Text(notice).font(.footnote).foregroundStyle(.secondary)
                             }
-                            Button("Продолжить") { m.library.accepted = true;m.save() }
+                            Button("Войти через Telegram") {
+                                tab = 4
+                                m.library.accepted = true
+                                m.save()
+                                shop.login(m)
+                            }
                                 .buttonStyle(.borderedProminent).controlSize(.large)
+                            Button("Добавить подписку вручную") { tab = 1;m.library.accepted = true;m.save() }
                         }.padding().background(.regularMaterial)
                     }
                 }
@@ -63,6 +77,7 @@ struct Privacy:View {
                 Text("Ссылки, ключи и профили хранятся зашифрованными до удаления. Локальная история проверок хранится до 7 дней. Экспорт запускаете только вы.")
             }
             Section("Сеть") {
+                Text("При входе через Telegram магазин получает подтверждение вашего аккаунта. Nova запрашивает профиль и активные подписки. Сеанс хранится в связке ключей iPhone. Оплата открывается у выбранного провайдера.")
                 Text("При обновлении поставщик подписки видит ваш IP, адрес запроса и версию клиента. Выбранный узел передаёт трафик и видит сетевые назначения. Для DNS используется Cloudflare через туннель. Сроки хранения зависят от этих сервисов.")
                 Text("При проверке Xray по вашей команде приложение отправляет запрос HTTPS на cp.cloudflare.com через выбранный узел. Cloudflare видит адрес выхода. Ссылка подписки, ID устройства и данные агента не отправляются.")
             }
@@ -204,7 +219,7 @@ struct Home:View {
             }.navigationTitle("Nova VPN")
             .toolbar {
                 ToolbarItem(placement:.navigationBarTrailing) {
-                    NavigationLink { Settings() } label:{ Label("Настройки",systemImage:"gearshape") }
+                    Button { tab = 4 } label:{ Label("Профиль и настройки",systemImage:"person.crop.circle") }
                 }
             }
         }
@@ -249,6 +264,7 @@ struct Servers:View {
                 }
                 if m.busy { Button("Остановить") { work?.cancel() } }
                 if m.library.records.isEmpty {
+                    Button("Войти в магазин через Telegram") {tab = 4}
                     Button("Добавить подписку") { add = true }
                     Text("Вставьте HTTPS-ссылку поставщика или импортируйте файл. Здесь появятся адреса серверов.").foregroundStyle(.secondary)
                 } else {

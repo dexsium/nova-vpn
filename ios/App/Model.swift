@@ -28,11 +28,14 @@ struct Library: Codable {
     var onDemand = false
     // Optional for compatibility with encrypted libraries from builds 001–003.
     var sourceAccess:SourceAccess?
+    // Only records created by the store are removed on sign-out.
+    var shopRecords:[String:UUID]?
 }
 struct SourcePrompt:Identifiable {
     let id = UUID()
     let url:URL
     let origin:String
+    var shopKey:String? = nil
 }
 
 @MainActor final class Model: ObservableObject {
@@ -88,10 +91,10 @@ struct SourcePrompt:Identifiable {
     var currentTarget:JournalTarget? { current.map { JournalTarget($0.0,$0.1) } }
     @Published var sourcePrompt:SourcePrompt?
     var access:SourceAccess { library.sourceAccess ?? SourceAccess() }
-    func askForID(_ url:URL) {
+    func askForID(_ url:URL, shopKey:String? = nil) {
         guard let origin = SourceAccess.origin(url) else { message = ImportError.invalid.errorDescription;return }
         guard !sessionOnly else { message = "Для постоянного ID нужен доступ к защищённому хранилищу. Разблокируйте iPhone и повторите запуск.";return }
-        sourcePrompt = SourcePrompt(url:url,origin:origin)
+        sourcePrompt = SourcePrompt(url:url,origin:origin,shopKey:shopKey)
     }
     func approve(_ prompt:SourcePrompt) async {
         guard !busy,!sessionOnly,SourceAccess.origin(prompt.url) == prompt.origin else {return}
@@ -106,7 +109,7 @@ struct SourcePrompt:Identifiable {
             message = "Не удалось сохранить ID. Он не отправлен."
             return
         }
-        await load(prompt.url.absoluteString)
+        await load(prompt.url.absoluteString,shopKey:prompt.shopKey)
     }
     func revoke(_ origin:String) {
         guard !busy else {return}
@@ -376,7 +379,7 @@ struct SourcePrompt:Identifiable {
             }
         }
     }
-    func load(_ input:String, replacing previous:Subscription? = nil) async {
+    func load(_ input:String, replacing previous:Subscription? = nil,shopKey:String? = nil) async {
         guard !busy,!restoring,sourcePrompt == nil else { return }
         stopChecking()
         busy = true;defer { busy = false }
@@ -384,7 +387,9 @@ struct SourcePrompt:Identifiable {
         let importPath = path
         let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
         let source = text.lowercased().hasPrefix("https://") ? URL(string:text) : nil
+        let boundID = shopKey.flatMap { library.shopRecords?[$0] }
         let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
+            ?? library.records.first { $0.id == boundID }
         do {
             let item = try await Subscription.load(input,previous:old,access:access)
             try Task.checkCancellation()
@@ -397,13 +402,18 @@ struct SourcePrompt:Identifiable {
                 for node in old.snapshot.nodes {latency[node.id] = nil}
                 library.records[i] = item
             } else { library.records.append(item) }
+            if let shopKey, old == nil || old?.id == boundID {
+                var ids = library.shopRecords ?? [:]
+                ids[shopKey] = item.id
+                library.shopRecords = ids
+            }
             log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start,network:importPath)
         } catch ImportError.deviceRequired {
             log("subscription","Провайдер требует ID установки",start,network:importPath)
             guard let source else {message = ImportError.deviceRequired.errorDescription;return}
             if access.allowed(source) {
                 message = "ID отправлен, но провайдер не принял его. Уточните у провайдера поддержку заголовка x-hwid."
-            } else {askForID(source)}
+            } else {askForID(source,shopKey:shopKey)}
         } catch {
             if case ImportError.expired = error, let i = library.records.firstIndex(where:{$0.id == old?.id}) { library.records[i].revoked = true }
             message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."
@@ -514,6 +524,7 @@ struct SourcePrompt:Identifiable {
             }
             if current?.0.id == item.id { library.selected = nil }
             library.records.removeAll { $0.id == item.id }
+            library.shopRecords = library.shopRecords?.filter { $0.value != item.id }
             library.favorites.subtract(item.snapshot.nodes.map(\.id))
             save()
         } catch { message = "Не удалось удалить VPN-профиль." }

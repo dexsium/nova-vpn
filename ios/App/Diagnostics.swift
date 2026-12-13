@@ -41,6 +41,7 @@ extension Model {
 struct Diagnostics:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
+    @State private var networkTests = false
     private var path:String {m.path}
     private var available:Bool {m.available}
     var body:some View {
@@ -68,6 +69,8 @@ struct Diagnostics:View {
                 } header:{ Text("VPN-сервер") } footer:{
                     Text("При включённом VPN Nova проверит cp.cloudflare.com через выбранный узел. Сайт видит IP выхода. Агент проверяется отдельно по системному маршруту iOS. Пинг при включённом VPN может измерять только локальный туннель.")
                 }
+                Button {networkTests = true} label:{Label("Тесты адресов, SNI и VPN",systemImage:"network")}
+                    .sheet(isPresented:$networkTests) {NetworkTests().environmentObject(m)}
                 NavigationLink("Сравнить узлы A → B → A") {ComparisonView()}
                     .disabled(m.busy || m.agentTask != nil || m.diagnosticTask != nil)
                 ProbeSummary()

@@ -1,0 +1,203 @@
+import SwiftUI
+import NovaCore
+
+func shopMoney(_ kopeks:Int) -> String {
+    (Double(kopeks)/100).formatted(.currency(code:"RUB").locale(Locale(identifier:"ru_RU")).precision(.fractionLength(0...2)))
+}
+func shopDate(_ raw:String?) -> String {
+    guard let raw else {return "—"}
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+    guard let date = parser.date(from:raw) ?? ISO8601DateFormatter().date(from:raw) else {return String(raw.prefix(10))}
+    return date.formatted(.dateTime.day().month().year().locale(Locale(identifier:"ru_RU")))
+}
+func shopPath(_ path:String, _ id:Int?) -> String {
+    guard let id else {return path}
+    return path + "?subscription_id=\(id)"
+}
+struct StoreNotice:View {
+    let text:String
+    var body:some View {
+        Label(text,systemImage:"info.circle").font(.subheadline)
+            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+    }
+}
+struct ShopProfile:View {
+    @EnvironmentObject var shop:Shop
+    @EnvironmentObject var m:Model
+    @Environment(\.scenePhase) private var phase
+    @Binding var tab:Int
+    @State private var leave = false
+    var body:some View {
+        NavigationStack {
+            List {
+                if shop.locked {
+                    Section {
+                        Button {Task {await shop.biometric(m,toggle:false)}} label:{Label("Открыть профиль",systemImage:"lock.open")}
+                    }
+                } else if shop.authorized {
+                    if let user = shop.profile {
+                        AccountSummary(user:user)
+                        subscriptions
+                        actions
+                    }
+                    Section {
+                        Button {Task {await shop.reload(m,forceImport:true)}} label:{Label("Обновить профиль и серверы",systemImage:"arrow.clockwise")}
+                            .disabled(shop.loading || shop.changing)
+                        if let last = shop.lastUpdate {
+                            LabeledContent("Обновлено") {Text(last,style:.time)}
+                        }
+                        if let note = shop.importNote {StoreNotice(text:note)}
+                    }
+                } else {welcome}
+                if shop.loading {ProgressView("Обновляем профиль…")}
+                if let note = shop.note {StoreNotice(text:note)}
+                Section {
+                    NavigationLink {Settings()} label:{Label("Настройки",systemImage:"gearshape")}
+                    if shop.authorized && !shop.locked {
+                        Toggle(isOn:Binding(get:{shop.protected},set:{_ in Task {await shop.biometric(m,toggle:true)}})) {
+                            Label("Защитить профиль",systemImage:"faceid")
+                        }
+                        Button("Выйти из аккаунта",role:.destructive) {leave = true}
+                            .disabled(shop.loading || shop.changing)
+                    }
+                } footer:{
+                    if shop.authorized && !shop.locked {
+                        Text("Для открытия профиля после сворачивания потребуется Face ID, Touch ID или код iPhone. Список серверов остаётся доступен.")
+                    }
+                }
+            }
+            .navigationTitle("Профиль")
+            .refreshable {await shop.reload(m,forceImport:true)}
+            .confirmationDialog("Выйти из магазина?",isPresented:$leave,titleVisibility:.visible) {
+                Button("Выйти",role:.destructive) {Task {await shop.logout(m)}}
+            } message: {Text("Сеанс и автоматически добавленные подписки будут удалены с этого iPhone. Вручную добавленные подписки сохранятся.")}
+        }
+        .id(shop.locked ? "locked" : (shop.authorized ? "account" : "welcome"))
+        .privacySensitive()
+        .overlay {
+            if phase != .active && shop.authorized {
+                Color(uiColor:.systemBackground).ignoresSafeArea().overlay(Image(systemName:"lock.shield").font(.largeTitle))
+            }
+        }
+        .onAppear {
+            if shop.authorized && !shop.locked && !shop.loading {
+                Task {await shop.reload(m)}
+            }
+        }
+    }
+    private var welcome:some View {
+        Section {
+            VStack(alignment:.leading,spacing:14) {
+                Image(systemName:"paperplane.circle.fill").font(.system(size:54)).foregroundStyle(.blue)
+                Text("Ваш аккаунт магазина").font(.title2.bold())
+                Text("Подтвердите вход в боте и вернитесь в Nova VPN. Подписка и серверы загрузятся автоматически.")
+                    .foregroundStyle(.secondary)
+                if shop.waiting {
+                    ProgressView("Ждём подтверждения в Telegram…")
+                    Button("Отменить вход"){shop.cancelLogin()}.buttonStyle(.bordered)
+                } else {
+                    Button {shop.login(m)} label:{
+                        Label("Войти через Telegram",systemImage:"paperplane.fill").frame(maxWidth:.infinity)
+                    }.buttonStyle(.borderedProminent).controlSize(.large).tint(.blue)
+                }
+                Button("Своя подписка"){tab = 1}.buttonStyle(.borderless)
+            }.padding(.vertical,8)
+        } footer:{
+            Text("Сеанс хранится в связке ключей iPhone. Никому не передавайте ссылку для входа.")
+        }
+    }
+    @ViewBuilder private var subscriptions:some View {
+        Section("Подписки") {
+            ForEach(shop.plans) {item in
+                MembershipRow(item:item)
+                NavigationLink {StorePlans(item:item)} label:{Label("Тариф и продление",systemImage:"calendar")}
+                NavigationLink {StoreDevices(item:item)} label:{Label("Мои устройства",systemImage:"iphone.and.arrow.forward")}
+                if item.active {
+                    Button {tab = 1} label:{Label("Открыть серверы",systemImage:"server.rack")}
+                }
+            }
+            if shop.plans.isEmpty || shop.multiple {
+                NavigationLink {StorePlans(item:nil)} label:{Label("Купить подписку",systemImage:"plus.circle")}
+            }
+        }
+    }
+    private var actions:some View {
+        Section {
+            NavigationLink {StoreTopUp()} label:{Label("Пополнить баланс",systemImage:"plus.circle")}
+            NavigationLink {StoreHistory()} label:{Label("История операций",systemImage:"creditcard")}
+            NavigationLink {StorePromo()} label:{Label("Активировать промокод",systemImage:"gift")}
+            NavigationLink {StoreInvite()} label:{Label("Пригласить друзей",systemImage:"person.2")}
+            NavigationLink {StoreTickets()} label:{Label("Поддержка",systemImage:"bubble.left.and.bubble.right")}
+        }
+    }
+}
+private struct AccountSummary:View {
+    let user:Cabinet.User
+    var body:some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack(spacing:12) {
+                Text(String(user.name.prefix(1)).uppercased()).font(.title.bold())
+                    .frame(width:52,height:52).background(.white.opacity(0.18),in:Circle())
+                VStack(alignment:.leading,spacing:4) {
+                    Text(user.name).font(.headline)
+                    if let handle = user.username,!handle.isEmpty { Text("@"+handle).font(.subheadline) }
+                    else if let id = user.telegramId {Text("Telegram · "+String(id)).font(.caption)}
+                }
+            }
+            VStack(alignment:.leading,spacing:4) {
+                Text("Баланс").font(.subheadline)
+                Text(shopMoney(user.balanceKopeks)).font(.largeTitle.bold()).monospacedDigit().minimumScaleFactor(0.6)
+            }
+        }
+        .padding(6).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
+        .listRowBackground(LinearGradient(colors:[Color(red:0.19,green:0.18,blue:0.58),.indigo,.blue],startPoint:.topLeading,endPoint:.bottomTrailing))
+    }
+}
+private struct MembershipRow:View {
+    let item:Cabinet.Membership
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text(item.title).font(.headline)
+            Label(item.active ? "Активна" : (item.isExpired == true ? "Срок истёк" : "Неактивна"),systemImage:item.active ? "checkmark.circle.fill":"pause.circle")
+                .foregroundColor(item.active ? .green:.orange)
+            LabeledContent("Действует до",value:shopDate(item.endDate))
+            if let days = item.daysLeft,days >= 0 {LabeledContent("Осталось дней",value:String(days))}
+            if let limit = item.deviceLimit {LabeledContent("Лимит устройств",value:limit == 0 ? "Без лимита" : String(limit))}
+            if let used = item.trafficUsedGb,let maxGB = item.trafficLimitGb {
+                LabeledContent("Трафик",value:String(format:"%.2f",used)+" / "+(maxGB > 0 ? String(format:"%.0f",maxGB) : "∞")+" ГБ")
+                if maxGB > 0 {ProgressView(value:min(1,max(0,used/maxGB)))}
+            }
+        }.font(.subheadline).padding(.vertical,5)
+    }
+}
+struct StorePage<Value:Decodable,Content:View>:View {
+    @EnvironmentObject var shop:Shop
+    let path:String
+    let content:(Value)->Content
+    @State private var value:Value?
+    @State private var error:String?
+    init(_ path:String,_ type:Value.Type,@ViewBuilder content:@escaping (Value)->Content) {
+        self.path = path
+        self.content = content
+    }
+    var body:some View {
+        Group {
+            if let value {
+                content(value)
+            } else if let error {
+                StoreNotice(text:error)
+                Button("Повторить") {self.error = nil}
+            } else {
+                ProgressView("Загрузка…").task(id:path){await fetch()}
+            }
+        }
+    }
+    @MainActor private func fetch() async {
+        do {
+            let item = try await shop.call(path,Value.self)
+            try Task.checkCancellation()
+            value = item
+        } catch {if !Task.isCancelled {self.error = Shop.message(error)}}
+    }
+}
