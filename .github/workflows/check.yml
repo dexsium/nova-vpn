@@ -23,3 +23,14 @@ jobs:
       - uses: actions/checkout@v6
       - run: swift test --package-path packages/NovaCore
       - uses: ./.github/actions/engine
+      - name: Type-check SwiftUI on the iPhone SDK without packaging the app
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          core=(--package-path packages/NovaCore -c release --triple arm64-apple-ios16.0 --sdk "$sdk")
+          swift build "${core[@]}"
+          out="$(swift build "${core[@]}" --show-bin-path)"
+          xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
+            -target arm64-apple-ios16.0 -sdk "$sdk" -module-name NovaVPN \
+            -I "$out/Modules" -I "$out/CYaml.build" -F ios/Control.xcframework/ios-arm64 \
+            ios/App/*.swift ios/Shared/*.swift
