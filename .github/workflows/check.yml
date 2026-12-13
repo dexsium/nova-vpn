@@ -32,5 +32,5 @@ jobs:
           out="$(swift build "${core[@]}" --show-bin-path)"
           xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 5 \
             -target arm64-apple-ios16.0 -sdk "$sdk" -module-name NovaVPN \
-            -I "$out/Modules" -I "$out/CYaml.build" -F ios/Control.xcframework/ios-arm64 \
+            -I "$out/Modules" -I packages/NovaCore/.build/checkouts/Yams/Sources/CYaml/include -F ios/Control.xcframework/ios-arm64 \
             ios/App/*.swift ios/Shared/*.swift
