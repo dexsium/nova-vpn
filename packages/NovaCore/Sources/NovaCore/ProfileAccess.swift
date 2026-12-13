@@ -5,6 +5,14 @@ public struct ProfileAccess {
     public private(set) var enabled:Bool
     public private(set) var locked:Bool
     private var ticket:UUID?
+    private var attempted = false
+    public var wantsAutomaticUnlock:Bool {locked && !attempted && !verifying}
+    public mutating func leaveProfile() {
+        if locked {
+            ticket = nil
+            attempted = false
+        }
+    }
     public var verifying:Bool {ticket != nil}
 
     public init(enabled:Bool) {
@@ -15,6 +23,7 @@ public struct ProfileAccess {
     public mutating func begin() -> UUID? {
         guard ticket == nil else {return nil}
         let id = UUID()
+        if locked {attempted = true}
         ticket = id
         return id
     }
@@ -29,6 +38,7 @@ public struct ProfileAccess {
 
     public mutating func background() {
         ticket = nil
+        attempted = false
         locked = enabled
     }
 }

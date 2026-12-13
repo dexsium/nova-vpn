@@ -73,7 +73,7 @@ struct ShopProfile:View {
             Button {Task {await shop.biometric(m,toggle:false)}} label:{
                 HStack {
                     if shop.verifying {ProgressView().tint(Color.profileNight)}
-                    Label(shop.verifying ? "Проверка…" : "Открыть профиль",systemImage:"faceid")
+                    Label(shop.verifying ? "Проверка…" : "Повторить",systemImage:"faceid")
                 }.font(.headline).frame(maxWidth:.infinity,minHeight:50)
                     .foregroundStyle(Color.profileNight).background(Color.profileAccent,in:RoundedRectangle(cornerRadius:14))
             }.disabled(shop.verifying)

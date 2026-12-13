@@ -43,8 +43,20 @@ struct Root: View {
                 .task {
                     await shop.start(m)
                     await shop.scene(phase,model:m)
+                    if tab == 4 && phase == .active {await shop.unlockIfNeeded(m)}
                 }
-                .onChange(of:phase) { value in Task {await shop.scene(value,model:m)} }
+                .onChange(of:tab) { value in
+                    if value != 4 {shop.leaveProfile();return}
+                    Task {
+                        if tab == 4 && phase == .active {await shop.unlockIfNeeded(m)}
+                    }
+                }
+                .onChange(of:phase) { value in
+                    Task {
+                        await shop.scene(value,model:m)
+                        if tab == 4 && value == .active && phase == .active {await shop.unlockIfNeeded(m)}
+                    }
+                }
                 .onChange(of:m.idle) { idle in
                     if idle && shop.importNote != nil {Task {await shop.reload(m,forceImport:true)}}
                 }

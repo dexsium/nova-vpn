@@ -55,6 +55,28 @@ final class RewardsTests:XCTestCase {
 }
 
 final class ProfileAccessTests:XCTestCase {
+    func testOneAutomaticAttemptPerProfileVisit() throws {
+        var state = ProfileAccess(enabled:true)
+        XCTAssertTrue(state.wantsAutomaticUnlock)
+        let first = try XCTUnwrap(state.begin())
+        XCTAssertFalse(state.wantsAutomaticUnlock)
+        state.finish(first,authenticated:false)
+        XCTAssertFalse(state.wantsAutomaticUnlock)
+        state.leaveProfile()
+        XCTAssertTrue(state.wantsAutomaticUnlock)
+        let second = try XCTUnwrap(state.begin())
+        state.leaveProfile()
+        XCTAssertFalse(state.finish(second,authenticated:true))
+        XCTAssertTrue(state.locked)
+        let next = try XCTUnwrap(state.begin())
+        state.finish(next,authenticated:true)
+        XCTAssertFalse(state.wantsAutomaticUnlock)
+        state.leaveProfile()
+        XCTAssertFalse(state.wantsAutomaticUnlock)
+        state.background()
+        XCTAssertTrue(state.wantsAutomaticUnlock)
+        XCTAssertFalse(ProfileAccess(enabled:false).wantsAutomaticUnlock)
+    }
     func testCancelRetryAndUnlock() throws {
         var state = ProfileAccess(enabled:true)
         XCTAssertTrue(state.locked)

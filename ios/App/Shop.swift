@@ -472,6 +472,18 @@ enum ShopFailure:LocalizedError {
         }
     }
     func paymentOpened() {showOnReturn = true}
+    func leaveProfile() {
+        guard locked else {return}
+        authContext?.invalidate()
+        authContext = nil
+        protection.leaveProfile()
+    }
+
+    func unlockIfNeeded(_ m:Model) async {
+        guard foreground,protection.wantsAutomaticUnlock else {return}
+        await biometric(m,toggle:false)
+    }
+
     func biometric(_ m:Model,toggle:Bool) async {
         guard (toggle ? (authorized && !locked) : locked), let ticket = protection.begin() else {return}
         note = nil
