@@ -1,0 +1,225 @@
+import SwiftUI
+import NovaCore
+
+private struct PowerDial: View {
+    let phase:VPNControlState
+    let size:CGFloat
+    private var glow: Color {
+        switch phase {
+        case .on: return .novaMint
+        case .off,.choose: return Color(red:0.38,green:0.5,blue:1)
+        default: return .orange
+        }
+    }
+    private var bezel: AngularGradient {
+        AngularGradient(colors:[.white,glow,.indigo,glow,.white,.blue,.novaIce,.indigo,glow,.white,.indigo,.blue,.white],
+                        center:.center,startAngle:.degrees(-95),endAngle:.degrees(265))
+    }
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.novaInk)
+                .shadow(color:glow.opacity(0.65),radius:14)
+                .overlay(Circle().strokeBorder(bezel,lineWidth:3.5))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.8),lineWidth:0.6))
+            Circle().fill(AngularGradient(colors:[.novaInk,Color(red:0.18,green:0.26,blue:0.46),.novaInk,Color(red:0.13,green:0.21,blue:0.42),.novaInk],
+                                          center:.center,startAngle:.degrees(-35),endAngle:.degrees(325)))
+                .overlay(Circle().strokeBorder(glow.opacity(0.65),lineWidth:0.7)).padding(6)
+            Circle().fill(RadialGradient(colors:[.clear,Color.novaInk.opacity(0.25),Color.novaInk.opacity(0.71)],
+                                         center:.center,startRadius:0,endRadius:size*0.52))
+                .overlay(Circle().fill(LinearGradient(colors:[glow.opacity(0.38),.clear],startPoint:.topLeading,endPoint:.center)))
+                .padding(9)
+            Canvas { context,s in
+                let radius = s.width*0.394
+                for n in 0..<120 {
+                    let a = CGFloat(n) * CGFloat.pi / 60
+                    func point(_ r:CGFloat) -> CGPoint {
+                        CGPoint(x:s.width/2 + cos(a)*r,y:s.height/2 + sin(a)*r)
+                    }
+                    var line = Path()
+                    line.move(to:point(radius))
+                    line.addLine(to:point(radius - (n%5 == 0 ? 6 : 3)))
+                    context.stroke(line,with:.color(Color.white.opacity(n%5 == 0 ? 0.70:0.34)),lineWidth:0.65)
+                }
+                for n in 0..<19 {
+                    context.stroke(Path(ellipseIn:CGRect(origin:.zero,size:s).insetBy(dx:10+CGFloat(n)*0.63,dy:10+CGFloat(n)*0.63)),
+                                   with:.color(.white.opacity(0.036)),lineWidth:0.25)
+                }
+            }
+            if phase == .on || phase == .off || phase == .choose || phase == .unknown {
+                Image(systemName:phase == .choose ? "server.rack" : phase == .unknown ? "questionmark" : "power")
+                    .font(.system(size:size*0.305,weight:.medium))
+                    .foregroundStyle(LinearGradient(colors:[.white,phase == .on ? .novaMint:.novaIce],startPoint:.top,endPoint:.bottom))
+                    .shadow(color:glow,radius:8)
+            } else {
+                ProgressView().controlSize(.large).tint(.white)
+            }
+        }.frame(width:size,height:size)
+    }
+}
+
+private struct EndpointBadge:View {
+    let node:Endpoint?
+    let latency:Latency?
+    private var flag:String? {
+        guard let name = node?.name else {return nil}
+        if let c = name.first(where: { $0.unicodeScalars.count == 2 && $0.unicodeScalars.allSatisfy{ (0x1F1E6...0x1F1FF).contains($0.value) } }) {
+            return String(c)
+        }
+        let countries = [("австрия","🇦🇹"),("финляндия","🇫🇮"),("германия","🇩🇪"),("казахстан","🇰🇿")]
+        return countries.first(where:{name.lowercased().contains($0.0)})?.1
+    }
+    private var title:String {
+        guard let node else {return "Выбрать сервер"}
+        var name = node.name
+        if let flag { name = name.replacingOccurrences(of:flag,with:"") }
+        if node.isRTC, let provider = node.options["provider"],name.lowercased().hasPrefix(provider.lowercased()+" · ") {
+            name = String(name.dropFirst(provider.count+3))
+        }
+        name = name.trimmingCharacters(in:.whitespaces)
+        return name.isEmpty ? node.name : name
+    }
+    private var detail:String {
+        guard let node else {return "Добавьте подписку или откройте список"}
+        if node.isRTC {return (node.options["provider"]?.uppercased() ?? "RTC")+" · olcRTC"}
+        if node.isNovaLink {return "Nova Link"}
+        return node.kind.uppercased()+" · "+node.transport.uppercased()
+    }
+    var body:some View {
+        HStack(spacing:13) {
+            Group {
+                if let flag {Text(flag).font(.system(size:44)).offset(y:-1)}
+                else {Image(systemName:"globe").font(.title).foregroundStyle(Color.novaViolet)}
+            }.frame(width:33,height:33).clipShape(Circle())
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.headline).lineLimit(2)
+                Text(detail).font(.caption).foregroundStyle(Color.novaMuted)
+            }
+            Spacer(minLength:0)
+            if let latency {
+                VStack(spacing:3) {
+                    if case .milliseconds(let t) = latency {
+                        let count = t < 100 ? 4 : t < 200 ? 3 : t < 400 ? 2 : 1
+                        HStack(alignment:.bottom,spacing:3) {
+                            ForEach(0..<4,id:\.self) { n in
+                                Capsule().fill(n < count ? Color.novaMint:Color.white.opacity(0.19))
+                                    .frame(width:3,height:CGFloat(5+n*4))
+                            }
+                        }.accessibilityHidden(true)
+                    }
+                    Text(latency.label).font(.caption2.monospacedDigit()).foregroundStyle(Color.novaMuted)
+                }
+            }
+            Image(systemName:"chevron.right").font(.subheadline.bold()).foregroundStyle(Color.novaMuted)
+        }
+        .multilineTextAlignment(.leading).padding(.horizontal,18).padding(.vertical,13)
+        .frame(minHeight:68).background(GlassPanel())
+    }
+}
+
+struct Home:View {
+    @EnvironmentObject var m:Model
+    @Binding var tab:Int
+    private var phase:VPNControlState {m.controlState}
+    private var titleColor:Color {
+        switch phase {
+        case .on: return .novaMint
+        case .off,.choose: return Color(red:1,green:0.52,blue:0.45)
+        default: return .orange
+        }
+    }
+    private var action:String {
+        switch phase {
+        case .off:return "Подключиться"
+        case .on:return "Отключиться"
+        default:return phase.action ?? phase.title
+        }
+    }
+    private var elapsed:String {
+        guard let date = m.since, phase == .on else {return "00:00:00"}
+        let time = max(0,Int(Date().timeIntervalSince(date)))
+        return String(format:"%02d:%02d:%02d",time/3600,time/60%60,time%60)
+    }
+    private func amount(_ n:UInt64) -> String {
+        let units = ["Б","КБ","МБ","ГБ","ТБ"]
+        var value = Double(n), i = 0
+        while value >= 1024 && i < units.count - 1 {value /= 1024;i += 1}
+        return value.formatted(.number.locale(Locale(identifier:"ru_RU")).precision(.fractionLength(0...(i == 0 ? 0:1)))) + " " + units[i]
+    }
+    private func traffic(_ i:Int) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:8) {
+                Image(systemName:i == 0 ? "arrow.up":"arrow.down").fontWeight(.bold)
+                    .foregroundStyle(i == 0 ? Color.novaViolet:.novaMint)
+                Text(i == 0 ? "Отправлено":"Получено").font(.subheadline)
+            }.lineLimit(1).minimumScaleFactor(0.75)
+            Text(amount(m.bytes[i])).font(.title2.bold()).monospacedDigit().padding(.top,3)
+            Text(amount(m.speed[i])+"/с").font(.subheadline).foregroundStyle(Color.novaMuted)
+        }.lineLimit(1).minimumScaleFactor(0.64).frame(maxWidth:.infinity)
+    }
+    private func controls(_ w:CGFloat) -> some View {
+        Button {
+            if phase == .choose {tab = 1} else {Task {await m.toggle()}}
+        } label:{
+            VStack(spacing:12) {
+                PowerDial(phase:phase,size:w*0.49)
+                Text(action).font(.title2.bold()).multilineTextAlignment(.center)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(m.busy || phase.action == nil)
+        .accessibilityLabel(Text(action)).accessibilityValue(Text(phase.title))
+    }
+    var body:some View {
+        GeometryReader { geo in
+            let w = min(geo.size.width,440)
+            let compact = geo.size.height < 630
+            ScrollView(showsIndicators:false) {
+                VStack(spacing:0) {
+                    HStack(spacing:10) {
+                        Circle().fill(titleColor).frame(width:12,height:12).shadow(color:titleColor.opacity(0.48),radius:6)
+                        Text(phase.title).font(.system(.title,design:.default,weight:.bold))
+                            .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                    }.padding(.horizontal,12)
+                    Text(elapsed).font(.system(.title3,design:.monospaced)).foregroundStyle(Color.novaMuted)
+                        .padding(.top,5)
+                    ZStack(alignment:.top) {
+                        StarMap().frame(width:w*0.97).opacity(0.85)
+                        controls(w).padding(.top,w*0.16)
+                    }.padding(.top,10)
+                    VStack(spacing:15) {
+                        if phase == .on {
+                            Text(m.state).font(.footnote).foregroundStyle(Color.novaMuted)
+                                .multilineTextAlignment(.center)
+                        }
+                        if let notice = m.vpnNotice {
+                            Label(notice,systemImage:"exclamationmark.triangle")
+                                .font(.footnote).foregroundStyle(Color.novaMuted)
+                        }
+                        Button {tab = 1} label:{
+                            EndpointBadge(node:m.current?.1,latency:m.current.flatMap {m.latency[$0.1.id]})
+                        }.buttonStyle(.plain)
+                        if let node = m.activeRTC {
+                            HStack {
+                                Text("Пинг интернета").font(.subheadline.bold())
+                                Spacer()
+                                InternetPing(node:node)
+                            }.padding(.horizontal,10)
+                        }
+                        HStack(spacing:0) {
+                            traffic(0)
+                            Rectangle().fill(.white.opacity(0.14)).frame(width:0.75,height:60)
+                            traffic(1)
+                        }.padding(.vertical,16).background(GlassPanel())
+                        Text(Bundle.main.novaVersion).font(.caption2.monospacedDigit())
+                            .foregroundStyle(Color.novaMuted.opacity(0.8))
+                    }
+                    .padding(.top,phase == .on || compact ? 14:w*0.10)
+                    .padding(.horizontal,16)
+                }.frame(width:w).padding(.top,compact ? 8:28).padding(.bottom,10)
+                    .frame(maxWidth:.infinity)
+            }
+        }
+        .foregroundStyle(.white).background(NightSky())
+        .environment(\.colorScheme,.dark)
+    }
+}

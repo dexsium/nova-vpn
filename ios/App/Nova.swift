@@ -26,20 +26,26 @@ struct Root: View {
                 ProgressView("Открываем библиотеку…")
             } else if m.library.accepted {
                 TabView(selection:$tab) {
-                    Home(tab:$tab).tabItem { Label("VPN",systemImage:"power") }.tag(0)
-                    Servers(tab:$tab).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
-                    Diagnostics(tab:$tab).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
-                    History().tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
-                    ShopProfile(tab:$tab).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
+                    Home(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("VPN",systemImage:"power") }.tag(0)
+                    Servers(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
+                    Diagnostics(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
+                    History().toolbar(.hidden,for:.tabBar).tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
+                    ShopProfile(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
                 }
+                .safeAreaInset(edge:.bottom,spacing:0) {NovaDock(tab:$tab)}
+                .background(Color.novaInk.ignoresSafeArea())
                 .environmentObject(shop)
-                .task {await shop.start(m)}
+                .onChange(of:shop.profileRequest) { _ in tab = 4 }
+                .task {
+                    await shop.start(m)
+                    await shop.scene(phase,model:m)
+                }
                 .onChange(of:phase) { value in Task {await shop.scene(value,model:m)} }
                 .onChange(of:m.idle) { idle in
                     if idle && shop.importNote != nil {Task {await shop.reload(m,forceImport:true)}}
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
-                .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync() }
+                .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync();shop.checkLogin(m) }
                 .alert(item:$m.sourcePrompt) { prompt in
                     Alert(title:Text("Передать ID установки?"),
                           message:Text("\(prompt.origin)\n\nДля всех подписок этого источника при загрузке и обновлении будет передаваться один случайный ID. Он позволит провайдеру узнавать установку и может занять место в лимите устройств. UDID и серийный номер не передаются. Разрешение можно отключить в настройках."),
@@ -90,139 +96,6 @@ struct Privacy:View {
                 Text("Сервер до 24 часов хранит общие счётчики TCP и TLS на порту агента без IP-адресов. После сбоя Nova может запросить сводку за время проверки.")
             }
         }.navigationTitle("Конфиденциальность").navigationBarTitleDisplayMode(.inline)
-    }
-}
-private struct VPNPowerControl:View {
-    let phase:VPNControlState
-    let busy:Bool
-    let perform:() -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var scheme
-
-    private var tone:Color {
-        switch phase {
-        case .on: return Color(red:0.02,green:0.44,blue:0.30)
-        case .off,.choose: return Color(red:0.72,green:0.12,blue:0.20)
-        default: return Color(red:0.62,green:0.32,blue:0.01)
-        }
-    }
-
-    private var symbol:String {
-        switch phase {
-        case .on: return "checkmark.shield.fill"
-        case .off: return "power"
-        case .choose: return "server.rack"
-        case .unknown: return "questionmark.circle"
-        default: return "arrow.triangle.2.circlepath"
-        }
-    }
-
-    var body:some View {
-        let large = typeSize.isAccessibilitySize
-        let shape = RoundedRectangle(cornerRadius:large ? 30 : 96,style:.circular)
-        VStack(spacing:16) {
-            Text(phase.title).font(.title2.bold()).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Button(action:perform) {
-                VStack(spacing:12) {
-                    if phase == .on || phase == .off || phase == .choose || phase == .unknown {
-                        Image(systemName:symbol).font(.system(size:52,weight:.semibold))
-                    } else {
-                        ProgressView().controlSize(.large).tint(.white)
-                    }
-                    if let action = phase.action {
-                        Text(action).font(.headline).multilineTextAlignment(.center)
-                            .fixedSize(horizontal:false,vertical:true)
-                    }
-                }
-                .foregroundStyle(.white)
-                .padding(large ? 20 : 14)
-                .frame(width:large ? nil : 192,height:large ? nil : 192)
-                .frame(maxWidth:large ? .infinity : nil)
-                .background(tone,in:shape)
-                .overlay(shape.fill(LinearGradient(colors:[.clear,.black.opacity(0.14)],
-                                                   startPoint:.center,endPoint:.bottom)))
-                .overlay(shape.strokeBorder(.white.opacity(0.22),lineWidth:1))
-                .contentShape(shape)
-                .padding(8)
-                .background(tone.opacity(scheme == .dark ? 0.32 : 0.13),
-                            in:RoundedRectangle(cornerRadius:large ? 38 : 104,style:.circular))
-            }
-            .buttonStyle(.plain)
-            .disabled(busy || phase.action == nil)
-            .accessibilityLabel(Text(phase.action ?? phase.title))
-            .accessibilityValue(Text(phase.title))
-        }
-    }
-}
-
-struct Home:View {
-    @EnvironmentObject var m:Model
-    @Binding var tab:Int
-    func amount(_ n:UInt64) -> String { n == 0 ? "0 Б" : ByteCountFormatter.string(fromByteCount:Int64(clamping:n),countStyle:.file) }
-    var body:some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing:18) {
-                    VPNPowerControl(phase:m.controlState,busy:m.busy) {
-                        if m.controlState == .choose {tab = 1}
-                        else { Task {await m.toggle()} }
-                    }
-                    if m.controlState == .on {
-                        VStack(spacing:5) {
-                            if let date = m.since { Text(date,style:.timer).font(.headline.monospacedDigit()) }
-                            Text(m.state).font(.subheadline).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                    }
-                    if let notice = m.vpnNotice {
-                        Label(notice,systemImage:"exclamationmark.triangle")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Button {tab = 1} label:{
-                        HStack {
-                            Image(systemName:"globe")
-                            VStack(alignment:.leading) {
-                                if let sub = m.current?.0 { Text(sub.title).font(.caption).foregroundStyle(.secondary) }
-                                Text(m.current?.1.name ?? "Выбрать сервер").bold()
-                                if let node = m.current?.1 { Text(node.kind.uppercased()+" · "+node.address).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            Spacer()
-                            if let node = m.current?.1,!node.isRTC,let latency = m.latency[node.id] {
-                                Text(latency.label).font(.caption.monospacedDigit())
-                            }
-                            Image(systemName:"chevron.right")
-                        }.padding().background(.thinMaterial,in:RoundedRectangle(cornerRadius:20))
-                    }
-                    if let node = m.activeRTC {
-                        HStack {
-                            VStack(alignment:.leading,spacing:4) {
-                                Text("Пинг интернета").font(.subheadline.bold())
-                                Text("HTTPS через olcRTC").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            InternetPing(node:node)
-                        }.padding(.horizontal)
-                    }
-                    HStack {
-                        ForEach(0..<2,id:\.self) { i in
-                            VStack(spacing:6) {
-                                Label(i == 0 ? "Отправлено" : "Получено",systemImage:i == 0 ? "arrow.up" : "arrow.down")
-                                Text(amount(m.bytes[i])).bold()
-                                Text(amount(m.speed[i])+"/с").foregroundStyle(.secondary)
-                            }.frame(maxWidth:.infinity)
-                        }
-                    }.font(.subheadline)
-                    Button("Открыть журнал") {tab = 3}
-                    Text(Bundle.main.novaVersion).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }.padding()
-            }.navigationTitle("Nova VPN")
-            .toolbar {
-                ToolbarItem(placement:.navigationBarTrailing) {
-                    Button { tab = 4 } label:{ Label("Профиль и настройки",systemImage:"person.crop.circle") }
-                }
-            }
-        }
     }
 }
 struct Servers:View {

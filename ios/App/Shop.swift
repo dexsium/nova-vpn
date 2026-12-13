@@ -10,16 +10,25 @@ private enum StoreKey {
          kSecAttrService as String:(Bundle.main.bundleIdentifier ?? "NovaVPN") + ".cabinet",
          kSecAttrAccount as String:"telegram"]
     }
-    static func read() throws -> Cabinet.Tokens? {
-        var q = query
+    private static var pendingQuery: [String:Any] {
+        var item = query
+        item[kSecAttrAccount as String] = "telegram.pending"
+        return item
+    }
+    static func read() throws -> Cabinet.Tokens? { try fetch(query) }
+    static func readPending() throws -> Cabinet.PendingLogin? { try fetch(pendingQuery) }
+    private static func fetch<T:Decodable>(_ attributes:[String:Any]) throws -> T? {
+        var q = attributes
         q[kSecReturnData as String] = true
         var item:CFTypeRef?
         let code = SecItemCopyMatching(q as CFDictionary,&item)
         if code == errSecItemNotFound {return nil}
         guard code == errSecSuccess, let d = item as? Data else {throw ShopFailure.key}
-        return try JSONDecoder().decode(Cabinet.Tokens.self,from:d)
+        return try JSONDecoder().decode(T.self,from:d)
     }
-    static func put(_ tokens:Cabinet.Tokens) throws {
+    static func put(_ tokens:Cabinet.Tokens) throws { try store(tokens,query) }
+    static func putPending(_ ticket:Cabinet.PendingLogin) throws { try store(ticket,pendingQuery) }
+    private static func store<T:Encodable>(_ tokens:T,_ query:[String:Any]) throws {
         var fields:[String:Any] = [kSecValueData as String:try JSONEncoder().encode(tokens),
                                    kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         let code = SecItemUpdate(query as CFDictionary,fields as CFDictionary)
@@ -27,7 +36,9 @@ private enum StoreKey {
         fields.merge(query){_,new in new}
         guard code == errSecItemNotFound, SecItemAdd(fields as CFDictionary,nil) == errSecSuccess else {throw ShopFailure.key}
     }
-    static func clear() throws {
+    static func clearPending() throws { try erase(pendingQuery) }
+    static func clear() throws { try erase(query) }
+    private static func erase(_ query:[String:Any]) throws {
         let code = SecItemDelete(query as CFDictionary)
         guard code == errSecSuccess || code == errSecItemNotFound else {throw ShopFailure.key}
     }
@@ -96,7 +107,8 @@ enum ShopFailure:LocalizedError {
         var r = URLRequest(url:url)
         r.httpMethod = verb
         r.setValue("application/json",forHTTPHeaderField:"Accept")
-        r.setValue("NovaVPN/1.12.0 (iOS)",forHTTPHeaderField:"User-Agent")
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "iOS"
+        r.setValue("NovaVPN/\(version) (iOS)",forHTTPHeaderField:"User-Agent")
         if let bearer {r.setValue("Bearer "+bearer,forHTTPHeaderField:"Authorization")}
         if let data {
             r.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -137,7 +149,8 @@ enum ShopFailure:LocalizedError {
                 throw ShopFailure.session
             }
             let pair = try Cabinet.decode(Cabinet.Tokens.self,Self.check(response))
-            try StoreKey.put(pair)
+            do {try StoreKey.put(pair);sessionWarning = nil}
+            catch {sessionWarning = "Сеанс обновлён только в памяти. При перезапуске может потребоваться вход."}
             tokens = pair
             return pair
         }
@@ -164,6 +177,15 @@ enum ShopFailure:LocalizedError {
         do {try await action()}
         catch is URLError {throw ShopFailure.notice("Ответ не получен. Перед повтором проверьте историю операций и состояние подписки.")}
     }
+    @Published private(set) var profileRequest = UUID()
+    @Published private(set) var checkingLogin = false
+    @Published private(set) var loginStatus = ""
+    @Published private(set) var sessionWarning: String?
+    private var pending: Cabinet.PendingLogin?
+    private var nextPoll = Date.distantPast
+    private var pollTask: Task<Void,Never>?
+    private var limitedUntil = Date.distantPast
+
     func start(_ m:Model) async {
         guard !started else {return}
         started = true
@@ -171,56 +193,128 @@ enum ShopFailure:LocalizedError {
         await restore(m)
     }
     private func restore(_ m:Model) async {
+        guard !waiting else {return}
         do {
-            tokens = try StoreKey.read()
+            if tokens == nil {tokens = try StoreKey.read()}
             authorized = tokens != nil
-            if authorized {await reload(m,forceImport:true)}
+            if authorized {
+                try? StoreKey.clearPending()
+                await reload(m,forceImport:true)
+            } else if let saved = try StoreKey.readPending() {
+                guard saved.isValid() else {endLogin(ShopFailure.server(410));return}
+                pending = saved
+                waiting = true
+                profileRequest = UUID()
+                checkLogin(m,now:true)
+            }
         } catch {note = Self.message(error)}
     }
     func login(_ m:Model) {
         guard !waiting,!authorized,!locked else {return}
         waiting = true
+        loginStatus = "Открываем Telegram…"
         note = nil
         let gen = generation
         loginTask = Task {
-            defer {if gen == generation {waiting = false;loginTask = nil}}
+            defer {if gen == generation {loginTask = nil}}
             do {
                 let r = try await request("auth/deeplink/request",verb:"POST")
                 let ticket = try Cabinet.decode(Cabinet.Challenge.self,Self.check(r))
                 try Task.checkCancellation()
-                guard let url = ticket.link else {throw ShopFailure.invalid}
-                let until = Date().addingTimeInterval(Double(min(ticket.expiresIn,300)))
-                guard await UIApplication.shared.open(url) else {throw ShopFailure.notice("Не удалось открыть Telegram.")}
-                while Date() < until {
-                    try await Task.sleep(nanoseconds:2_000_000_000)
-                    if !foreground {continue}
-                    let response = try await request("auth/deeplink/poll",verb:"POST",data:["token":ticket.token])
-                    if response.0 == 202 {continue}
-                    let pair = try Cabinet.decode(Cabinet.Tokens.self,Self.check(response))
-                    do {
-                        guard gen == generation, !Task.isCancelled else {throw CancellationError()}
-                        try StoreKey.put(pair)
-                    } catch {
-                        _ = try? await request("auth/logout",verb:"POST",data:["refresh_token":pair.refreshToken])
-                        throw error
-                    }
-                    tokens = pair
-                    authorized = true
-                    waiting = false
-                    await reload(m,forceImport:true)
-                    return
-                }
-                throw ShopFailure.server(410)
+                guard gen == generation, let url = ticket.link else {throw ShopFailure.invalid}
+                let state = try Cabinet.PendingLogin(ticket)
+                do {try StoreKey.putPending(state)}
+                catch {note = "Ожидание входа хранится только в памяти. Не выгружайте Nova до подтверждения."}
+                pending = state
+                nextPoll = Date().addingTimeInterval(2)
+                limitedUntil = .distantPast
+                loginStatus = "Подтвердите вход в боте и вернитесь сюда."
+                let opened = await UIApplication.shared.open(url)
+                guard gen == generation,!Task.isCancelled else {return}
+                if !opened {throw ShopFailure.notice("Не удалось открыть Telegram.")}
             } catch {
-                if !Task.isCancelled && gen == generation {note = Self.message(error)}
+                if !Task.isCancelled && gen == generation {endLogin(error)}
             }
         }
     }
+
+    func checkLogin(_ m:Model,now:Bool = false) {
+        guard waiting, let pending, foreground, !locked, !authorized, pollTask == nil,
+              UIApplication.shared.applicationState == .active else {return}
+        guard pending.isValid() else {endLogin(ShopFailure.server(410));return}
+        guard Date() >= limitedUntil, now || Date() >= nextPoll else {return}
+        let gen = generation
+        checkingLogin = true
+        if now {loginStatus = "Проверяем подтверждение…"}
+        pollTask = Task {
+            // The server hands out this session once. Finish saving it if the
+            // app moves to the background between receiving and storing it.
+            let background = UIApplication.shared.beginBackgroundTask(withName:"Nova Telegram",expirationHandler:nil)
+            defer {
+                if background != .invalid {UIApplication.shared.endBackgroundTask(background)}
+                if gen == generation {pollTask = nil;checkingLogin = false}
+            }
+            do {
+                let reply = try await request("auth/deeplink/poll",verb:"POST",data:["token":pending.token])
+                let result = try Cabinet.LoginReply.parse(status:reply.0,data:reply.1)
+                guard gen == generation, !Task.isCancelled else {
+                    if case .success(let value) = result {
+                        _ = try? await request("auth/logout",verb:"POST",data:["refresh_token":value.tokens.refreshToken])
+                    }
+                    return
+                }
+                switch result {
+                case .pending:
+                    loginStatus = "Ждём подтверждения в Telegram…"
+                    nextPoll = Date().addingTimeInterval(2)
+                case .throttled:
+                    limitedUntil = Date().addingTimeInterval(60)
+                    loginStatus = "Магазин просит немного подождать. Повторим через минуту."
+                case .retry: retryLater()
+                case .expired: endLogin(ShopFailure.server(410))
+                case .rejected(let status): endLogin(ShopFailure.server(status))
+                case .success(let value):
+                    do {try StoreKey.put(value.tokens);sessionWarning = nil}
+                    catch {sessionWarning = "Не удалось записать сеанс в связку ключей. Вход действует до закрытия приложения."}
+                    tokens = value.tokens
+                    authorized = true
+                    profile = value.profile
+                    self.pending = nil
+                    try? StoreKey.clearPending()
+                    waiting = false
+                    checkingLogin = false
+                    note = nil
+                    profileRequest = UUID()
+                    if foreground && !locked {
+                        Task {await reload(m,forceImport:true)}
+                    } else {showOnReturn = true}
+                }
+            } catch {
+                guard !Task.isCancelled,gen == generation else {return}
+                if error is URLError || error is CancellationError {retryLater()}
+                else {endLogin(error)}
+            }
+        }
+    }
+    private func retryLater() {
+        loginStatus = "Связь с магазином прервалась. Повторим проверку автоматически."
+        nextPoll = Date().addingTimeInterval(4)
+    }
+    private func endLogin(_ error:Error? = nil) {
+        pending = nil
+        try? StoreKey.clearPending()
+        waiting = false
+        checkingLogin = false
+        loginStatus = ""
+        if let error {note = Self.message(error)}
+    }
     func cancelLogin() {
+        guard waiting else {return}
+        generation = UUID()
         loginTask?.cancel()
         loginTask = nil
-        generation = UUID()
-        waiting = false
+        pollTask = nil
+        endLogin()
     }
     func reload(_ m:Model,forceImport:Bool = false) async {
         guard authorized,!locked,!loading else {return}
@@ -269,6 +363,7 @@ enum ShopFailure:LocalizedError {
             profile = nil
             plans = []
         }
+        if foreground && waiting {checkLogin(model,now:true);return}
         guard foreground,authorized,!locked,!waiting,!changing else {return}
         if showOnReturn || lastUpdate.map({Date().timeIntervalSince($0)>60}) != false {
             showOnReturn = false
@@ -297,6 +392,8 @@ enum ShopFailure:LocalizedError {
         renewal?.cancel()
         renewal = nil
         tokens = nil
+        sessionWarning = nil
+        try? StoreKey.clearPending()
         generation = UUID()
         profile = nil
         plans = []

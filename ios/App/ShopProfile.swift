@@ -30,6 +30,27 @@ struct ShopProfile:View {
     @State private var leave = false
     var body:some View {
         NavigationStack {
+            Group {
+                if shop.locked || shop.authorized { account }
+                else {welcome}
+            }
+            .background(NightSky())
+            .environment(\.colorScheme,.dark)
+        }
+        .id(shop.locked ? "locked" : (shop.authorized ? "account" : "welcome"))
+        .privacySensitive()
+        .overlay {
+            if phase != .active && shop.authorized {
+                Color.novaInk.ignoresSafeArea().overlay(Image(systemName:"lock.shield").font(.largeTitle))
+            }
+        }
+        .onAppear {
+            if shop.authorized && !shop.locked && !shop.loading && shop.lastUpdate == nil {
+                Task {await shop.reload(m)}
+            }
+        }
+    }
+    private var account:some View {
             List {
                 if shop.locked {
                     Section {
@@ -49,7 +70,8 @@ struct ShopProfile:View {
                         }
                         if let note = shop.importNote {StoreNotice(text:note)}
                     }
-                } else {welcome}
+                }
+                if !shop.locked, let warning = shop.sessionWarning {StoreNotice(text:warning)}
                 if shop.loading {ProgressView("Обновляем профиль…")}
                 if let note = shop.note {StoreNotice(text:note)}
                 Section {
@@ -67,45 +89,84 @@ struct ShopProfile:View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .toolbarBackground(.hidden,for:.navigationBar)
             .navigationTitle("Профиль")
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable {await shop.reload(m,forceImport:true)}
             .confirmationDialog("Выйти из магазина?",isPresented:$leave,titleVisibility:.visible) {
                 Button("Выйти",role:.destructive) {Task {await shop.logout(m)}}
             } message: {Text("Сеанс и автоматически добавленные подписки будут удалены с этого iPhone. Вручную добавленные подписки сохранятся.")}
-        }
-        .id(shop.locked ? "locked" : (shop.authorized ? "account" : "welcome"))
-        .privacySensitive()
-        .overlay {
-            if phase != .active && shop.authorized {
-                Color(uiColor:.systemBackground).ignoresSafeArea().overlay(Image(systemName:"lock.shield").font(.largeTitle))
-            }
-        }
-        .onAppear {
-            if shop.authorized && !shop.locked && !shop.loading {
-                Task {await shop.reload(m)}
-            }
-        }
     }
     private var welcome:some View {
-        Section {
-            VStack(alignment:.leading,spacing:14) {
-                Image(systemName:"paperplane.circle.fill").font(.system(size:54)).foregroundStyle(.blue)
-                Text("Ваш аккаунт магазина").font(.title2.bold())
-                Text("Подтвердите вход в боте и вернитесь в Nova VPN. Подписка и серверы загрузятся автоматически.")
-                    .foregroundStyle(.secondary)
-                if shop.waiting {
-                    ProgressView("Ждём подтверждения в Telegram…")
-                    Button("Отменить вход"){shop.cancelLogin()}.buttonStyle(.bordered)
-                } else {
-                    Button {shop.login(m)} label:{
-                        Label("Войти через Telegram",systemImage:"paperplane.fill").frame(maxWidth:.infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large).tint(.blue)
+        GeometryReader { geo in
+            let w = min(geo.size.width,440)
+            ScrollView(showsIndicators:false) {
+                VStack(spacing:0) {
+                    Text("Профиль").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    SkyLetter().frame(width:w*0.96).padding(.top,19).padding(.bottom,30)
+                    VStack(spacing:14) {
+                        Text(shop.waiting ? "Подтверждение входа":"Вход в профиль")
+                            .font(.title2.bold()).multilineTextAlignment(.center)
+                        Text(shop.waiting ? shop.loginStatus :
+                            "Подтвердите вход в боте и вернитесь в приложение. Подписка и серверы загрузятся автоматически.")
+                            .foregroundStyle(Color.white.opacity(0.82))
+                            .font(.subheadline).multilineTextAlignment(.center)
+                            .fixedSize(horizontal:false,vertical:true)
+                        if let issue = shop.note {
+                            Label(issue,systemImage:"exclamationmark.circle").font(.footnote)
+                                .foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+                        }
+                        Button {
+                            if shop.waiting {shop.checkLogin(m,now:true)}
+                            else {shop.login(m)}
+                        } label:{
+                            HStack(spacing:13) {
+                                if shop.checkingLogin {ProgressView().tint(.white)}
+                                else {Image(systemName:shop.waiting ? "arrow.clockwise":"paperplane.fill")}
+                                Text(shop.waiting ? "Проверить вход":"Войти через Telegram").font(.headline)
+                            }
+                            .frame(maxWidth:.infinity,minHeight:46)
+                            .foregroundStyle(.white)
+                            .background(LinearGradient(colors:[Color(red:0,green:0.61,blue:1),Color(red:0.12,green:0.2,blue:1)],startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:13,style:.continuous))
+                            .overlay(RoundedRectangle(cornerRadius:13,style:.continuous).strokeBorder(.white.opacity(0.3),lineWidth:0.7))
+                        }.buttonStyle(.plain)
+                        .disabled(shop.checkingLogin)
+                        .padding(.top,3)
+                        if shop.waiting {
+                            Button("Отменить вход"){shop.cancelLogin()}.foregroundStyle(.white)
+                        } else {
+                            Button {tab = 1} label:{
+                                Label("Своя подписка",systemImage:"link").font(.headline)
+                                    .foregroundStyle(Color.novaViolet)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16).frame(maxWidth:.infinity)
+                    .background(GlassPanel(radius:19,emphasized:true)).padding(.horizontal,15)
+                    HStack(spacing:12) {
+                        Image(systemName:"lock").font(.title3)
+                        Text("Сеанс хранится в связке ключей iPhone. Никому не передавайте ссылку для входа.")
+                            .font(.footnote).fixedSize(horizontal:false,vertical:true)
+                    }
+                    .foregroundStyle(Color.white.opacity(0.8)).padding(.horizontal,32).padding(.top,14)
+                    NavigationLink {Settings()} label:{
+                        HStack(spacing:13) {
+                            Image(systemName:"gearshape").font(.title3).foregroundStyle(Color.novaViolet)
+                            Text("Настройки").font(.body)
+                            Spacer()
+                            Image(systemName:"chevron.right").font(.subheadline.bold()).foregroundStyle(Color.novaMuted)
+                        }
+                        .frame(minHeight:47).padding(.horizontal,18)
+                        .background(GlassPanel(radius:14))
+                    }.buttonStyle(.plain).padding(.horizontal,15).padding(.top,24)
                 }
-                Button("Своя подписка"){tab = 1}.buttonStyle(.borderless)
-            }.padding(.vertical,8)
-        } footer:{
-            Text("Сеанс хранится в связке ключей iPhone. Никому не передавайте ссылку для входа.")
+                .frame(width:w).padding(.top,geo.size.height < 630 ? 8:28)
+                .padding(.bottom,12).frame(maxWidth:.infinity)
+            }
         }
+        .foregroundStyle(.white)
+        .toolbar(.hidden,for:.navigationBar)
     }
     @ViewBuilder private var subscriptions:some View {
         Section("Подписки") {
@@ -151,7 +212,10 @@ private struct AccountSummary:View {
             }
         }
         .padding(6).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
-        .listRowBackground(LinearGradient(colors:[Color(red:0.19,green:0.18,blue:0.58),.indigo,.blue],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .listRowBackground(ZStack {
+            GlassPanel(radius:18,emphasized:true)
+            StarMap().opacity(0.40).offset(x:80,y:8)
+        }.clipped())
     }
 }
 private struct MembershipRow:View {
