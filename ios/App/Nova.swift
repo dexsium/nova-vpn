@@ -31,7 +31,7 @@ struct Root: View {
                     Servers(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
                     Diagnostics(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
                     History().toolbar(.hidden,for:.tabBar).tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
-                    ShopProfile(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
+                    ShopProfile(tab:$tab,phase:phase).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
                 }
                 .safeAreaInset(edge:.bottom,spacing:0) {NovaDock(tab:$tab)}
                 .background(Color.novaInk.ignoresSafeArea())

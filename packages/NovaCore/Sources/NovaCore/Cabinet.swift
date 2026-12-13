@@ -84,11 +84,41 @@ public enum Cabinet {
     public struct Devices:Decodable {
         public let devices:[Device]
         public let total,deviceLimit:Int?
+
+        public var count:Int {max(devices.count,total ?? 0)}
+
+        /// Keep the confirmed change visible even if the following refresh fails.
+        public func afterRemoval(of id:String) -> Devices {
+            guard let index = devices.firstIndex(where:{$0.id == id}) else {return self}
+            var remaining = devices
+            remaining.remove(at:index)
+            return Devices(devices:remaining,total:count - 1,deviceLimit:deviceLimit)
+        }
     }
     public struct Device:Decodable,Identifiable {
         public let hwid:String
         public let platform,deviceModel,localName,createdAt:String?
         public var id:String {hwid}
+        public var displayName:String {
+            for field in [localName,deviceModel] {
+                if let value = field?.trimmingCharacters(in:.whitespacesAndNewlines), !value.isEmpty {
+                    return value
+                }
+            }
+            return "Устройство"
+        }
+        public var platformName:String? {
+            guard let name = platform?.trimmingCharacters(in:.whitespacesAndNewlines), !name.isEmpty else {return nil}
+            switch name.lowercased() {
+            case "android":return "Android"
+            case "windows","win32","win64":return "Windows"
+            case "ios":return "iOS"
+            case "ipados":return "iPadOS"
+            case "macos","mac os","osx":return "macOS"
+            case "linux":return "Linux"
+            default:return name
+            }
+        }
         public var escapedID:String? {
             guard !hwid.isEmpty, hwid != ".", hwid != "..", !hwid.contains("/"), !hwid.contains("\\") else {return nil}
             return hwid.addingPercentEncoding(withAllowedCharacters:.alphanumerics)
@@ -158,7 +188,7 @@ public enum Cabinet {
     }
     public struct Referral:Decodable {
         public let referralLink,botReferralLink,referralCode:String?
-        public let totalReferrals,activeReferrals,totalEarningsKopeks,totalEarningsDays:Int?
+        public let totalReferrals,activeReferrals,totalEarningsKopeks,totalEarningsDays,commissionPercent:Int?
     }
     public struct Tickets:Decodable {
         public let items:[Ticket]

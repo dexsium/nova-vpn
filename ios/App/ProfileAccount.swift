@@ -92,14 +92,14 @@ struct AccountSummary:View {
             }
             .padding(.horizontal,18).padding(.bottom,17).padding(.top,22)
             .frame(maxWidth:.infinity,minHeight:120,alignment:.bottomLeading)
-            .background(BalanceWaves())
+            .background(ProfileWaves())
             .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
             .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(Color.profileAccent.opacity(0.38),lineWidth:0.65))
         }
     }
 }
 
-private struct BalanceWaves:View {
+struct ProfileWaves:View {
     var body:some View {
         ZStack {
             LinearGradient(colors:[Color(red:0.10,green:0.19,blue:0.39),Color(red:0.034,green:0.073,blue:0.17),

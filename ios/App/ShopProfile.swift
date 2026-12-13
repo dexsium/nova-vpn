@@ -25,23 +25,22 @@ struct StoreNotice:View {
 struct ShopProfile:View {
     @EnvironmentObject var shop:Shop
     @EnvironmentObject var m:Model
-    @Environment(\.scenePhase) private var phase
     @Binding var tab:Int
+    let phase:ScenePhase
     @State private var leave = false
     @State private var showSettings = false
     var body:some View {
         ZStack {
             NightSky()
-            if shop.locked || shop.authorized {
-                NavigationStack {
-                    account
-                }
-                .id(shop.locked)
-                .privacySensitive()
-                .overlay {
-                    if phase != .active {
-                        Color.novaInk.ignoresSafeArea().overlay(Image(systemName:"lock.shield").font(.largeTitle))
-                    }
+            if shop.locked {
+                unlock
+            } else if shop.authorized {
+                NavigationStack {account}
+                    .privacySensitive(phase != .active)
+                if phase != .active {
+                    Color.profileNight.ignoresSafeArea().overlay {
+                        Image(systemName:"lock.shield").font(.largeTitle).foregroundStyle(Color.profileAccent)
+                    }.transition(.identity)
                 }
             } else {
                 welcome
@@ -66,17 +65,32 @@ struct ShopProfile:View {
             }
         }
     }
+    private var unlock:some View {
+        VStack(spacing:18) {
+            Image(systemName:"lock.shield").font(.system(size:44)).foregroundStyle(Color.profileAccent)
+            Text("Профиль защищён").font(.title2.bold())
+            if let message = shop.note {StoreNotice(text:message)}
+            Button {Task {await shop.biometric(m,toggle:false)}} label:{
+                HStack {
+                    if shop.verifying {ProgressView().tint(Color.profileNight)}
+                    Label(shop.verifying ? "Проверка…" : "Открыть профиль",systemImage:"faceid")
+                }.font(.headline).frame(maxWidth:.infinity,minHeight:50)
+                    .foregroundStyle(Color.profileNight).background(Color.profileAccent,in:RoundedRectangle(cornerRadius:14))
+            }.disabled(shop.verifying)
+            Button("Настройки приложения") {showSettings = true}.foregroundStyle(Color.profileAccent)
+        }.padding(24).background(GlassPanel(emphasized:true)).padding(18)
+            .sheet(isPresented:$showSettings) {
+                NavigationStack {
+                    Settings().toolbar {Button("Готово") {showSettings = false}}
+                }
+            }
+    }
     private var account:some View {
         ScrollView(showsIndicators:false) {
             VStack(alignment:.leading,spacing:18) {
                 Text("Профиль").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     .padding(.horizontal,10)
-                if shop.locked {
-                    Button {Task {await shop.biometric(m,toggle:false)}} label:{
-                        Label("Открыть профиль",systemImage:"lock.open")
-                            .frame(maxWidth:.infinity,minHeight:52).background(GlassPanel())
-                    }
-                } else if shop.authorized {
+                if shop.authorized {
                     if let user = shop.profile {
                         AccountSummary(user:user)
                         ForEach(shop.plans) {item in
@@ -90,6 +104,12 @@ struct ShopProfile:View {
                             }
                         }
                         actions
+                    } else if !shop.loading {
+                        VStack(alignment:.leading,spacing:10) {
+                            Text("Не удалось загрузить профиль").font(.headline)
+                            Button("Повторить") {Task {await shop.reload(m)}}
+                                .foregroundStyle(Color.profileAccent).frame(minHeight:44)
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(GlassPanel())
                     }
                     if let warning = shop.sessionWarning {StoreNotice(text:warning)}
                     if let note = shop.importNote {StoreNotice(text:note)}
@@ -103,6 +123,7 @@ struct ShopProfile:View {
         }
         .background(Color.profileNight.ignoresSafeArea())
         .foregroundStyle(.white).buttonStyle(.plain)
+        .navigationTitle("Профиль")
         .toolbar(.hidden,for:.navigationBar)
         .refreshable {await shop.reload(m,forceImport:true)}
         .confirmationDialog("Выйти из магазина?",isPresented:$leave,titleVisibility:.visible) {
@@ -131,7 +152,7 @@ struct ShopProfile:View {
                 Divider().padding(.leading,44)
                 Toggle(isOn:Binding(get:{shop.protected},set:{_ in Task {await shop.biometric(m,toggle:true)}})) {
                     ProfileLine(title:"Защитить профиль",icon:"faceid",chevron:false)
-                }.tint(Color.profileAccent)
+                }.tint(Color.profileAccent).disabled(shop.verifying)
                 Text("После сворачивания для входа в профиль потребуется Face ID, Touch ID или код iPhone. Серверы останутся доступны.")
                     .font(.caption).foregroundStyle(Color.novaMuted).fixedSize(horizontal:false,vertical:true)
                     .padding(.bottom,14)

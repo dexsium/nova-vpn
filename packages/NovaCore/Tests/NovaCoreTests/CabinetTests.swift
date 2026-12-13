@@ -43,6 +43,35 @@ final class CabinetTests:XCTestCase {
         }
         XCTAssertNil(try parse(Cabinet.Device.self,#"{"hwid":"../x"}"#).escapedID)
     }
+    func testDeviceDisplayNamesAndPlatforms() throws {
+        let list = try parse(Cabinet.Devices.self,
+            #"{"devices":[{"hwid":"a","device_model":"Phone","local_name":"  Личный  ","platform":" android "},{"hwid":"b","local_name":"  ","device_model":"Laptop","platform":"win64"},{"hwid":"c"}]}"#)
+        XCTAssertEqual(list.devices.map(\.displayName),["Личный","Laptop","Устройство"])
+        XCTAssertEqual(list.devices.compactMap(\.platformName),["Android","Windows"])
+        XCTAssertEqual(list.count,3)
+    }
+
+    func testDeviceCountAfterConfirmedRemoval() throws {
+        let list = try parse(Cabinet.Devices.self,
+            #"{"devices":[{"hwid":"one","device_model":"Phone"},{"hwid":"two","device_model":"Phone"}],"total":5,"device_limit":8}"#)
+        let updated = list.afterRemoval(of:"two")
+        XCTAssertEqual(updated.devices.map(\.id),["one"])
+        XCTAssertEqual(updated.count,4)
+        XCTAssertEqual(updated.deviceLimit,8)
+        XCTAssertEqual(updated.afterRemoval(of:"two").count,4)
+        XCTAssertEqual(list.count,5)
+    }
+
+    func testDeviceCountFallbackAndEmptyList() throws {
+        let empty = try parse(Cabinet.Devices.self,#"{"devices":[]}"#)
+        XCTAssertEqual(empty.count,0)
+        let stale = try parse(Cabinet.Devices.self,#"{"devices":[{"hwid":"one"}],"total":0}"#)
+        XCTAssertEqual(stale.count,1)
+        let cleared = stale.afterRemoval(of:"one")
+        XCTAssertEqual(cleared.count,0)
+        XCTAssertTrue(cleared.devices.isEmpty)
+    }
+
     func testCheckout() throws {
         let method = try parse(Cabinet.PaymentMethod.self,#"{"id":"test","name":"Test","min_amount_kopeks":100,"max_amount_kopeks":100000,"is_available":true,"options":[{"id":2,"name":"Two"},{"id":"card"}]}"#)
         XCTAssertEqual(method.options?.map(\.id),["2","card"])

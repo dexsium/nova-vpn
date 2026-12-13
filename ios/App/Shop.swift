@@ -70,8 +70,10 @@ enum ShopFailure:LocalizedError {
     @Published private(set) var loading = false
     @Published private(set) var loginStage: Cabinet.LoginStage = .idle
     var waiting: Bool { loginStage.inProgress }
-    @Published private(set) var locked = false
-    @Published private(set) var protected = UserDefaults.standard.bool(forKey:"Nova.Shop.protected")
+    @Published private var protection = ProfileAccess(enabled:UserDefaults.standard.bool(forKey:"Nova.Shop.protected"))
+    var locked:Bool {protection.locked}
+    var protected:Bool {protection.enabled}
+    var verifying:Bool {protection.verifying}
     @Published private(set) var multiple = false
     @Published var note:String?
     @Published var importNote:String?
@@ -82,7 +84,8 @@ enum ShopFailure:LocalizedError {
     private var generation = UUID()
     private var loginTask:Task<Void,Never>?
     private var started = false
-    private var verifying = false
+    private var authContext:LAContext?
+    private var pendingUnlockReload = false
     private var lastImport:Date?
     private var foreground = true
     private var showOnReturn = false
@@ -191,17 +194,18 @@ enum ShopFailure:LocalizedError {
     func start(_ m:Model) async {
         guard !started else {return}
         started = true
-        if protected {locked = true;return}
+        if locked {return}
         await restore(m)
     }
-    private func restore(_ m:Model) async {
+    private func restore(_ m:Model,afterUnlock:Bool = false) async {
         guard !waiting else {return}
         do {
             if tokens == nil {tokens = try StoreKey.read()}
             authorized = tokens != nil
             if authorized {
                 try? StoreKey.clearPending()
-                await reload(m,forceImport:true)
+                if afterUnlock && loading {pendingUnlockReload = true;return}
+                await reload(m,forceImport:!afterUnlock)
             } else if let saved = try StoreKey.readPending() {
                 guard saved.isValid() else {endLogin(ShopFailure.server(410));return}
                 loginStage = .pending(saved)
@@ -209,7 +213,10 @@ enum ShopFailure:LocalizedError {
                 profileRequest = UUID()
                 checkLogin(m,now:true)
             }
-        } catch {note = Self.message(error)}
+        } catch {
+            if afterUnlock && protected {protection.background()}
+            note = Self.message(error)
+        }
     }
     func login(_ m:Model) {
         guard !authorized, !locked, loginStage.canStart else {return}
@@ -344,12 +351,19 @@ enum ShopFailure:LocalizedError {
         return link(for:item)
     }
 
+    private func finishLoading(_ m:Model) {
+        loading = false
+        guard pendingUnlockReload else {return}
+        pendingUnlockReload = false
+        if authorized && !locked {Task {await reload(m)}}
+    }
+
     func addToVPN(_ item:Cabinet.Membership, model m:Model) async {
         guard authorized, !locked, !loading, !changing, let user = profile,
               let current = plans.first(where:{$0.id == item.id}), current.allowsLink else {return}
         loading = true
         addingPlan = current.id
-        defer {addingPlan = nil; loading = false}
+        defer {addingPlan = nil; finishLoading(m)}
         do {
             guard let url = try await resolve(current) else {
                 m.message = "Магазин не предоставил ссылку для этой подписки."
@@ -384,7 +398,7 @@ enum ShopFailure:LocalizedError {
     func reload(_ m:Model,forceImport:Bool = false) async {
         guard authorized,!locked,!loading else {return}
         loading = true
-        defer {loading = false}
+        defer {finishLoading(m)}
         note = nil
         do {
             let user = try await call("auth/me",Cabinet.User.self)
@@ -437,8 +451,15 @@ enum ShopFailure:LocalizedError {
     }
     func scene(_ phase:ScenePhase,model:Model) async {
         foreground = phase == .active
-        if phase == .background && protected {
-            locked = true
+        if phase == .background {
+            authContext?.invalidate()
+            authContext = nil
+            protection.background()
+            pendingUnlockReload = false
+        }
+        if phase == .background && locked {
+            lastUpdate = nil
+            note = nil
             profile = nil
             connectionLinks = [:]
             plans = []
@@ -452,21 +473,30 @@ enum ShopFailure:LocalizedError {
     }
     func paymentOpened() {showOnReturn = true}
     func biometric(_ m:Model,toggle:Bool) async {
-        guard !verifying else {return}
-        verifying = true
-        defer {verifying = false}
+        guard (toggle ? (authorized && !locked) : locked), let ticket = protection.begin() else {return}
+        note = nil
+        let context = LAContext()
+        authContext = context
+        let policy:LAPolicy = toggle && !protected ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
         do {
-            let context = LAContext()
-            let policy:LAPolicy = toggle && !protected ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
-            guard try await context.evaluatePolicy(policy,localizedReason:"Доступ к профилю Nova VPN") else {return}
+            let passed = try await context.evaluatePolicy(policy,localizedReason:"Доступ к профилю Nova VPN")
+            guard authContext === context else {return}
+            authContext = nil
+            guard protection.finish(ticket,authenticated:passed) else {
+                note = "Не удалось подтвердить вход. Повторите попытку."
+                return
+            }
             if toggle {
-                protected.toggle()
                 UserDefaults.standard.set(protected,forKey:"Nova.Shop.protected")
             } else {
-                locked = false
-                await restore(m)
+                await restore(m,afterUnlock:true)
             }
-        } catch {note = Self.message(error)}
+        } catch {
+            guard authContext === context else {return}
+            authContext = nil
+            protection.finish(ticket,authenticated:false)
+            note = Self.message(error)
+        }
     }
     private func reset() {
         renewal?.cancel()
@@ -484,8 +514,10 @@ enum ShopFailure:LocalizedError {
         importNote = nil
         lastUpdate = nil
         lastImport = nil
-        protected = false
-        locked = false
+        authContext?.invalidate()
+        authContext = nil
+        protection = ProfileAccess(enabled:false)
+        pendingUnlockReload = false
         UserDefaults.standard.removeObject(forKey:"Nova.Shop.protected")
     }
     func logout(_ m:Model) async {
