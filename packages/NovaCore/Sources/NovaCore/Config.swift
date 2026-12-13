@@ -19,8 +19,8 @@ extension Snapshot {
         case "vless","vmess":
             var user:Map = ["id":secret]
             if kind == "vless" {
-                guard options["encryption"] ?? "none" == "none" else { throw ImportError.unsupported }
-                user["encryption"] = "none"
+                user["encryption"] = try SubscriptionParser.checkedEncryption(options["encryption"] ?? "none",
+                    network:node.transport, security:node.security)
                 user["flow"] = options["flow"]
             } else {
                 guard Int(options["aid"] ?? "0") == 0 else { throw ImportError.unsupported }
@@ -65,7 +65,10 @@ extension Snapshot {
         case "httpupgrade": stream["httpupgradeSettings"] = ["path":path,"host":host]
         case "xhttp":
             var xhttp:Map = ["path":path,"host":host,"mode":options["mode"] ?? "auto"]
-            if let raw = options["extra"] { xhttp["extra"] = try SubscriptionParser.xhttpExtra(raw) }
+            if let raw = options["extra"] {
+                xhttp["extra"] = try SubscriptionParser.checkedXHTTP(raw, mode:options["mode"] ?? "auto",
+                    encryption:kind == "vless" ? (options["encryption"] ?? "none") : "none", security:node.security)
+            }
             stream["xhttpSettings"] = xhttp
         case "tcp","raw": break
         default: throw ImportError.unsupported

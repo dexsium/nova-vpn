@@ -115,6 +115,37 @@ final class JournalTests:XCTestCase {
         XCTAssertFalse(window.record(370))
     }
 
+    func testEncryptedXHTTPProfile() async throws {
+        let key = String(Data(repeating:7,count:32).base64EncodedString().dropLast())
+        let enc = "mlkem768x25519plus.native.0rtt." + key
+        let extra = #"{"uplinkDataPlacement":"header","uplinkHTTPMethod":"GET","scMaxEachPostBytes":3000}"#
+        let query = try XCTUnwrap(extra.addingPercentEncoding(withAllowedCharacters:.alphanumerics))
+        let uri = "vless://\(UUID())@test.invalid:443?security=tls&type=xhttp&path=%2Fedge%2F&mode=packet-up&alpn=h2&encryption=\(enc)&extra=\(query)#VPN"
+        let snapshot = try await Subscription.load(uri).snapshot
+        let node = try XCTUnwrap(snapshot.nodes.first)
+        XCTAssertNil(node.restriction)
+        let data = try snapshot.configuration(for:node)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        let out = try XCTUnwrap((obj["outbounds"] as? [[String:Any]])?.first)
+        let settings = try XCTUnwrap(out["settings"] as? [String:Any])
+        let peer = try XCTUnwrap((settings["vnext"] as? [[String:Any]])?.first)
+        let user = try XCTUnwrap((peer["users"] as? [[String:Any]])?.first)
+        XCTAssertEqual(user["encryption"] as? String,enc)
+        let stream = try XCTUnwrap(out["streamSettings"] as? [String:Any])
+        let transport = try XCTUnwrap(stream["xhttpSettings"] as? [String:Any])
+        let sent = try XCTUnwrap(transport["extra"] as? [String:Any])
+        XCTAssertEqual(sent["uplinkDataPlacement"] as? String,"header")
+        XCTAssertEqual(sent["uplinkHTTPMethod"] as? String,"GET")
+        XCTAssertEqual(sent["scMaxEachPostBytes"] as? Int,3000)
+        for (field, replacement) in [(enc,"none"),(key,"invalid"),("security=tls","security=none"),("packet-up","auto")] {
+            let invalid = try await Subscription.load(uri.replacingOccurrences(of:field,with:replacement))
+            XCTAssertNotNil(invalid.snapshot.nodes.first?.restriction)
+        }
+        for bad in ["true","1","8192","-10","2.5"] {
+            XCTAssertThrowsError(try SubscriptionParser.xhttpExtra(extra.replacingOccurrences(of:"3000",with:bad)))
+        }
+    }
+
     func testXHTTPSettings() async throws {
         let extra = #"{"path":"/","xmux":{"maxConcurrency":"4-8","maxConnections":0,"cMaxLifetimeMs":120000,"cMaxReuseTimes":0},"sessionKey":"id","seqKey":"seq","xPaddingHeader":"X-Padding","xPaddingMethod":"repeat-x","xPaddingPlacement":"queryInHeader","uplinkHTTPMethod":"POST","xPaddingObfsMode":true,"sessionPlacement":"path","seqPlacement":"path"}"#
         let query = try XCTUnwrap(extra.addingPercentEncoding(withAllowedCharacters:.alphanumerics))

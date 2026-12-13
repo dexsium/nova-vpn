@@ -101,6 +101,16 @@ public enum SubscriptionParser {
             let secure = str("security").isEmpty ? ((tls?["enabled"] as? Bool == true || ["1","true","tls"].contains(str("tls"))) ? "tls" : "none") : str("security")
             var reason: String?
             if m["blocked"] != nil { reason = "Неизвестные параметры профиля" }
+            if kind == "vless" && reason == nil {
+                do {
+                    let encryption = try checkedEncryption(opts["encryption"] ?? "none",network:net,security:secure)
+                    if net == "xhttp", let extra = opts["extra"] {
+                        _ = try checkedXHTTP(extra,mode:opts["mode"] ?? "auto",encryption:encryption,security:secure)
+                    }
+                } catch {
+                    reason = "Неподдерживаемые параметры VLESS или XHTTP"
+                }
+            }
             if complex { reason = "Только просмотр конфигурации" }
             if !["vless","vmess","trojan","ss","shadowsocks","hysteria2"].contains(kind) { reason = "Протокол не поддержан" }
             else if auth.isEmpty || (["vmess","vless"].contains(kind) && UUID(uuidString:auth) == nil) { reason = "Проверьте учётные данные" }
