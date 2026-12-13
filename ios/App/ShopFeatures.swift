@@ -2,10 +2,8 @@ import SwiftUI
 import NovaCore
 
 private struct SupportPage<Content:View>:View {
-    let title:String
     let content:Content
-    init(_ title:String = "",@ViewBuilder content:()->Content) {
-        self.title = title
+    init(@ViewBuilder content:()->Content) {
         self.content = content()
     }
     var body:some View {
@@ -22,7 +20,7 @@ private struct SupportPage<Content:View>:View {
                 RadialGradient(colors:[Color.indigo.opacity(0.08),.clear],center:.bottomTrailing,startRadius:0,endRadius:410)
             }.ignoresSafeArea()
         }
-        .navigationTitle(title).navigationBarTitleDisplayMode(title.isEmpty ? .inline : .large)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible,for:.navigationBar)
         .toolbarBackground(.automatic,for:.navigationBar)
         .foregroundStyle(.white).tint(Color.profileAccent)
@@ -39,7 +37,8 @@ struct StoreTickets:View {
     @State private var existing:Cabinet.Ticket?
 
     var body:some View {
-        SupportPage("Поддержка") {
+        SupportPage {
+            Text("Поддержка").font(.title.bold()).accessibilityAddTraits(.isHeader)
             Button {
                 if let active = list?.items.first(where:{!$0.isClosed}) {existing = active}
                 else {routes.append(.newTicket)}

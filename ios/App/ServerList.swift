@@ -5,9 +5,8 @@ extension Servers {
     var subscriptionList: some View {
         ScrollViewReader { proxy in
             List {
-                heading.novaScrollHeading().serverListRow().id("subscription-top")
                 if filtering || favorite {
-                    filters.serverListRow()
+                    filters.serverListRow().id("subscription-top")
                 }
                 if let notice = m.storageNotice {
                     Label(notice,systemImage:"lock.shield").font(.footnote)
@@ -31,8 +30,21 @@ extension Servers {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .background(NightSky())
-            .novaScrollEdge()
+            .background {
+                NightSky().overlay(alignment:.topTrailing) {
+                    StarMap().frame(width:158).opacity(0.45)
+                        .padding(.trailing,24).offset(y:-66)
+                        .allowsHitTesting(false)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement:.navigationBarTrailing) {
+                    Button { add = true } label:{
+                        Label("Добавить подписку",systemImage:"plus")
+                    }
+                    .disabled(m.busy)
+                }
+            }
             .environment(\.colorScheme,.dark)
             .tint(.novaViolet)
             .onChange(of:filtering) { active in
@@ -54,29 +66,6 @@ extension Servers {
             .sheet(item:$info) { sub in
                 SubscriptionInfo(sub:sub)
             }
-        }
-    }
-
-    private var heading:some View {
-        HStack {
-            Text("Подписки").font(.title.bold()).minimumScaleFactor(0.7)
-                .lineLimit(1).shadow(color:.black,radius:3,y:2)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button { add = true } label:{
-                Image(systemName:"plus").font(.title3.weight(.light))
-                    .frame(width:34,height:34)
-                    .background(Color.novaInk.opacity(0.45),in:RoundedRectangle(cornerRadius:10))
-                    .overlay(RoundedRectangle(cornerRadius:10).stroke(.white.opacity(0.8),lineWidth:0.7))
-                    .frame(width:44,height:44).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(m.busy)
-                .accessibilityLabel("Добавить подписку")
-        }
-        .foregroundStyle(.white)
-        .padding(.leading,22).padding(.trailing,16)
-        .frame(minHeight:89)
-        .background {
-            StarMap().frame(maxWidth:210).offset(x:18,y:-3)
         }
     }
 

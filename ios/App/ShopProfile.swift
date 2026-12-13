@@ -41,10 +41,6 @@ struct ShopProfile:View {
             ScrollViewReader { reader in
                 ScrollView(showsIndicators:false) {
                     VStack(spacing:0) {
-                        Text("Профиль").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                            .frame(maxWidth:.infinity,alignment:shop.profileScreen == .signIn ? .center : .leading)
-                            .padding(.horizontal,22).padding(.top,12).padding(.bottom,18)
-                            .novaScrollHeading().id("profile-top")
                         switch shop.profileScreen {
                         case .locked: unlock
                         case .signIn: welcome
@@ -52,6 +48,7 @@ struct ShopProfile:View {
                         }
                     }
                     .frame(maxWidth:534).frame(maxWidth:.infinity)
+                    .padding(.top,8).id("profile-top")
                 }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
                 .refreshable {
@@ -61,14 +58,13 @@ struct ShopProfile:View {
                     if shop.profileScreen == .account {Color.profileNight.ignoresSafeArea()}
                     else {NightSky()}
                 }
-                .novaScrollEdge()
                 .onChange(of:shop.profileScreen) { _ in
                     if routes.isEmpty {reader.scrollTo("profile-top",anchor:.top)}
                 }
             }
             .foregroundStyle(.white)
             .navigationTitle("Профиль")
-            .toolbar(.hidden,for:.navigationBar)
+            .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for:ProfileRoute.self) { route in
                 if shop.profileScreen == .account {destination(route)}
                 else {ProgressView("Возвращаемся в профиль…")}
