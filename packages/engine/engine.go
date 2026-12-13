@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
@@ -20,6 +21,7 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 	"io"
 	"net"
+	"nova.local/engine/internal/novalink"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -30,6 +32,8 @@ type Tunnel struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	core   *core.Instance
+	nova   *novalink.Client
+	tag    string
 	link   *channel.Endpoint
 	stack  *stack.Stack
 	once   sync.Once
@@ -43,19 +47,41 @@ func Start(config []byte) (*Tunnel, error) {
 		debug.SetGCPercent(40)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	outbound, e := prepareOutbound(ctx, cancel, config)
-	if e != nil {
+	var envelope struct{ NovaLink json.RawMessage }
+	if json.Unmarshal(config, &envelope) != nil {
 		cancel()
-		return nil, e
+		return nil, errors.New("bad engine configuration")
 	}
-	instance, e := core.StartInstance("json", outbound)
-	if e != nil {
-		cancel()
-		return nil, errors.New("core configuration rejected")
+	var instance *core.Instance
+	var nova *novalink.Client
+	var profile novalink.Config
+	if envelope.NovaLink != nil {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(config, &fields) != nil || len(fields) != 1 || json.Unmarshal(envelope.NovaLink, &profile) != nil || !tagFormat.MatchString(profile.Tag) {
+			cancel()
+			return nil, errors.New("invalid Nova Link profile")
+		}
+		var err error
+		nova, err = novalink.Connect(ctx, profile)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+	} else {
+		outbound, e := prepareOutbound(ctx, cancel, config)
+		if e != nil {
+			cancel()
+			return nil, e
+		}
+		instance, e = core.StartInstance("json", outbound)
+		if e != nil {
+			cancel()
+			return nil, errors.New("core configuration rejected")
+		}
 	}
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
 	link := channel.New(256, 1280, "")
-	t := &Tunnel{ctx: ctx, cancel: cancel, core: instance, stack: s, link: link, slots: make(chan struct{}, 128)}
+	t := &Tunnel{ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link, slots: make(chan struct{}, 128)}
 	if s.CreateNIC(1, link) != nil || s.SetSpoofing(1, true) != nil || s.SetPromiscuousMode(1, true) != nil {
 		t.Stop()
 		return nil, errors.New("network setup failed")
@@ -100,7 +126,17 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	}
 	ctx, cancel := context.WithCancel(t.ctx)
 	defer cancel()
-	remote, e := core.Dial(ctx, t.core, dst)
+	var remote net.Conn
+	var e error
+	if t.nova != nil {
+		network := "tcp"
+		if datagram {
+			network = "udp"
+		}
+		remote, e = t.nova.Dial(ctx, network, dst.NetAddr())
+	} else {
+		remote, e = core.Dial(ctx, t.core, dst)
+	}
 	if e != nil {
 		return
 	}
@@ -158,5 +194,14 @@ func (t *Tunnel) Read() []byte {
 	return append([]byte(nil), v.AsSlice()...)
 }
 func (t *Tunnel) Stop() {
-	t.once.Do(func() { t.cancel(); t.stack.Close(); t.link.Close(); t.core.Close() })
+	t.once.Do(func() {
+		t.cancel()
+		t.stack.Close()
+		t.link.Close()
+		if t.nova != nil {
+			t.nova.Close()
+		} else {
+			t.core.Close()
+		}
+	})
 }

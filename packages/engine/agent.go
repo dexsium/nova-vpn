@@ -16,6 +16,9 @@ func (t *Tunnel) Probe(data []byte) []byte {
 		if e != nil || port != "17892" || net.ParseIP(host) == nil {
 			return nil, errors.New("bad diagnostic target")
 		}
+		if t.nova != nil {
+			return t.nova.Dial(ctx, network, address)
+		}
 		return core.Dial(t.ctx, t.core, xnet.TCPDestination(xnet.IPAddress(net.ParseIP(host)), 17892))
 	})
 }

@@ -13,6 +13,7 @@ jobs:
           cache-dependency-path: server/go.sum
       - run: cd server && go mod verify && go vet ./... && go test -race ./...
       - run: cd packages/engine && go test -timeout 60s ./...
+      - run: cd packages/engine && go test -race -timeout 90s ./internal/novalink && go build -o "$RUNNER_TEMP/novalink" ./cmd/novalink
       - run: bash scripts/linux.sh
       - run: pipx run openapi-spec-validator server/openapi.yaml
       - run: go install github.com/xtls/xray-core/main@v1.260327.0 && python3 scripts/loopback.py "$(go env GOPATH)/bin/main"

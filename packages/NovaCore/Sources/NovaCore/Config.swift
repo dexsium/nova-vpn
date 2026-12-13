@@ -5,6 +5,7 @@ extension Snapshot {
         if let serviceError { throw serviceError }
         guard node.restriction == nil, let secret = credentials[node.id], !secret.isEmpty else { throw ImportError.unsupported }
         if node.isRTC {return try RTCService.configuration(node,key:secret)}
+        if node.isNovaLink {return try NovaLink.configuration(node,secret:secret)}
         typealias Map = [String:Any]
         let options = node.options
         var peer:Map = ["address":node.host,"port":node.port]

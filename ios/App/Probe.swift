@@ -104,6 +104,7 @@ extension Model {
         let path = network + " · " + route
         let active = status == .connected
         let rtc = active && node.isRTC
+        let stage = node.isNovaLink ? "nova.https" : "xray"
         let sessionDate = since
         if rtc {latency[node.id] = nil}
         let agent = xrayOnly ? nil : library.agent
@@ -123,12 +124,12 @@ extension Model {
             record("vpn.session",active ? "Туннель запущен. Передача ещё не подтверждена." : "Проверка до подключения VPN",active ? "ok" : "skipped")
             guard available else {
                 if rtc {latency[node.id] = .failed}
-                record(xrayOnly ? "xray" : "agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
+                record(xrayOnly ? stage : "agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
                 return
             }
             // This leg neither creates an agent session nor reads its credentials.
             if active,let tunnel {
-                record("xray","cp.cloudflare.com · HTTPS через выбранный outbound","started")
+                record(stage,"cp.cloudflare.com · HTTPS через выбранный узел","started")
                 let sent = clock.systemUptime
                 let wallStart = Date()
                 let result = await outboundCheck(tunnel,tag:node.outboundTag)
@@ -145,10 +146,11 @@ extension Model {
                     library.history.insert(event,at:0)
                 }
                 let (text,state) = result?.summary(expected:node.outboundTag) ?? ("Нет ответа от расширения VPN","unavailable")
-                record("xray",text,state,sent,state == "ok" ? result?.HTTPSMS : nil)
+                let detail = node.isNovaLink ? text.replacingOccurrences(of:"Xray",with:"Nova Link") : text
+                record(stage,detail,state,sent,state == "ok" ? result?.HTTPSMS : nil)
             } else {
                 if rtc {latency[node.id] = .failed}
-                record("xray",active ? "Расширение VPN недоступно" : "Для проверки Xray подключите VPN",active ? "unavailable" : "skipped")
+                record(stage,active ? "Расширение VPN недоступно" : "Для проверки подключите VPN",active ? "unavailable" : "skipped")
             }
             if xrayOnly {return}
             let dns = clock.systemUptime

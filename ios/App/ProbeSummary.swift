@@ -22,8 +22,8 @@ struct ProbeSummary:View {
                 } else if events.contains(where:{$0.stage == "transport"}) {
                     Text("В этой записи выбор агента не сохранён.").font(.caption)
                 }
-                if let control = events.last(where:{$0.stage == "xray"}) {
-                    Text(control.state == "ok" ? "Xray · передача подтверждена" : "Xray · передача не подтверждена").font(.headline)
+                if let control = events.last(where:{$0.stage == "xray" || $0.stage == "nova.https"}) {
+                    Text(control.state == "ok" ? "Передача подтверждена" : "Передача не подтверждена").font(.headline)
                 }
                 ForEach(events.filter {$0.stage != "agent.http" && $0.stage != "agent.window"}) {e in
                     VStack(alignment:.leading,spacing:4) {

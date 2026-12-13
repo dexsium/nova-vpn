@@ -43,13 +43,19 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 	if !tagFormat.MatchString(tag) || t.ctx.Err() != nil {
 		return r
 	}
-	manager, ok := t.core.GetFeature(outbound.ManagerType()).(outbound.Manager)
-	if !ok {
-		return r
-	}
-	handler := manager.GetHandler(tag)
-	if handler == nil || handler.Tag() != tag {
-		return r
+	if t.nova != nil {
+		if tag != t.tag {
+			return r
+		}
+	} else {
+		manager, ok := t.core.GetFeature(outbound.ManagerType()).(outbound.Manager)
+		if !ok {
+			return r
+		}
+		handler := manager.GetHandler(tag)
+		if handler == nil || handler.Tag() != tag {
+			return r
+		}
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, 12*time.Second)
 	defer cancel()
@@ -69,8 +75,14 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 			}
 			// net/http cancels its dial context as soon as the connection is assigned.
 			// Keep Xray's stream alive for the lifetime of the request instead.
-			forced := session.SetForcedOutboundTagToContext(ctx, tag)
-			c, err := core.Dial(forced, t.core, xnet.TCPDestination(xnet.DomainAddress(controlHost), 443))
+			var c net.Conn
+			var err error
+			if t.nova != nil {
+				c, err = t.nova.Dial(ctx, network, address)
+			} else {
+				forced := session.SetForcedOutboundTagToContext(ctx, tag)
+				c, err = core.Dial(forced, t.core, xnet.TCPDestination(xnet.DomainAddress(controlHost), 443))
+			}
 			if err == nil {
 				dispatched.Store(true)
 			}

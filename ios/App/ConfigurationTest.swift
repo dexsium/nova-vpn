@@ -18,7 +18,7 @@ struct ConfigurationTest:View {
     private func add() {
         let input = link.trimmingCharacters(in:.whitespacesAndNewlines)
         guard input.hasPrefix("olcrtc://") || !input.contains(where:{$0.isWhitespace}),
-              ["olcrtc://","vless://","vmess://","trojan://","ss://","hy2://","hysteria2://"].contains(where:{input.hasPrefix($0)}) else {
+              ["novalink://","olcrtc://","vless://","vmess://","trojan://","ss://","hy2://","hysteria2://"].contains(where:{input.hasPrefix($0)}) else {
             note = "Вставьте одну ссылку VPN-конфигурации."
             return
         }
@@ -58,7 +58,7 @@ struct ConfigurationTest:View {
                 SecureField("Ссылка на один сервер",text:$link)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Сохранить в подписках и выбрать") {add()}.disabled(link.isEmpty || locked)
-                Text("VLESS, VMess, Trojan, Shadowsocks, Hysteria 2 или olcRTC. Ссылка хранится в библиотеке Nova.").font(.footnote)
+                Text("Nova Link, VLESS, VMess, Trojan, Shadowsocks, Hysteria 2 или olcRTC. Ссылка хранится в библиотеке Nova.").font(.footnote)
             }
             if let note {Text(note).foregroundStyle(.orange)}
         } header:{Text("Конфигурация")}
@@ -79,17 +79,18 @@ struct ConfigurationTest:View {
                     if let task = m.diagnosticTask {task.cancel()}
                     else {m.fullCheck(network:m.path,available:m.available,xrayOnly:true)}
                 } label:{
-                    Label(m.diagnosticTask == nil ? "Проверить через Xray" : "Остановить проверку",
+                    Label(m.diagnosticTask == nil ? (node.isNovaLink ? "Проверить Nova Link" : "Проверить через Xray") : "Остановить проверку",
                           systemImage:m.diagnosticTask == nil ? "checkmark.shield" : "stop.circle")
                 }.disabled(m.diagnosticTask == nil && (locked || m.status != .connected || sub.revoked))
                 if m.diagnosticTask != nil {ProgressView("Идёт проверка…")}
             } header:{Text("Узел Nova VPN")} footer:{
-                Text("Подключение включает системный VPN. Контрольный запрос HTTPS к cp.cloudflare.com идёт через выбранный выход Xray. Агент не требуется. После проверки VPN остаётся включённым.")
+                Text("Подключение включает системный VPN. Контрольный запрос HTTPS к cp.cloudflare.com идёт через выбранный узел. Агент не требуется. После проверки VPN остаётся включённым.")
             }
-            if let last = m.library.history.first(where:{$0.stage == "xray" && $0.state != "started" && $0.target == m.currentTarget}),
+            let stage = node.isNovaLink ? "nova.https" : "xray"
+            if let last = m.library.history.first(where:{$0.stage == stage && $0.state != "started" && $0.target == m.currentTarget}),
                let id = last.attempt {
-                let events = m.library.history.filter {$0.attempt == id && $0.stage.hasPrefix("xray") && $0.state != "started"}
-                Section("Последний результат Xray") {
+                let events = m.library.history.filter {$0.attempt == id && $0.stage.hasPrefix(stage) && $0.state != "started"}
+                Section("Последняя проверка") {
                     EventResult(event:last)
                     ForEach(events.filter {$0.stage == "xray.dial"}.reversed()) {event in EventResult(event:event)}
                     CopyLog(text:Journal.report(Array(events.reversed())),label:"Скопировать проверку")

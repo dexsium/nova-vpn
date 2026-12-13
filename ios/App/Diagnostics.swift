@@ -66,7 +66,7 @@ struct Diagnostics:View {
                         Button("Выбрать VPN-сервер") {tab = 1}
                     }
                 } header:{ Text("VPN-сервер") } footer:{
-                    Text("При включённом VPN Nova проверит cp.cloudflare.com через выбранный выход Xray. Сайт видит IP выхода. Агент проверяется отдельно по системному маршруту iOS. Пинг при включённом VPN может измерять только локальный туннель.")
+                    Text("При включённом VPN Nova проверит cp.cloudflare.com через выбранный узел. Сайт видит IP выхода. Агент проверяется отдельно по системному маршруту iOS. Пинг при включённом VPN может измерять только локальный туннель.")
                 }
                 NavigationLink("Сравнить узлы A → B → A") {ComparisonView()}
                     .disabled(m.busy || m.agentTask != nil || m.diagnosticTask != nil)

@@ -106,6 +106,8 @@ public struct Entry:Codable,Identifiable {
     public var title:String {
         switch stage {
         case "inspection":return "Тест с iPhone"
+        case "nova.link":return "Nova Link · TURN и шлюз"
+        case "nova.https":return "Nova Link · контроль HTTPS"
         case "rtc":return "Видеосвязь · olcRTC"
         case "ping.https":return "Пинг интернета · HTTPS через VPN"
         case "network.path":return "Сеть iPhone"

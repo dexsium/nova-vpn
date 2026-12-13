@@ -158,7 +158,11 @@ public enum SubscriptionParser {
                     continue
                 }
                 do {
-                    if line.hasPrefix("olcrtc://") {
+                    if line.hasPrefix("novalink://") {
+                        let (node,secret) = try NovaLink.parse(line)
+                        result.nodes.append(node)
+                        result.credentials[node.id] = secret
+                    } else if line.hasPrefix("olcrtc://") {
                         let (node,key) = try RTCService.parse(line)
                         result.nodes.append(node)
                         result.credentials[node.id] = key
