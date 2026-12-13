@@ -176,27 +176,6 @@ extension Bundle {
     }
 }
 
-private struct InstallationInfo:View {
-    @EnvironmentObject var m:Model
-    private let app = Bundle.main
-    private var shared:Bool {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:Vault.group) != nil
-    }
-    var body:some View {
-        Section {
-            LabeledContent("Nova VPN",value:app.novaVersion)
-            LabeledContent("App Group приложения",value:shared ? "Доступна" : "Нет доступа")
-            LabeledContent("PacketTunnel.appex",value:m.provider == nil ? "Не найдено" : "Найдено")
-            Text(app.bundleIdentifier ?? "Нет Bundle ID").font(.caption).textSelection(.enabled)
-            if let provider = m.provider {
-                Text(provider).font(.caption).textSelection(.enabled)
-            }
-        } header: { Text("Установленная версия") } footer: {
-            Text("Наличие расширения не подтверждает права его подписи. Для проверки запустите VPN из приложения.")
-        }
-    }
-}
-
 struct Settings:View {
     @EnvironmentObject var m:Model
     var body:some View {
@@ -204,11 +183,15 @@ struct Settings:View {
             Section("VPN") {
                 Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil || m.manualOnly)
                 if m.manualOnly {
-                    Text("Доступен ручной запуск из Nova VPN. Для автоподключения приложению и расширению нужна общая группа \(Vault.group) и общая связка ключей.").font(.footnote)
+                    Text("Автоподключение недоступно. Запускайте VPN вручную в приложении.").font(.footnote)
                 }
-                if let notice = m.vpnNotice { Text(notice).font(.footnote) }
+                if let notice = m.vpnNotice {
+                    Text(m.provider == nil ? "VPN недоступен. Проверьте установку приложения." : notice).font(.footnote)
+                }
             }
-            InstallationInfo()
+            Section("Установленная версия") {
+                LabeledContent("Nova VPN",value:Bundle.main.novaVersion)
+            }
             if !m.access.allowedOrigins.isEmpty {
                 Section {
                     ForEach(m.access.allowedOrigins,id:\.self) { origin in

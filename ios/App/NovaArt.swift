@@ -54,7 +54,13 @@ struct NovaDock: View {
                     }
                     .foregroundStyle(tab == i ? Color.novaViolet : Color.white.opacity(0.78))
                     .shadow(color:tab == i ? .indigo.opacity(0.7):.clear,radius:7)
-                    .frame(maxWidth:.infinity,minHeight:60).contentShape(Rectangle())
+                    .frame(maxWidth:.infinity,minHeight:60)
+                    .background {
+                        if tab == i {
+                            Capsule().fill(LinearGradient(colors:[Color.profileAccent.opacity(0.20),Color.indigo.opacity(0.09)],startPoint:.top,endPoint:.bottom))
+                                .padding(.vertical,3)
+                        }
+                    }.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tab == i ? .isSelected : [])
@@ -62,7 +68,7 @@ struct NovaDock: View {
         }
         .padding(.horizontal,3).padding(.vertical,2)
         .background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:24,style:.continuous))
-        .background(Color.novaInk,in:RoundedRectangle(cornerRadius:24,style:.continuous))
+        .background(tab == 4 ? Color.profileNight : Color.novaInk,in:RoundedRectangle(cornerRadius:24,style:.continuous))
         .overlay(GlassPanel(radius:24).opacity(0.43).allowsHitTesting(false))
         .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).strokeBorder(.blue.opacity(0.23),lineWidth:0.7))
         .environment(\.colorScheme,.dark)

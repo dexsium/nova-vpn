@@ -96,6 +96,7 @@ public struct Subscription: Codable, Identifiable {
     public var revoked = false
     public var renamed: Bool?
     var sentHWID: Bool?
+    var deletedServers:[Data]?
 
     static func validate(_ response:HTTPURLResponse) throws {
         func enabled(_ field:String) -> Bool {
@@ -157,7 +158,7 @@ public struct Subscription: Codable, Identifiable {
         if record.renamed != true {
             record.title = titleHeader ?? parsed.profileTitle ?? previous?.title ?? record.source?.host ?? parsed.nodes.first?.name ?? "Подписка"
         }
-        record.snapshot = parsed
+        record.replaceServers(with:parsed)
         record.revoked = false
         return record
     }

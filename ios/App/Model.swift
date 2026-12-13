@@ -30,12 +30,15 @@ struct Library: Codable {
     var sourceAccess:SourceAccess?
     // Only records created by the store are removed on sign-out.
     var shopRecords:[String:UUID]?
+    var installedServer:UUID?
 }
 struct SourcePrompt:Identifiable {
     let id = UUID()
     let url:URL
     let origin:String
     var shopKey:String? = nil
+    var reveal = false
+    var restoreDeleted = false
 }
 
 @MainActor final class Model: ObservableObject {
@@ -90,11 +93,12 @@ struct SourcePrompt:Identifiable {
     @Published var reconciling = false
     var currentTarget:JournalTarget? { current.map { JournalTarget($0.0,$0.1) } }
     @Published var sourcePrompt:SourcePrompt?
+    @Published var revealSubscription:UUID?
     var access:SourceAccess { library.sourceAccess ?? SourceAccess() }
-    func askForID(_ url:URL, shopKey:String? = nil) {
+    func askForID(_ url:URL, shopKey:String? = nil, reveal:Bool = false, restoreDeleted:Bool = false) {
         guard let origin = SourceAccess.origin(url) else { message = ImportError.invalid.errorDescription;return }
         guard !sessionOnly else { message = "Для постоянного ID нужен доступ к защищённому хранилищу. Разблокируйте iPhone и повторите запуск.";return }
-        sourcePrompt = SourcePrompt(url:url,origin:origin,shopKey:shopKey)
+        sourcePrompt = SourcePrompt(url:url,origin:origin,shopKey:shopKey,reveal:reveal,restoreDeleted:restoreDeleted)
     }
     func approve(_ prompt:SourcePrompt) async {
         guard !busy,!sessionOnly,SourceAccess.origin(prompt.url) == prompt.origin else {return}
@@ -109,7 +113,7 @@ struct SourcePrompt:Identifiable {
             message = "Не удалось сохранить ID. Он не отправлен."
             return
         }
-        await load(prompt.url.absoluteString,shopKey:prompt.shopKey)
+        await load(prompt.url.absoluteString,shopKey:prompt.shopKey,reveal:prompt.reveal,restoreDeleted:prompt.restoreDeleted)
     }
     func revoke(_ origin:String) {
         guard !busy else {return}
@@ -379,7 +383,8 @@ struct SourcePrompt:Identifiable {
             }
         }
     }
-    func load(_ input:String, replacing previous:Subscription? = nil,shopKey:String? = nil) async {
+    func load(_ input:String, replacing previous:Subscription? = nil,shopKey:String? = nil,
+              reveal:Bool = false,restoreDeleted:Bool = false) async {
         guard !busy,!restoring,sourcePrompt == nil else { return }
         stopChecking()
         busy = true;defer { busy = false }
@@ -391,10 +396,18 @@ struct SourcePrompt:Identifiable {
         let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
             ?? library.records.first { $0.id == boundID }
         do {
-            let item = try await Subscription.load(input,previous:old,access:access)
+            let requestRecord = restoreDeleted ? old?.restoringDeletedServers() : old
+            let item = try await Subscription.load(input,previous:requestRecord,access:access)
             try Task.checkCancellation()
             if let old {
                 guard let i = library.records.firstIndex(where:{$0.id == old.id}) else { return }
+                if let installed = old.snapshot.nodes.first(where:{$0.id == library.installedServer}) {
+                    library.installedServer = item.snapshot.nodes.first(where:{
+                        $0.address == installed.address && $0.kind == installed.kind && $0.transport == installed.transport &&
+                        $0.security == installed.security && $0.options == installed.options &&
+                        item.snapshot.credentials[$0.id] == old.snapshot.credentials[installed.id]
+                    })?.id
+                }
                 if let (_,previous) = current,old.snapshot.nodes.contains(previous) {
                     let matches = item.snapshot.nodes.filter { $0.address == previous.address && $0.kind == previous.kind && $0.transport == previous.transport && $0.security == previous.security && $0.options == previous.options && item.snapshot.credentials[$0.id] == old.snapshot.credentials[previous.id] }
                     library.selected = matches.count == 1 ? matches.first?.id : nil
@@ -408,12 +421,16 @@ struct SourcePrompt:Identifiable {
                 library.shopRecords = ids
             }
             log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start,network:importPath)
+            if reveal {
+                if item.snapshot.nodes.isEmpty {message = "В подписке нет доступных серверов."}
+                else {revealSubscription = item.id}
+            }
         } catch ImportError.deviceRequired {
             log("subscription","Провайдер требует ID установки",start,network:importPath)
             guard let source else {message = ImportError.deviceRequired.errorDescription;return}
             if access.allowed(source) {
                 message = "ID отправлен, но провайдер не принял его. Уточните у провайдера поддержку заголовка x-hwid."
-            } else {askForID(source,shopKey:shopKey)}
+            } else {askForID(source,shopKey:shopKey,reveal:reveal,restoreDeleted:restoreDeleted)}
         } catch {
             if case ImportError.expired = error, let i = library.records.firstIndex(where:{$0.id == old?.id}) { library.records[i].revoked = true }
             message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."
@@ -498,6 +515,7 @@ struct SourcePrompt:Identifiable {
             try await m.saveToPreferences()
             try await m.loadFromPreferences()
             manager = m
+            library.installedServer = node.id
             if let former,UUID(uuidString:former) != nil { try? Vault.remove(former) }
             log("vpn.session",node.isRTC ? "olcRTC · подключение к комнате " + (node.options["provider"] ?? "") : "Запуск расширения")
             guard let session = m.connection as? NETunnelProviderSession else { throw CocoaError(.featureUnsupported) }
@@ -512,6 +530,42 @@ struct SourcePrompt:Identifiable {
             log("vpn.session","Ошибка запуска")
         }
     }
+    func removeServer(_ node:Endpoint,from subscriptionID:UUID) async {
+        guard !busy,!restoring,!switching,sourcePrompt == nil,
+              let index = library.records.firstIndex(where:{$0.id == subscriptionID}),
+              library.records[index].snapshot.nodes.contains(where:{$0.id == node.id}) else {return}
+        let installed = (library.installedServer ?? library.selected) == node.id
+        guard idle || (!installed && library.selected != node.id) else {
+            message = "Сначала отключите VPN на этом сервере."
+            return
+        }
+        stopChecking()
+        busy = true
+        defer {busy = false}
+        if installed,let manager,
+           let config = manager.protocolConfiguration as? NETunnelProviderProtocol,
+           let id = config.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
+            do {
+                try await manager.removeFromPreferences()
+                self.manager = nil
+                try? Vault.remove(id)
+            } catch {
+                message = "Не удалось удалить конфигурацию этого сервера из iOS."
+                return
+            }
+        }
+        guard let i = library.records.firstIndex(where:{$0.id == subscriptionID}),
+              library.records[i].removeServer(id:node.id) else {return}
+        if library.installedServer == node.id {library.installedServer = nil}
+        if library.selected == node.id {library.selected = nil}
+        library.favorites.remove(node.id)
+        latency[node.id] = nil
+        if library.records[i].source == nil && library.records[i].snapshot.nodes.isEmpty {
+            library.records.remove(at:i)
+        }
+        save()
+    }
+
     func remove(_ item:Subscription) async {
         guard idle,!busy else {return}
         stopChecking()
@@ -520,6 +574,7 @@ struct SourcePrompt:Identifiable {
             if vpnNotice == nil, let m = manager, let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
                 try await m.removeFromPreferences()
                 manager = nil
+                library.installedServer = nil
                 try? Vault.remove(id)
             }
             if current?.0.id == item.id { library.selected = nil }

@@ -47,10 +47,15 @@ public enum Cabinet {
             guard isExpired != true, isLimited != true, isDailyPaused != true else {return false}
             return isActive ?? (status?.lowercased() == "active" || status?.lowercased() == "trial")
         }
-        public var link:URL? {
-            guard active, hideSubscriptionLink != true else { return nil }
-            return Cabinet.secureURL(subscriptionUrl)
+        public var allowsLink:Bool { active && hideSubscriptionLink != true }
+        public var link:URL? { resolvedLink(nil) }
+        public func resolvedLink(_ connection:Connection?) -> URL? {
+            guard allowsLink, connection?.hideLink != true else {return nil}
+            let url = connection == nil ? Cabinet.secureURL(subscriptionUrl) : connection?.link
+            guard let url, SourceAccess.origin(url) != nil else {return nil}
+            return url
         }
+        public func libraryKey(userID:Int) -> String { "\(userID)/\(id)" }
         public var title:String { tariffName ?? (isTrial == true ? "Пробный период" : "Подписка №\(id)") }
     }
     public struct Memberships:Decodable {

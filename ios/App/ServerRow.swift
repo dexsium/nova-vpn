@@ -33,8 +33,8 @@ struct SubscriptionSummary: View {
     private var membership:Cabinet.Membership? {
         guard shop.authorized, !shop.locked, let user = shop.profile else {return nil}
         return shop.plans.first { plan in
-            m.library.shopRecords?["\(user.id)/\(plan.id)"] == sub.id ||
-            (sub.source != nil && plan.link == sub.source)
+            m.library.shopRecords?[plan.libraryKey(userID:user.id)] == sub.id ||
+            (sub.source != nil && shop.link(for:plan) == sub.source)
         }
     }
 

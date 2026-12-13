@@ -34,7 +34,7 @@ struct ShopProfile:View {
             NightSky()
             if shop.locked || shop.authorized {
                 NavigationStack {
-                    account.background(NightSky())
+                    account
                 }
                 .id(shop.locked)
                 .privacySensitive()
@@ -67,52 +67,86 @@ struct ShopProfile:View {
         }
     }
     private var account:some View {
-            List {
+        ScrollView(showsIndicators:false) {
+            VStack(alignment:.leading,spacing:18) {
+                Text("Профиль").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal,10)
                 if shop.locked {
-                    Section {
-                        Button {Task {await shop.biometric(m,toggle:false)}} label:{Label("Открыть профиль",systemImage:"lock.open")}
+                    Button {Task {await shop.biometric(m,toggle:false)}} label:{
+                        Label("Открыть профиль",systemImage:"lock.open")
+                            .frame(maxWidth:.infinity,minHeight:52).background(GlassPanel())
                     }
                 } else if shop.authorized {
                     if let user = shop.profile {
                         AccountSummary(user:user)
-                        subscriptions
+                        ForEach(shop.plans) {item in
+                            ProfileSubscription(item:item,tab:$tab)
+                        }
+                        if shop.plans.isEmpty || shop.multiple {
+                            NavigationLink {StorePlans(item:nil)} label:{
+                                Label("Купить подписку",systemImage:"plus.circle")
+                                    .foregroundStyle(Color.profileAccent).frame(maxWidth:.infinity,minHeight:46)
+                                    .background(GlassPanel(radius:13))
+                            }
+                        }
                         actions
                     }
-                    Section {
-                        Button {Task {await shop.reload(m,forceImport:true)}} label:{Label("Обновить профиль и серверы",systemImage:"arrow.clockwise")}
-                            .disabled(shop.loading || shop.changing)
-                        if let last = shop.lastUpdate {
-                            LabeledContent("Обновлено") {Text(last,style:.time)}
-                        }
-                        if let note = shop.importNote {StoreNotice(text:note)}
-                    }
+                    if let warning = shop.sessionWarning {StoreNotice(text:warning)}
+                    if let note = shop.importNote {StoreNotice(text:note)}
                 }
-                if !shop.locked, let warning = shop.sessionWarning {StoreNotice(text:warning)}
-                if shop.loading {ProgressView("Обновляем профиль…")}
+                if shop.loading && shop.addingPlan == nil {ProgressView("Обновляем профиль…")}
                 if let note = shop.note {StoreNotice(text:note)}
-                Section {
-                    NavigationLink {Settings()} label:{Label("Настройки",systemImage:"gearshape")}
-                    if shop.authorized && !shop.locked {
-                        Toggle(isOn:Binding(get:{shop.protected},set:{_ in Task {await shop.biometric(m,toggle:true)}})) {
-                            Label("Защитить профиль",systemImage:"faceid")
-                        }
-                        Button("Выйти из аккаунта",role:.destructive) {leave = true}
-                            .disabled(shop.loading || shop.changing)
-                    }
-                } footer:{
-                    if shop.authorized && !shop.locked {
-                        Text("Для открытия профиля после сворачивания потребуется Face ID, Touch ID или код iPhone. Список серверов остаётся доступен.")
-                    }
-                }
+                preferences
             }
-            .scrollContentBackground(.hidden)
-            .toolbarBackground(.hidden,for:.navigationBar)
-            .navigationTitle("Профиль")
-            .navigationBarTitleDisplayMode(.inline)
-            .refreshable {await shop.reload(m,forceImport:true)}
-            .confirmationDialog("Выйти из магазина?",isPresented:$leave,titleVisibility:.visible) {
-                Button("Выйти",role:.destructive) {Task {await shop.logout(m)}}
-            } message: {Text("Сеанс и автоматически добавленные подписки будут удалены с этого iPhone. Вручную добавленные подписки сохранятся.")}
+            .padding(.horizontal,12).padding(.top,6).padding(.bottom,22)
+            .frame(maxWidth:510,alignment:.leading).frame(maxWidth:.infinity)
+        }
+        .background(Color.profileNight.ignoresSafeArea())
+        .foregroundStyle(.white).buttonStyle(.plain)
+        .toolbar(.hidden,for:.navigationBar)
+        .refreshable {await shop.reload(m,forceImport:true)}
+        .confirmationDialog("Выйти из магазина?",isPresented:$leave,titleVisibility:.visible) {
+            Button("Выйти",role:.destructive) {Task {await shop.logout(m)}}
+        } message: {Text("Сеанс и подписки, добавленные из магазина, будут удалены с этого iPhone. Вручную добавленные подписки сохранятся.")}
+    }
+
+    private var actions:some View {
+        VStack(alignment:.leading,spacing:0) {
+            ProfileHeading(title:"Аккаунт")
+            NavigationLink {StoreHistory()} label:{ProfileLine(title:"История операций",icon:"creditcard")}
+            Divider().padding(.leading,44)
+            NavigationLink {StorePromo()} label:{ProfileLine(title:"Активировать промокод",icon:"gift")}
+            Divider().padding(.leading,44)
+            NavigationLink {StoreInvite()} label:{ProfileLine(title:"Пригласить друзей",icon:"person.2")}
+            Divider().padding(.leading,44)
+            NavigationLink {StoreTickets()} label:{ProfileLine(title:"Поддержка",icon:"bubble.left.and.bubble.right")}
+        }.padding(.horizontal,12)
+    }
+
+    private var preferences:some View {
+        VStack(alignment:.leading,spacing:0) {
+            ProfileHeading(title:"Настройки")
+            NavigationLink {Settings()} label:{ProfileLine(title:"Настройки приложения",icon:"gearshape")}
+            if shop.authorized && !shop.locked {
+                Divider().padding(.leading,44)
+                Toggle(isOn:Binding(get:{shop.protected},set:{_ in Task {await shop.biometric(m,toggle:true)}})) {
+                    ProfileLine(title:"Защитить профиль",icon:"faceid",chevron:false)
+                }.tint(Color.profileAccent)
+                Text("После сворачивания для входа в профиль потребуется Face ID, Touch ID или код iPhone. Серверы останутся доступны.")
+                    .font(.caption).foregroundStyle(Color.novaMuted).fixedSize(horizontal:false,vertical:true)
+                    .padding(.bottom,14)
+                Divider()
+                Button {Task {await shop.reload(m,forceImport:true)}} label:{
+                    ProfileLine(title:"Обновить профиль и серверы",icon:"arrow.clockwise",date:shop.lastUpdate)
+                        .padding(.vertical,8)
+                }.disabled(shop.loading || shop.changing)
+                Divider()
+                Button(role:.destructive) {leave = true} label:{
+                    ProfileLine(title:"Выйти из аккаунта",icon:"rectangle.portrait.and.arrow.right",chevron:false,destructive:true)
+                        .padding(.vertical,6)
+                }.disabled(shop.loading || shop.changing)
+            }
+        }.padding(.horizontal,12)
     }
     private var welcome:some View {
         ScrollView(showsIndicators:false) {
@@ -193,72 +227,6 @@ struct ShopProfile:View {
         .multilineTextAlignment(.center)
         .padding(16).frame(maxWidth:.infinity)
         .background(GlassPanel(radius:19,emphasized:true)).padding(.horizontal,15)
-    }
-    @ViewBuilder private var subscriptions:some View {
-        Section("Подписки") {
-            ForEach(shop.plans) {item in
-                MembershipRow(item:item)
-                NavigationLink {StorePlans(item:item)} label:{Label("Тариф и продление",systemImage:"calendar")}
-                NavigationLink {StoreDevices(item:item)} label:{Label("Мои устройства",systemImage:"iphone.and.arrow.forward")}
-                if item.active {
-                    Button {tab = 1} label:{Label("Открыть серверы",systemImage:"server.rack")}
-                }
-            }
-            if shop.plans.isEmpty || shop.multiple {
-                NavigationLink {StorePlans(item:nil)} label:{Label("Купить подписку",systemImage:"plus.circle")}
-            }
-        }
-    }
-    private var actions:some View {
-        Section {
-            NavigationLink {StoreTopUp()} label:{Label("Пополнить баланс",systemImage:"plus.circle")}
-            NavigationLink {StoreHistory()} label:{Label("История операций",systemImage:"creditcard")}
-            NavigationLink {StorePromo()} label:{Label("Активировать промокод",systemImage:"gift")}
-            NavigationLink {StoreInvite()} label:{Label("Пригласить друзей",systemImage:"person.2")}
-            NavigationLink {StoreTickets()} label:{Label("Поддержка",systemImage:"bubble.left.and.bubble.right")}
-        }
-    }
-}
-private struct AccountSummary:View {
-    let user:Cabinet.User
-    var body:some View {
-        VStack(alignment:.leading,spacing:18) {
-            HStack(spacing:12) {
-                Text(String(user.name.prefix(1)).uppercased()).font(.title.bold())
-                    .frame(width:52,height:52).background(.white.opacity(0.18),in:Circle())
-                VStack(alignment:.leading,spacing:4) {
-                    Text(user.name).font(.headline)
-                    if let handle = user.username,!handle.isEmpty { Text("@"+handle).font(.subheadline) }
-                    else if let id = user.telegramId {Text("Telegram · "+String(id)).font(.caption)}
-                }
-            }
-            VStack(alignment:.leading,spacing:4) {
-                Text("Баланс").font(.subheadline)
-                Text(shopMoney(user.balanceKopeks)).font(.largeTitle.bold()).monospacedDigit().minimumScaleFactor(0.6)
-            }
-        }
-        .padding(6).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white)
-        .listRowBackground(ZStack {
-            GlassPanel(radius:18,emphasized:true)
-            StarMap().opacity(0.40).offset(x:80,y:8)
-        }.clipped())
-    }
-}
-private struct MembershipRow:View {
-    let item:Cabinet.Membership
-    var body:some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text(item.title).font(.headline)
-            Label(item.active ? "Активна" : (item.isExpired == true ? "Срок истёк" : "Неактивна"),systemImage:item.active ? "checkmark.circle.fill":"pause.circle")
-                .foregroundColor(item.active ? .green:.orange)
-            LabeledContent("Действует до",value:shopDate(item.endDate))
-            if let days = item.daysLeft,days >= 0 {LabeledContent("Осталось дней",value:String(days))}
-            if let limit = item.deviceLimit {LabeledContent("Лимит устройств",value:limit == 0 ? "Без лимита" : String(limit))}
-            if let used = item.trafficUsedGb,let maxGB = item.trafficLimitGb {
-                LabeledContent("Трафик",value:String(format:"%.2f",used)+" / "+(maxGB > 0 ? String(format:"%.0f",maxGB) : "∞")+" ГБ")
-                if maxGB > 0 {ProgressView(value:min(1,max(0,used/maxGB)))}
-            }
-        }.font(.subheadline).padding(.vertical,5)
     }
 }
 struct StorePage<Value:Decodable,Content:View>:View {

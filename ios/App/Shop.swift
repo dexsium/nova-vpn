@@ -64,6 +64,8 @@ enum ShopFailure:LocalizedError {
 @MainActor final class Shop:ObservableObject {
     @Published private(set) var profile:Cabinet.User?
     @Published private(set) var plans:[Cabinet.Membership] = []
+    @Published private var connectionLinks:[Int:Cabinet.Connection] = [:]
+    @Published private(set) var addingPlan:Int?
     @Published private(set) var authorized = false
     @Published private(set) var loading = false
     @Published private(set) var loginStage: Cabinet.LoginStage = .idle
@@ -323,6 +325,62 @@ enum ShopFailure:LocalizedError {
         note = nil
         endLogin()
     }
+    func canShowLink(for item:Cabinet.Membership) -> Bool {
+        authorized && !locked && profile != nil && item.allowsLink && connectionLinks[item.id]?.hideLink != true
+    }
+
+    func link(for item:Cabinet.Membership) -> URL? {
+        guard authorized, !locked, profile != nil,
+              let current = plans.first(where:{$0.id == item.id}) else {return nil}
+        return current.resolvedLink(connectionLinks[current.id])
+    }
+
+    private func resolve(_ item:Cabinet.Membership) async throws -> URL? {
+        guard canShowLink(for:item) else {return nil}
+        if let url = link(for:item) {return url}
+        let source = try await call("subscription/connection-link?subscription_id=\(item.id)",Cabinet.Connection.self)
+        guard authorized, !locked, !Task.isCancelled else {throw CancellationError()}
+        connectionLinks[item.id] = source
+        return link(for:item)
+    }
+
+    func addToVPN(_ item:Cabinet.Membership, model m:Model) async {
+        guard authorized, !locked, !loading, !changing, let user = profile,
+              let current = plans.first(where:{$0.id == item.id}), current.allowsLink else {return}
+        loading = true
+        addingPlan = current.id
+        defer {addingPlan = nil; loading = false}
+        do {
+            guard let url = try await resolve(current) else {
+                m.message = "Магазин не предоставил ссылку для этой подписки."
+                return
+            }
+            guard authorized, !locked, profile?.id == user.id, !Task.isCancelled else {return}
+            if let existing = m.library.records.first(where:{
+                $0.source == url && !$0.revoked && $0.snapshot.serviceError == nil && !$0.snapshot.nodes.isEmpty
+            }) {
+                m.revealSubscription = existing.id
+                return
+            }
+            guard !m.busy, !m.restoring, m.sourcePrompt == nil else {
+                m.message = "Дождитесь завершения обновления и повторите добавление."
+                return
+            }
+            let key = current.libraryKey(userID:user.id)
+            let boundID = m.library.shopRecords?[key]
+            if !m.idle, m.library.records.contains(where:{$0.source == url || $0.id == boundID}) {
+                m.message = "Чтобы заменить сохранённую подписку, сначала отключите VPN."
+                return
+            }
+            let restore = m.library.records.contains {
+                $0.source == url && $0.snapshot.nodes.isEmpty && $0.deletedServerCount > 0
+            }
+            await m.load(url.absoluteString,shopKey:key,reveal:true,restoreDeleted:restore)
+        } catch {
+            if !(error is CancellationError) {m.message = Self.message(error)}
+        }
+    }
+
     func reload(_ m:Model,forceImport:Bool = false) async {
         guard authorized,!locked,!loading else {return}
         loading = true
@@ -330,32 +388,46 @@ enum ShopFailure:LocalizedError {
         note = nil
         do {
             let user = try await call("auth/me",Cabinet.User.self)
+            if profile?.id != user.id {plans = []; connectionLinks = [:]}
             profile = user
             let list:Cabinet.Memberships
             do {list = try await call("subscriptions",Cabinet.Memberships.self)}
             catch ShopFailure.server(404) {list = try await call("subscription",Cabinet.Memberships.self)}
+            connectionLinks = [:]
             plans = list.subscriptions
             multiple = list.multi
             lastUpdate = Date()
             var missing = false
-            for item in plans where item.active {
-                let key = "\(user.id)/\(item.id)"
+            var deferred = false
+            importNote = nil
+            for item in plans where item.allowsLink {
+                let url:URL
+                do {
+                    guard let resolved = try await resolve(item) else {
+                        if canShowLink(for:item) {missing = true}
+                        continue
+                    }
+                    url = resolved
+                } catch {
+                    guard authorized, !locked, !(error is CancellationError) else {return}
+                    missing = true
+                    continue
+                }
+                guard authorized, !locked, !Task.isCancelled else {return}
                 if !forceImport,let lastImport,Date().timeIntervalSince(lastImport) < 900,
-                   let url = item.link, m.library.records.contains(where:{$0.source == url && !$0.revoked}) {continue}
+                   m.library.records.contains(where:{$0.source == url && !$0.revoked}) {continue}
                 if !m.idle || m.busy || m.restoring || m.sourcePrompt != nil {
-                    importNote = "Обновление серверов отложено. Отключите VPN и обновите профиль."
-                    return
+                    deferred = true
+                    continue
                 }
-                var link = item.link
-                if link == nil && item.hideSubscriptionLink != true {
-                    let source = try await call("subscription/connection-link?subscription_id=\(item.id)",Cabinet.Connection.self)
-                    link = source.link
-                }
-                guard let url = link else {missing = true;continue}
-                guard !locked, authorized, !Task.isCancelled else {return}
-                await m.load(url.absoluteString,shopKey:key)
-                if m.sourcePrompt != nil {importNote = nil;return}
+                await m.load(url.absoluteString,shopKey:item.libraryKey(userID:user.id))
+                guard authorized, !locked, !Task.isCancelled else {return}
+                if m.sourcePrompt != nil {return}
                 if !m.library.records.contains(where:{$0.source == url && !$0.revoked}) {missing = true}
+            }
+            if deferred {
+                importNote = "Обновление серверов отложено. Отключите VPN и обновите профиль."
+                return
             }
             importNote = missing ? "Не все ссылки доступны для импорта. Обновите профиль или обратитесь в поддержку." : nil
             if !missing {lastImport = Date()}
@@ -368,6 +440,7 @@ enum ShopFailure:LocalizedError {
         if phase == .background && protected {
             locked = true
             profile = nil
+            connectionLinks = [:]
             plans = []
         }
         if foreground && waiting {checkLogin(model,now:true);return}
@@ -404,6 +477,7 @@ enum ShopFailure:LocalizedError {
         try? StoreKey.clearPending()
         generation = UUID()
         profile = nil
+        connectionLinks = [:]
         plans = []
         authorized = false
         note = nil

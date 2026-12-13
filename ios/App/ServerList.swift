@@ -40,6 +40,16 @@ extension Servers {
             .onChange(of:favorite) { active in
                 if active {withAnimation {proxy.scrollTo("subscription-top",anchor:.top)}}
             }
+            .task(id:tab == 1 ? m.revealSubscription : nil) {
+                guard tab == 1,let id = m.revealSubscription else {return}
+                filtering = false
+                favorite = false
+                search = ""
+                await Task.yield()
+                guard !Task.isCancelled,m.revealSubscription == id else {return}
+                proxy.scrollTo(id,anchor:.top)
+                m.revealSubscription = nil
+            }
             .sheet(item:$info) { sub in
                 SubscriptionInfo(sub:sub)
             }
@@ -116,14 +126,14 @@ extension Servers {
             } else {
                 SubscriptionSummary(sub:sub,work:$work)
                 if nodes.isEmpty {
-                    Text(sub.snapshot.nodes.isEmpty ? "В подписке нет серверов" : "Нет серверов по этому фильтру")
+                    Text(sub.snapshot.nodes.isEmpty ? (sub.deletedServerCount > 0 ? "Серверы удалены. Вернуть их можно в меню подписки." : "В подписке нет серверов") : "Нет серверов по этому фильтру")
                         .foregroundStyle(Color.novaMuted).font(.subheadline).padding(.vertical,10)
                 }
             }
             if sub.snapshot.skipped > 0 {
                 Text("Пропущено строк: \(sub.snapshot.skipped)").font(.caption).foregroundStyle(.orange).padding(.bottom,8)
             }
-        }.serverPanel(first:true,last:nodes.isEmpty)
+        }.serverPanel(first:true,last:nodes.isEmpty).id(sub.id)
 
         ForEach(nodes) { node in
             VStack(spacing:0) {
@@ -132,7 +142,13 @@ extension Servers {
                     .disabled(!m.canPing || m.busy || sub.revoked)
             }
             .serverPanel(first:false,last:node.id == nodes.last?.id)
-            .swipeActions {
+            .swipeActions(edge:.trailing,allowsFullSwipe:sub.source != nil) {
+                Button(role:.destructive) {
+                    Task {await m.removeServer(node,from:sub.id)}
+                } label:{Label("Удалить",systemImage:"trash")}
+                    .disabled(m.busy || m.restoring || m.switching || m.sourcePrompt != nil)
+            }
+            .swipeActions(edge:.leading,allowsFullSwipe:true) {
                 Button {
                     if !m.library.favorites.insert(node.id).inserted {m.library.favorites.remove(node.id)}
                     m.save()
@@ -166,12 +182,19 @@ extension Servers {
                     Button("Обновить с ID установки…") {m.askForID(url)}.disabled(!m.idle || m.busy)
                 }
             }
+            if let url = sub.source,sub.deletedServerCount > 0 {
+                Button {
+                    work = Task {await m.load(url.absoluteString,replacing:sub,restoreDeleted:true)}
+                } label:{
+                    Label("Вернуть удалённые серверы (\(sub.deletedServerCount))",systemImage:"arrow.uturn.backward")
+                }.disabled(!m.idle || m.busy)
+            }
             Button { refreshAll() } label:{
                 Label("Обновить все",systemImage:"arrow.triangle.2.circlepath")
             }.disabled(!m.idle || m.busy || !m.library.records.contains(where:{$0.source != nil}))
             Button {title = sub.title; rename = sub.id} label:{Label("Переименовать",systemImage:"pencil")}
                 .disabled(!m.idle || m.busy)
-            Button(role:.destructive) {Task {await m.remove(sub)}} label:{Label("Удалить",systemImage:"trash")}
+            Button(role:.destructive) {Task {await m.remove(sub)}} label:{Label("Удалить подписку",systemImage:"trash")}
                 .disabled(!m.idle || m.busy)
         } label:{
             Image(systemName:"ellipsis.circle").font(.title2).foregroundStyle(Color.novaViolet)
@@ -212,7 +235,10 @@ private struct SubscriptionInfo:View {
                     if sub.snapshot.nodes.contains(where:{$0.isRTC}) {
                         Text("olcRTC · пинг интернета доступен после подключения. Измеряется время HTTPS-запроса через выбранный туннель до cp.cloudflare.com.")
                     }
-                    Text("Смахните строку сервера влево, чтобы изменить избранное.")
+                    Text("Смахните сервер влево, чтобы удалить его, или вправо, чтобы изменить избранное.")
+                    if sub.source != nil {
+                        Text("Удаление действует на этом iPhone. Чтобы вернуть серверы, выберите «Вернуть удалённые серверы» в меню подписки.")
+                    }
                 }
             }.navigationTitle("О подписке").navigationBarTitleDisplayMode(.inline)
                 .toolbar {Button("Готово") {dismiss()}}
