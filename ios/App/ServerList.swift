@@ -167,9 +167,9 @@ extension Servers {
             if let url = sub.source {
                 Button {work = Task {await m.load(url.absoluteString,replacing:sub)}} label:{
                     Label("Обновить",systemImage:"arrow.clockwise")
-                }.disabled(!m.idle || m.busy)
+                }.disabled(!m.canRefresh)
                 if !m.access.allowed(url) {
-                    Button("Обновить с ID установки…") {m.askForID(url)}.disabled(!m.idle || m.busy)
+                    Button("Обновить с ID установки…") {m.askForID(url)}.disabled(!m.canRefresh)
                 }
             }
             if let url = sub.source,sub.deletedServerCount > 0 {
@@ -177,11 +177,11 @@ extension Servers {
                     work = Task {await m.load(url.absoluteString,replacing:sub,restoreDeleted:true)}
                 } label:{
                     Label("Вернуть удалённые серверы (\(sub.deletedServerCount))",systemImage:"arrow.uturn.backward")
-                }.disabled(!m.idle || m.busy)
+                }.disabled(!m.canRefresh)
             }
             Button { refreshAll() } label:{
                 Label("Обновить все",systemImage:"arrow.triangle.2.circlepath")
-            }.disabled(!m.idle || m.busy || !m.library.records.contains(where:{$0.source != nil}))
+            }.disabled(!m.canRefresh || !m.library.records.contains(where:{$0.source != nil}))
             Button {title = sub.title; rename = sub.id} label:{Label("Переименовать",systemImage:"pencil")}
                 .disabled(!m.idle || m.busy)
             Button(role:.destructive) {Task {await m.remove(sub)}} label:{Label("Удалить подписку",systemImage:"trash")}

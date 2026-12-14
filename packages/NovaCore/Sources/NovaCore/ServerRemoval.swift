@@ -6,8 +6,8 @@ extension Subscription {
 
     /// Imports assign fresh UUIDs. Keep only salted fingerprints of removed rows,
     /// scoped to this subscription, never a copy of their credentials.
-    private func fingerprint(_ node:Endpoint, in source:Snapshot) -> Data {
-        var fields = [id.uuidString,node.name,node.host.lowercased(),String(node.port),
+    private func fingerprint(_ node:Endpoint, in source:Snapshot,includeName:Bool = true) -> Data {
+        var fields = [id.uuidString,includeName ? node.name : "",node.host.lowercased(),String(node.port),
                       node.kind,node.transport,node.security,source.credentials[node.id] ?? ""]
         for key in node.options.keys.sorted() {
             fields.append(key)
@@ -34,7 +34,44 @@ extension Subscription {
         return true
     }
 
+    // Preserve row identity across refreshes without equating servers that merely share an address.
+    // Prefer exact names, then a unique configuration if the provider renamed the server.
     mutating func replaceServers(with incoming:Snapshot) {
+        let previous = snapshot
+        filterRemoved(incoming)
+        guard !previous.nodes.isEmpty else {return}
+        var exact = [Data:[UUID]](), unique = [Data:[UUID]]()
+        for node in previous.nodes.reversed() {
+            exact[fingerprint(node,in:previous),default:[]].append(node.id)
+            unique[fingerprint(node,in:previous,includeName:false),default:[]].append(node.id)
+        }
+        var assigned = [Int:UUID]()
+        var remaining = [Data:[Int]]()
+        for (index,node) in snapshot.nodes.enumerated() {
+            let key = fingerprint(node,in:snapshot)
+            if let id = exact[key]?.popLast() {assigned[index] = id}
+            else {remaining[fingerprint(node,in:snapshot,includeName:false),default:[]].append(index)}
+        }
+        let used = Set(assigned.values)
+        for (key,indices) in remaining where indices.count == 1 {
+            let matches = unique[key]?.filter{!used.contains($0)} ?? []
+            if matches.count == 1 {assigned[indices[0]] = matches[0]}
+        }
+        let original = snapshot
+        var credentials = [UUID:String]()
+        for (index,node) in original.nodes.enumerated() {
+            let id = assigned[index] ?? node.id
+            credentials[id] = original.credentials[node.id]
+            if id != node.id {
+                snapshot.nodes[index] = Endpoint(name:node.name,host:node.host,kind:node.kind,
+                    transport:node.transport,security:node.security,port:node.port,options:node.options,
+                    authRef:id,restriction:node.restriction)
+            }
+        }
+        snapshot.credentials = credentials
+    }
+
+    private mutating func filterRemoved(_ incoming:Snapshot) {
         guard let deletedServers,!deletedServers.isEmpty else {snapshot = incoming;return}
         var counts:[Data:Int] = [:]
         for hash in deletedServers {counts[hash,default:0] += 1}

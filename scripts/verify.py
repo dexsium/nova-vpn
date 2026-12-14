@@ -28,8 +28,14 @@ with zipfile.ZipFile(path) as ipa:
             assert all(value == info[orientations] for key, value in info.items()
                        if key.startswith(orientations + '~'))
             print('Portrait only')
+        if name == 'NovaVPN' and tuple(map(int,info['CFBundleShortVersionString'].split('.'))) >= (1,19,0):
+            assert 'fetch' in info['UIBackgroundModes']
+            assert 'io.github.dexsium.novavpn.support' in info['BGTaskSchedulerPermittedIdentifiers']
+            assert info.get('NSFaceIDUsageDescription') and info.get('NSCameraUsageDescription')
         rights = ipa.read(prefix+name+'.entitlements')
         assert plistlib.loads(rights) == plistlib.loads((pathlib.Path(__file__).resolve().parents[1]/'ios'/(name+'.entitlements')).read_bytes())
+        if name == 'NovaVPN' and tuple(map(int,info['CFBundleShortVersionString'].split('.'))) >= (1,19,0):
+            assert plistlib.loads(rights).get('aps-environment') == 'production'
         assert 'packet-tunnel-provider' in plistlib.loads(rights)['com.apple.developer.networking.networkextension']
         data = ipa.read(prefix+name)
         magic,cpu,_,kind,ncmds = struct.unpack_from('<5I',data)

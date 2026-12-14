@@ -177,6 +177,8 @@ extension Bundle {
 }
 
 struct Settings:View {
+    @Environment(\.openURL) private var openURL
+    @ObservedObject private var alerts = NovaAlerts.shared
     @EnvironmentObject var m:Model
     var body:some View {
         Form {
@@ -188,6 +190,23 @@ struct Settings:View {
                 if let notice = m.vpnNotice {
                     Text(m.provider == nil ? "VPN недоступен. Проверьте установку приложения." : notice).font(.footnote)
                 }
+            }
+            Section {
+                Button {
+                    if let url = URL(string:UIApplication.openNotificationSettingsURLString) {openURL(url)}
+                } label:{
+                    HStack {
+                        Label("Уведомления",systemImage:"bell")
+                        Spacer()
+                        if alerts.permission == .denied {Text("Выключены").foregroundStyle(.secondary)}
+                        Image(systemName:"chevron.right").font(.caption)
+                    }
+                }
+                if alerts.permission == .authorized || alerts.permission == .provisional {
+                    LabeledContent("Ответы поддержки",value:alerts.remoteReady ? "Push подключены" : "Проверка в Nova")
+                }
+            } footer:{
+                Text("Nova напоминает об окончании подписки за 7, 3 и 1 день. Для push нужен вход в профиль. Если push недоступны, Nova проверяет ответы в приложении и при фоновом обновлении iOS. Защищённый профиль нужно разблокировать для просмотра.")
             }
             Section("Установленная версия") {
                 LabeledContent("Nova VPN",value:Bundle.main.novaVersion)

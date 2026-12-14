@@ -55,6 +55,12 @@ struct StoreTickets:View {
                     ForEach(list.items) {item in
                         NavigationLink(value:ProfileRoute.ticket(item.id)) {
                             TicketRow(item:item)
+                                .overlay(alignment:.topTrailing) {
+                                    if shop.inbox.unread[item.id] != nil {
+                                        Circle().fill(Color.blue).frame(width:11,height:11).padding(5)
+                                            .accessibilityLabel("Новое сообщение")
+                                    }
+                                }
                         }.buttonStyle(.plain)
                     }
                 }
@@ -146,6 +152,9 @@ struct NewTicket:View {
 struct TicketThread:View {
     @EnvironmentObject private var shop:Shop
     let id:Int
+    let selected:Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
     @State private var ticket:Cabinet.Ticket?
     @State private var errorText:String?
     @State private var loading = false
@@ -174,20 +183,28 @@ struct TicketThread:View {
                 Button("Обновить переписку") {Task {await reload()}}.disabled(loading)
             }
         }
-        .task(id:id) {await reload()}
+        .onAppear {visible = true}
+        .onDisappear {visible = false}
+        .task(id:active) {if active {await reload()}}
+        .onChange(of:shop.inbox.unread[id]) { events in
+            if active,events != nil {Task {await reload()}}
+        }
         .refreshable {await reload()}
     }
+    private var active:Bool {selected && visible && phase == .active}
     private func reload() async {
-        guard !loading else {return}
+        guard !loading,active else {return}
         loading = true
         errorText = nil
         defer {loading = false}
         do {
+            let events = shop.inbox.unread[id] ?? []
             let detail = try await shop.call("tickets/\(id)",Cabinet.Ticket.self)
             try Task.checkCancellation()
             guard detail.id == id else {throw ShopFailure.invalid}
             ticket = detail
             sent = false
+            if active {await shop.acknowledge(ticket:id,events:events)}
         } catch {if !Task.isCancelled {errorText = Shop.message(error)}}
     }
 }
