@@ -18,7 +18,7 @@ jobs:
       - run: pipx run openapi-spec-validator server/openapi.yaml
       - run: go install github.com/xtls/xray-core/main@v1.260327.0 && python3 scripts/loopback.py "$(go env GOPATH)/bin/main"
   swift:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - run: swift test --package-path packages/NovaCore
