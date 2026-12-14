@@ -53,7 +53,7 @@ final class ProfileServerTests:XCTestCase {
         var reopened = try JSONDecoder().decode(Subscription.self,from:saved)
         let next = try SubscriptionParser.parse(Data([other,second,endpoint].joined(separator:"\n").utf8))
         reopened.replaceServers(with:next)
-        XCTAssertEqual(reopened.snapshot.nodes.map(\.id),Array(next.nodes.prefix(2)).map(\.id))
+        XCTAssertEqual(reopened.snapshot.nodes.map(\.id),[original.snapshot.nodes[2].id,original.snapshot.nodes[1].id])
         XCTAssertEqual(reopened.snapshot.credentials.count,2)
         XCTAssertEqual(reopened.deletedServerCount,1)
     }

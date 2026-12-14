@@ -7,7 +7,7 @@ packages:
     path: ../packages/NovaCore
 settings:
   base:
-    MARKETING_VERSION: 1.18.1
+    MARKETING_VERSION: 1.19.0
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
@@ -21,16 +21,23 @@ targets:
     type: application
     platform: iOS
     sources: [App, Shared]
+    info:
+      path: NovaVPN-Info.plist
+      properties:
+        CFBundleDisplayName: Nova VPN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        UILaunchScreen: {}
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [io.github.dexsium.novavpn.support]
+        NSCameraUsageDescription: Камера считывает QR-коды подписок и привязки диагностики.
+        NSFaceIDUsageDescription: Разблокировка профиля Nova VPN.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.dexsium.novavpn
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: Nova VPN
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_UIRequiresFullScreen: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_NSCameraUsageDescription: РљР°РјРµСЂР° СЃС‡РёС‚С‹РІР°РµС‚ QR-РєРѕРґС‹ РїРѕРґРїРёСЃРєРё РёР»Рё РїСЂРёРІСЏР·РєРё РґРёР°РіРЅРѕСЃС‚РёРєРё.
-        INFOPLIST_KEY_NSFaceIDUsageDescription: Разблокировка профиля Nova VPN.
         CODE_SIGN_ENTITLEMENTS: NovaVPN.entitlements
         OTHER_LDFLAGS: ["$(inherited)", "-lresolv"]
     dependencies:

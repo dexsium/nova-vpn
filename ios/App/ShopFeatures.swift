@@ -55,6 +55,12 @@ struct StoreTickets:View {
                     ForEach(list.items) {item in
                         NavigationLink(value:ProfileRoute.ticket(item.id)) {
                             TicketRow(item:item)
+                                .overlay(alignment:.topTrailing) {
+                                    if shop.inbox.unread[item.id] != nil {
+                                        Circle().fill(Color.blue).frame(width:11,height:11).padding(5)
+                                            .accessibilityLabel("Новое сообщение")
+                                    }
+                                }
                         }.buttonStyle(.plain)
                     }
                 }
@@ -175,6 +181,9 @@ struct TicketThread:View {
             }
         }
         .task(id:id) {await reload()}
+        .onChange(of:shop.inbox.unread[id]) { events in
+            if events != nil {Task {await reload()}}
+        }
         .refreshable {await reload()}
     }
     private func reload() async {
@@ -183,11 +192,13 @@ struct TicketThread:View {
         errorText = nil
         defer {loading = false}
         do {
+            let events = shop.inbox.unread[id] ?? []
             let detail = try await shop.call("tickets/\(id)",Cabinet.Ticket.self)
             try Task.checkCancellation()
             guard detail.id == id else {throw ShopFailure.invalid}
             ticket = detail
             sent = false
+            await shop.acknowledge(ticket:id,events:events)
         } catch {if !Task.isCancelled {errorText = Shop.message(error)}}
     }
 }

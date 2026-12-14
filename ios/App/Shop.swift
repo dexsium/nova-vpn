@@ -3,6 +3,7 @@ import Foundation
 import Security
 import LocalAuthentication
 import NovaCore
+import BackgroundTasks
 
 private enum StoreKey {
     static var query:[String:Any] {
@@ -408,9 +409,8 @@ enum ShopFailure:LocalizedError {
                 return
             }
             let key = current.libraryKey(userID:user.id)
-            let boundID = m.library.shopRecords?[key]
-            if !m.idle, m.library.records.contains(where:{$0.source == url || $0.id == boundID}) {
-                m.message = "Чтобы заменить сохранённую подписку, сначала отключите VPN."
+            guard m.canRefresh else {
+                m.message = "Дождитесь завершения переключения VPN."
                 return
             }
             let restore = m.library.records.contains {
@@ -431,6 +431,7 @@ enum ShopFailure:LocalizedError {
             let user = try await call("auth/me",Cabinet.User.self)
             if profile?.id != user.id {plans = []; connectionLinks = [:]}
             profile = user
+            selectInbox(NovaAlerts.digest(String(user.id)))
             let list:Cabinet.Memberships
             do {list = try await call("subscriptions",Cabinet.Memberships.self)}
             catch ShopFailure.server(404) {list = try await call("subscription",Cabinet.Memberships.self)}
@@ -457,7 +458,7 @@ enum ShopFailure:LocalizedError {
                 guard authorized, !locked, !Task.isCancelled else {return}
                 if !forceImport,let lastImport,Date().timeIntervalSince(lastImport) < 900,
                    m.library.records.contains(where:{$0.source == url && !$0.revoked}) {continue}
-                if !m.idle || m.busy || m.restoring || m.sourcePrompt != nil {
+                if !m.canRefresh {
                     deferred = true
                     continue
                 }
@@ -467,7 +468,7 @@ enum ShopFailure:LocalizedError {
                 if !m.library.records.contains(where:{$0.source == url && !$0.revoked}) {missing = true}
             }
             if deferred {
-                importNote = "Обновление серверов отложено. Отключите VPN и обновите профиль."
+                importNote = "Обновление серверов отложено. Повторите после завершения текущей операции."
                 return
             }
             importNote = missing ? "Не все ссылки доступны для импорта. Обновите профиль или обратитесь в поддержку." : nil
@@ -482,6 +483,7 @@ enum ShopFailure:LocalizedError {
             authContext?.invalidate()
             authContext = nil
             protection.background()
+            if authorized && !protected {NovaAlerts.shared.scheduleCheck()}
             pendingUnlockReload = false
         }
         if phase == .background && locked {
@@ -543,7 +545,94 @@ enum ShopFailure:LocalizedError {
             note = Self.message(error)
         }
     }
+    @Published private(set) var inbox = SupportInbox()
+    private var inboxOwner:String?
+    private var pollingSupport = false
+    private var reading = Set<Int>()
+
+    private func persistInbox(_ owner:String) {
+        if let data = try? JSONEncoder().encode(inbox) {
+            UserDefaults.standard.set(data,forKey:"Nova.inbox."+owner)
+        }
+    }
+
+    private func selectInbox(_ owner:String) {
+        guard owner != inboxOwner else {return}
+        if let old = inboxOwner {NovaAlerts.shared.clearSupport(Set(inbox.unread.keys),owner:old)}
+        inboxOwner = owner
+        inbox = UserDefaults.standard.data(forKey:"Nova.inbox."+owner)
+            .flatMap{try? JSONDecoder().decode(SupportInbox.self,from:$0)} ?? SupportInbox()
+    }
+
+    func pollSupport(background:Bool = false) async {
+        guard !pollingSupport,!locked,!waiting,!changing else {return}
+        pollingSupport = true
+        defer {pollingSupport = false}
+        let gen = generation
+        do {
+            if background {
+                guard !protected,UIApplication.shared.isProtectedDataAvailable else {return}
+                if tokens == nil {tokens = try StoreKey.read()}
+            }
+            guard tokens != nil,background || (foreground && authorized) else {return}
+            let user:Int
+            if let profile { user = profile.id }
+            else if background {user = try await call("auth/me",Cabinet.User.self).id}
+            else {return}
+            let owner = NovaAlerts.digest(String(user))
+            var events = [Cabinet.TicketEvent]()
+            repeat {
+                let page = try await call("tickets/notifications?unread_only=true&limit=100&offset=\(events.count)",Cabinet.TicketEvents.self)
+                events.append(contentsOf:page.items)
+                if page.items.isEmpty || events.count >= page.unreadCount {break}
+            } while events.count < 1000 && !Task.isCancelled
+            guard gen == generation,!locked,!Task.isCancelled,background || foreground else {return}
+            selectInbox(owner)
+            let previous = Set(inbox.unread.keys)
+            var next = inbox
+            let fresh = next.update(events)
+            if next != inbox {
+                inbox = next
+                persistInbox(owner)
+                NovaAlerts.shared.clearSupport(previous.subtracting(next.unread.keys),owner:owner)
+            }
+            if !fresh.isEmpty {
+                await NovaAlerts.shared.notify(fresh,events:events,owner:owner)
+                if gen != generation {NovaAlerts.shared.clearSupport(fresh,owner:owner)}
+            }
+        } catch {
+            // A temporary connection failure must not clear unread replies or interrupt the VPN.
+        }
+    }
+
+    func acknowledge(ticket:Int,events:[Int]) async {
+        guard !events.isEmpty,!locked,let owner = inboxOwner,reading.insert(ticket).inserted else {return}
+        defer {reading.remove(ticket)}
+        for id in events {
+            guard !Task.isCancelled,owner == inboxOwner,!locked else {return}
+            guard let reply = try? await call("tickets/notifications/\(id)/read",Cabinet.TicketRead.self,verb:"POST"),
+                  reply.success,owner == inboxOwner else {continue}
+            inbox.acknowledge([id],ticket:ticket)
+            persistInbox(owner)
+        }
+        if inbox.unread[ticket] == nil {NovaAlerts.shared.clearSupport([ticket],owner:owner)}
+    }
+
+    func refreshSupportInBackground() async {
+        guard !protected else {return}
+        await pollSupport(background:true)
+        if tokens != nil && !protected {NovaAlerts.shared.scheduleCheck()}
+    }
+
     private func reset() {
+        if let owner = inboxOwner {
+            NovaAlerts.shared.clearSupport(Set(inbox.unread.keys),owner:owner)
+            UserDefaults.standard.removeObject(forKey:"Nova.inbox."+owner)
+        }
+        inboxOwner = nil
+        inbox = SupportInbox()
+        NovaAlerts.shared.target = nil
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:NovaAlerts.refreshID)
         renewal?.cancel()
         renewal = nil
         tokens = nil

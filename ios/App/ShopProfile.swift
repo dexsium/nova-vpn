@@ -34,6 +34,15 @@ struct ShopProfile:View {
     @State private var leave = false
     @State private var showSettings = false
     @State private var routes:[ProfileRoute] = []
+    @ObservedObject private var alerts = NovaAlerts.shared
+
+    private func openTicketIfReady() {
+        guard tab == 4,shop.profileScreen == .account,let user = shop.profile,
+              case let .support(owner,ticket)? = alerts.target else {return}
+        alerts.target = nil
+        guard owner == NovaAlerts.digest(String(user.id)) else {return}
+        routes = [.tickets,.ticket(ticket)]
+    }
 
     var body:some View {
         // Keep the tab, navigation controller and root scroll view mounted across Face ID.
@@ -70,6 +79,9 @@ struct ShopProfile:View {
                 else {ProgressView("Возвращаемся в профиль…")}
             }
         }
+        .onChange(of:alerts.target) { _ in openTicketIfReady() }
+        .onChange(of:tab) { _ in openTicketIfReady() }
+        .onChange(of:shop.profile?.id) { _ in openTicketIfReady() }
         .onChange(of:shop.profileScreen) { screen in
             if screen != .account {routes.removeAll();leave = false}
             showSettings = false
@@ -88,6 +100,7 @@ struct ShopProfile:View {
             }
         }
         .onAppear {
+            openTicketIfReady()
             if shop.authorized && !shop.locked && !shop.loading && shop.lastUpdate == nil {
                 Task {await shop.reload(m)}
             }
@@ -173,7 +186,7 @@ struct ShopProfile:View {
             Divider().padding(.leading,44)
             NavigationLink(value:ProfileRoute.invite) {ProfileLine(title:"Пригласить друзей",icon:"person.2")}
             Divider().padding(.leading,44)
-            NavigationLink(value:ProfileRoute.tickets) {ProfileLine(title:"Поддержка",icon:"bubble.left.and.bubble.right")}
+            NavigationLink(value:ProfileRoute.tickets) {ProfileLine(title:shop.inbox.unread.isEmpty ? "Поддержка" : "Поддержка · Новые ответы (\(shop.inbox.unread.count))",icon:"bubble.left.and.bubble.right")}
         }.padding(.horizontal,12)
     }
 

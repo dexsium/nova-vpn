@@ -213,7 +213,14 @@ struct SourcePrompt:Identifiable {
     private var userStop = false
     private var failures = ReconnectWindow()
     @Published private(set) var switching = false
+    // An installed tunnel keeps its own configuration until it disconnects.
+    // If the provider rotates or removes that endpoint, never silently select its replacement.
+    private var runningSnapshot:(Subscription,Endpoint)?
+    var canRefresh:Bool {
+        (idle || status == .connected) && !busy && !restoring && !switching && sourcePrompt == nil
+    }
     var current:(Subscription,Endpoint)? {
+        if !idle,let runningSnapshot {return runningSnapshot}
         for sub in library.records {
             if sub.snapshot.serviceError == nil, let node = sub.snapshot.nodes.first(where:{$0.id == library.selected}) { return (sub,node) }
         }
@@ -324,6 +331,7 @@ struct SourcePrompt:Identifiable {
     func sync() {
         retryPending()
         status = manager?.connection.status ?? .invalid
+        if idle {runningSnapshot = nil}
         if status != lastState || (status == .connected && since != manager?.connection.connectedDate) {
             diagnosticTask?.cancel()
             latency.removeAll()
@@ -396,22 +404,27 @@ struct SourcePrompt:Identifiable {
         let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
             ?? library.records.first { $0.id == boundID }
         do {
+            if old != nil && !idle && status != .connected {
+                message = "Дождитесь завершения переключения VPN."
+                return
+            }
             let requestRecord = restoreDeleted ? old?.restoringDeletedServers() : old
             let item = try await Subscription.load(input,previous:requestRecord,access:access)
             try Task.checkCancellation()
             if let old {
                 guard let i = library.records.firstIndex(where:{$0.id == old.id}) else { return }
-                if let installed = old.snapshot.nodes.first(where:{$0.id == library.installedServer}) {
-                    library.installedServer = item.snapshot.nodes.first(where:{
-                        $0.address == installed.address && $0.kind == installed.kind && $0.transport == installed.transport &&
-                        $0.security == installed.security && $0.options == installed.options &&
-                        item.snapshot.credentials[$0.id] == old.snapshot.credentials[installed.id]
-                    })?.id
+                let retained = Set(item.snapshot.nodes.map(\.id))
+                if let installed = library.installedServer, old.snapshot.nodes.contains(where:{$0.id == installed}),
+                   !retained.contains(installed) {library.installedServer = nil}
+                if let selected = library.selected,old.snapshot.nodes.contains(where:{$0.id == selected}),
+                   !retained.contains(selected) {
+                    if !idle {
+                        runningSnapshot = current
+                        message = "Список обновлён. Текущий сервер изменился или удалён. VPN продолжает работать до отключения. Для следующего подключения выберите сервер."
+                    }
+                    library.selected = nil
                 }
-                if let (_,previous) = current,old.snapshot.nodes.contains(previous) {
-                    let matches = item.snapshot.nodes.filter { $0.address == previous.address && $0.kind == previous.kind && $0.transport == previous.transport && $0.security == previous.security && $0.options == previous.options && item.snapshot.credentials[$0.id] == old.snapshot.credentials[previous.id] }
-                    library.selected = matches.count == 1 ? matches.first?.id : nil
-                }
+                library.favorites.subtract(old.snapshot.nodes.map(\.id).filter{!retained.contains($0)})
                 for node in old.snapshot.nodes {latency[node.id] = nil}
                 library.records[i] = item
             } else { library.records.append(item) }

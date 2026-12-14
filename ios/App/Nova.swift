@@ -4,23 +4,62 @@ import NetworkExtension
 import UniformTypeIdentifiers
 import VisionKit
 
-@main struct Nova: App {
+@main @MainActor struct Nova: App {
+    private let shop = Shop()
+    init() {NovaAlerts.shared.start()}
     @StateObject private var model = Model()
     var body: some Scene {
         WindowGroup {
-            Root().environmentObject(model)
+            Root().environmentObject(model).environmentObject(shop)
                 .scrollIndicators(.hidden, axes: .vertical)
                 .task { await model.restore() }
                 .alert("Nova VPN",isPresented:Binding(get:{model.message != nil},set:{if !$0 {model.message = nil}})) { Button("OK") {} } message: {Text(model.message ?? "")}
+        }
+        .backgroundTask(.appRefresh(NovaAlerts.refreshID)) {
+            await shop.refreshSupportInBackground()
         }
     }
 }
 
 struct Root: View {
     @EnvironmentObject var m:Model
-    @StateObject private var shop = Shop()
+    @EnvironmentObject private var shop:Shop
     @Environment(\.scenePhase) private var phase
     @State var tab = 0
+    @ObservedObject private var alerts = NovaAlerts.shared
+    private var reminderPlan:ReminderPlan? {
+        guard phase == .active,!m.restoring,!m.sessionOnly,m.library.accepted else {return nil}
+        return ReminderPlan(m,shop)
+    }
+    private var pollingUser:Int? {
+        guard phase == .active,shop.authorized,!shop.locked else {return nil}
+        return shop.profile?.id
+    }
+    private var supportNotice:some View {
+        Group {
+            if pollingUser != nil,let ticket = shop.inbox.unread.keys.max(),let user = shop.profile,tab != 4 {
+                Button {
+                    alerts.target = .support(NovaAlerts.digest(String(user.id)),ticket)
+                } label:{
+                    HStack {
+                        Image(systemName:"bubble.left.fill")
+                        Text("Поддержка · Новое сообщение").font(.subheadline.bold())
+                        Spacer()
+                        Image(systemName:"chevron.right")
+                    }
+                    .foregroundStyle(.white).padding(12)
+                    .background(Color.indigo.opacity(0.85),in:RoundedRectangle(cornerRadius:16))
+                }.padding(.horizontal,12)
+            }
+        }
+    }
+    private func openNotification() {
+        guard let target = alerts.target else {return}
+        if target == .expiry {
+            tab = 1
+            alerts.target = nil
+        } else {tab = 4}
+    }
     var body: some View {
         Group {
             if m.restoring {
@@ -35,10 +74,23 @@ struct Root: View {
                         History().toolbar(.hidden,for:.tabBar).tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
                         ShopProfile(tab:$tab,phase:phase).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
                     }
+                    supportNotice
                     NovaDock(tab:$tab).fixedSize(horizontal:false,vertical:true)
                 }
                 .background(Color.novaInk.ignoresSafeArea())
-                .environmentObject(shop)
+                .task(id:reminderPlan) {
+                    if let reminderPlan {await alerts.sync(reminderPlan)}
+                }
+                .task(id:pollingUser) {
+                    guard pollingUser != nil else {return}
+                    while !Task.isCancelled {
+                        await shop.pollSupport()
+                        do {try await Task.sleep(nanoseconds:45_000_000_000)}
+                        catch {return}
+                    }
+                }
+                .onAppear {openNotification()}
+                .onChange(of:alerts.target) { _ in openNotification() }
                 .onChange(of:shop.profileRequest) { _ in tab = 4 }
                 .onChange(of:m.revealSubscription) { id in
                     if id != nil {tab = 1}
@@ -60,8 +112,8 @@ struct Root: View {
                         Task {if tab == 4 {await shop.unlockIfNeeded(m)}}
                     }
                 }
-                .onChange(of:m.idle) { idle in
-                    if idle && shop.importNote != nil {Task {await shop.reload(m,forceImport:true)}}
+                .onChange(of:m.canRefresh) { ready in
+                    if ready && shop.importNote != nil && !shop.loading {Task {await shop.reload(m,forceImport:true)}}
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync();shop.checkLogin(m) }

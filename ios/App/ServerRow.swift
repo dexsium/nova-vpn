@@ -15,7 +15,7 @@ struct ServiceNotice:View {
                 Button("Получить серверы") {
                     if m.access.allowed(url) { Task {await m.load(url.absoluteString,replacing:sub)} }
                     else {m.askForID(url)}
-                }.buttonStyle(.borderedProminent).disabled(m.busy || !m.idle)
+                }.buttonStyle(.borderedProminent).disabled(!m.canRefresh)
             } else {
                 Text(issue.errorDescription ?? "Подписка недоступна")
             }
@@ -57,7 +57,7 @@ struct SubscriptionSummary: View {
                             if refreshing {ProgressView().controlSize(.small)}
                             else {Image(systemName:"arrow.clockwise")}
                         }.serverControl()
-                    }.disabled(m.busy || !m.idle)
+                    }.disabled(!m.canRefresh)
                         .accessibilityLabel("Обновить подписку")
                 }
                 checkButton
