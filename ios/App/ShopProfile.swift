@@ -24,6 +24,7 @@ struct StoreNotice:View {
 }
 enum ProfileRoute:Hashable {
     case history, promo, invite, tickets, newTicket, ticket(Int), settings, topUp, plans(Int?), devices(Int)
+    case invoice(Cabinet.PaymentMethod)
 }
 
 struct ShopProfile:View {
@@ -35,6 +36,12 @@ struct ShopProfile:View {
     @State private var showSettings = false
     @State private var routes:[ProfileRoute] = []
     @ObservedObject private var alerts = NovaAlerts.shared
+
+    private func resumeInvoice() {
+        guard routes.isEmpty, shop.profileScreen == .account, let bill = shop.checkout,
+              shop.profile?.id == bill.owner else {return}
+        routes = [.topUp, .invoice(bill.method)]
+    }
 
     private func openTicketIfReady() {
         guard tab == 4,shop.profileScreen == .account,let user = shop.profile,
@@ -50,6 +57,9 @@ struct ShopProfile:View {
             ScrollViewReader { reader in
                 ScrollView(showsIndicators:false) {
                     VStack(spacing:0) {
+                        NovaPageHeading("Профиль")
+                            .padding(.horizontal, shop.profileScreen == .account ? 12 : (shop.locked ? 18 : 15))
+                            .padding(.bottom, 14)
                         switch shop.profileScreen {
                         case .locked: unlock
                         case .signIn: welcome
@@ -72,8 +82,7 @@ struct ShopProfile:View {
                 }
             }
             .foregroundStyle(.white)
-            .navigationTitle("Профиль")
-            .navigationBarTitleDisplayMode(.large)
+            .novaPageNavigation("Профиль")
             .navigationDestination(for:ProfileRoute.self) { route in
                 if shop.profileScreen == .account {destination(route)}
                 else {ProgressView("Возвращаемся в профиль…")}
@@ -81,9 +90,19 @@ struct ShopProfile:View {
         }
         .onChange(of:alerts.target) { _ in openTicketIfReady() }
         .onChange(of:tab) { _ in openTicketIfReady() }
-        .onChange(of:shop.profile?.id) { _ in openTicketIfReady() }
+        .onChange(of:shop.profile?.id) { _ in
+            openTicketIfReady()
+            resumeInvoice()
+        }
+        .onChange(of:routes) { path in
+            if shop.profileScreen == .account, let bill = shop.checkout,
+               path.last != .invoice(bill.method) {
+                shop.checkout = nil
+            }
+        }
         .onChange(of:shop.profileScreen) { screen in
             if screen != .account {routes.removeAll();leave = false}
+            else {resumeInvoice()}
             showSettings = false
         }
         .overlay {
@@ -117,6 +136,7 @@ struct ShopProfile:View {
         case .ticket(let id): TicketThread(id:id,selected:tab == 4)
         case .settings: Settings()
         case .topUp: StoreTopUp()
+        case .invoice(let method): InvoiceForm(method:method,routes:$routes,selected:tab == 4)
         case .plans(nil): StorePlans(item:nil)
         case .plans(.some(let id)):
             if let item = shop.plans.first(where:{$0.id == id}) {StorePlans(item:item)}

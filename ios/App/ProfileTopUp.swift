@@ -9,6 +9,7 @@ struct StoreTopUp:View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:0) {
+                NovaPageHeading("Пополнить баланс").padding(.bottom,16)
                 balance
                 Text("Способ оплаты").font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.novaMuted).padding(.top,23).padding(.bottom,9)
@@ -19,7 +20,7 @@ struct StoreTopUp:View {
                         StoreNotice(text:"Сейчас нет доступных способов оплаты.")
                     }
                     ForEach(available) { method in
-                        NavigationLink {InvoiceForm(method:method)} label:{
+                        NavigationLink(value:ProfileRoute.invoice(method)) {
                             HStack(spacing:13) {
                                 PaymentArtwork(method:method,compact:true)
                                     .frame(width:39,height:39)
@@ -44,7 +45,7 @@ struct StoreTopUp:View {
             .frame(maxWidth:510,alignment:.leading).frame(maxWidth:.infinity)
         }
         .background(Color.profileNight.ignoresSafeArea()).foregroundStyle(.white).tint(Color.profileAccent)
-        .navigationTitle("Пополнить баланс").navigationBarTitleDisplayMode(.large)
+        .novaPageNavigation("Пополнить баланс")
         .toolbar(.visible,for:.navigationBar)
         .toolbarBackground(.automatic,for:.navigationBar)
         .refreshable {version = UUID()}
@@ -71,24 +72,26 @@ struct StoreTopUp:View {
     }
 }
 
-private struct InvoiceForm:View {
+struct InvoiceForm:View {
     let method:Cabinet.PaymentMethod
     @EnvironmentObject private var shop:Shop
-    @EnvironmentObject private var m:Model
-    @Environment(\.openURL) private var openURL
+    @Binding var routes:[ProfileRoute]
+    let selected:Bool
+    @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var amount = ""
     @State private var email = ""
     @State private var option:String
     @State private var pending:Cabinet.TopUpRequest?
-    @State private var payment:Cabinet.Payment?
     @State private var submitting = false
     @State private var info:String?
     @FocusState private var focus:Field?
     private enum Field:Hashable {case amount,email}
 
-    init(method:Cabinet.PaymentMethod) {
+    init(method:Cabinet.PaymentMethod,routes:Binding<[ProfileRoute]>,selected:Bool) {
         self.method = method
+        self._routes = routes
+        self.selected = selected
         _option = State(initialValue:method.defaultOptionID)
     }
 
@@ -106,11 +109,11 @@ private struct InvoiceForm:View {
         ScrollView {
             VStack(alignment:.leading,spacing:15) {
                 Text(heading).font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    .fixedSize(horizontal:false,vertical:true).padding(.horizontal,7)
-                amountPanel
-                if let payment {
-                    checkout(payment)
+                    .fixedSize(horizontal:false,vertical:true)
+                if let bill = shop.checkout, bill.owner == shop.profile?.id, bill.method == method {
+                    InvoiceStatusView(bill:bill,routes:$routes,selected:selected)
                 } else {
+                    amountPanel
                     entry
                 }
                 if let info {
@@ -138,42 +141,38 @@ private struct InvoiceForm:View {
                 Button("Готово") {focus = nil}
             }
         }
-        .alert(item:$pending) { invoice in
-            let detail = invoice.optionName.flatMap { name in
-                name == method.displayTitle ? nil : method.displayTitle+" · "+name
-            } ?? method.displayTitle
-            return Alert(title:Text("Создать счёт на "+shopMoney(invoice.kopeks)+"?"),
-                         message:Text(detail),
-                         primaryButton:.default(Text("Создать счёт")) {Task {await submit(invoice)}},
-                         secondaryButton:.cancel(Text("Отмена")))
+        .navigationBarBackButtonHidden(submitting)
+        .fullScreenCover(item:$pending) { invoice in
+            InvoiceConfirmation(invoice:invoice,method:method,cancel:{pending = nil}) {
+                guard pending?.id == invoice.id, !submitting, !shop.changing, phase == .active else {return}
+                pending = nil
+                Task {await submit(invoice)}
+            }
         }
+        .onChange(of:phase) {if $0 == .background {pending = nil}}
     }
 
     private var amountPanel:some View {
         HStack(alignment:method.usesStars ? .center:.top,spacing:10) {
             VStack(alignment:.leading,spacing:6) {
                 Text("Сумма в рублях").font(.subheadline)
-                if payment == nil {
-                    HStack(spacing:6) {
-                        Text(verbatim:amount.isEmpty ? "0 " : amount+" ")
-                            .lineLimit(1).hidden().accessibilityHidden(true)
-                            .overlay {
-                                TextField("",text:$amount,prompt:Text("0").foregroundColor(.white.opacity(0.45)))
-                                    .keyboardType(.numberPad).focused($focus,equals:.amount)
-                                    .accessibilityLabel("Сумма в рублях")
-                                    .disabled(submitting).tint(.white)
-                            }
-                        Text("₽").foregroundStyle(.white.opacity(amount.isEmpty ? 0.45:1)).fixedSize()
-                        Spacer(minLength:0)
-                    }
-                    .font(.title.bold()).monospacedDigit().frame(minHeight:39)
-                    .contentShape(Rectangle()).onTapGesture {if !submitting {focus = .amount}}
-                    Rectangle().fill(Color.profileAccent.opacity(0.75)).frame(maxWidth:197).frame(height:0.65)
-                    Text(limits).font(.caption).foregroundStyle(Color.white.opacity(0.78))
-                        .fixedSize(horizontal:false,vertical:true)
-                } else if let value = request?.kopeks {
-                    Text(shopMoney(value)).font(.title.bold()).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+                HStack(spacing:6) {
+                    Text(verbatim:amount.isEmpty ? "0 " : amount+" ")
+                        .lineLimit(1).hidden().accessibilityHidden(true)
+                        .overlay {
+                            TextField("",text:$amount,prompt:Text("0").foregroundColor(.white.opacity(0.45)))
+                                .keyboardType(.numberPad).focused($focus,equals:.amount)
+                                .accessibilityLabel("Сумма в рублях")
+                                .disabled(submitting).tint(.white)
+                        }
+                    Text("₽").foregroundStyle(.white.opacity(amount.isEmpty ? 0.45:1)).fixedSize()
+                    Spacer(minLength:0)
                 }
+                .font(.title.bold()).monospacedDigit().frame(minHeight:39)
+                .contentShape(Rectangle()).onTapGesture {if !submitting {focus = .amount}}
+                Rectangle().fill(Color.profileAccent.opacity(0.75)).frame(maxWidth:197).frame(height:0.65)
+                Text(limits).font(.caption).foregroundStyle(Color.white.opacity(0.78))
+                    .fixedSize(horizontal:false,vertical:true)
             }
             .frame(maxWidth:.infinity,alignment:.leading)
             if !typeSize.isAccessibilitySize {
@@ -212,7 +211,7 @@ private struct InvoiceForm:View {
                     .font(.footnote).foregroundStyle(.orange)
             }
         }
-        let ready = request != nil && !submitting && !shop.changing && !shop.locked
+        let ready = request != nil && !submitting && !shop.changing && !shop.locked && shop.profile != nil && shop.checkout == nil
         Button {
             focus = nil
             pending = request
@@ -249,55 +248,23 @@ private struct InvoiceForm:View {
         }.paymentField()
     }
 
-    @ViewBuilder private func checkout(_ payment:Cabinet.Payment) -> some View {
-        Label("Счёт создан",systemImage:"checkmark.circle.fill")
-            .font(.headline).foregroundStyle(Color.novaMint)
-        if let url = payment.link {
-            Button {
-                info = nil
-                shop.paymentOpened()
-                openURL(url) {opened in
-                    if !opened {info = "Не удалось открыть ссылку. Попробуйте ещё раз."}
-                }
-            } label:{
-                Text("Перейти к оплате").paymentAction(enabled:true)
-            }.buttonStyle(.plain)
-        } else if let payload = payment.qrPayload,!payload.isEmpty {
-            Text("Данные для оплаты").font(.caption).foregroundStyle(Color.novaMuted)
-            Text(verbatim:payload).textSelection(.enabled).privacySensitive().paymentField()
-        } else {
-            StoreNotice(text:"Ссылка для оплаты недоступна. Проверьте историю операций.")
-        }
-        StoreNotice(text:"После оплаты проверьте зачисление на баланс.")
-        HStack {
-            if let user = shop.profile {
-                Text(shopMoney(user.balanceKopeks)).font(.headline.monospacedDigit()).privacySensitive()
-            }
-            Spacer()
-            Button {
-                Task {await shop.reload(m)}
-            } label:{
-                if shop.loading {ProgressView()}
-                else {Label("Обновить баланс",systemImage:"arrow.clockwise").font(.subheadline)}
-            }.disabled(shop.loading)
-        }.paymentField()
-        if let note = shop.note {StoreNotice(text:note)}
-    }
-
     @MainActor private func submit(_ invoice:Cabinet.TopUpRequest) async {
-        guard !submitting,!shop.changing,!shop.locked,payment == nil else {return}
+        guard !submitting,!shop.changing,!shop.locked,shop.checkout == nil,
+              let owner = shop.profile?.id else {return}
         submitting = true
         defer {submitting = false}
         info = nil
         do {
             try await shop.runChange {
-                payment = try await shop.call(invoice.path,Cabinet.Payment.self,verb:"POST",data:invoice.body)
+                let payment = try await shop.call(invoice.path,Cabinet.Payment.self,verb:"POST",data:invoice.body)
+                guard shop.profile?.id == owner, !shop.locked else {return}
+                shop.checkout = TopUpSession(owner:owner,method:method,payment:payment,requested:invoice.kopeks)
             }
         } catch {info = Shop.message(error)}
     }
 }
 
-private extension View {
+extension View {
     func paymentPanel(bright:Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius:16,style:.continuous)
         return background {
@@ -322,5 +289,89 @@ private extension View {
             .background(enabled ? Color.profileAccent : Color(red:0.135,green:0.18,blue:0.30),
                         in:RoundedRectangle(cornerRadius:12,style:.continuous))
             .contentShape(Rectangle())
+    }
+}
+
+private struct InvoiceConfirmation: View {
+    let invoice: Cabinet.TopUpRequest
+    let method: Cabinet.PaymentMethod
+    let cancel, confirm: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
+
+    private var methodName: String {
+        let raw = invoice.optionName ?? method.displayTitle
+        let clean = raw.drop(while: { !$0.isLetter && !$0.isNumber })
+        return clean.isEmpty ? method.displayTitle : String(clean)
+    }
+
+    var body: some View {
+        if #available(iOS 16.4, *) {
+            dialog.presentationBackground(.clear)
+        } else {
+            dialog.background(Color.profileNight.ignoresSafeArea())
+        }
+    }
+
+    private var dialog: some View {
+        ZStack {
+            Color.black.opacity(0.65).ignoresSafeArea().onTapGesture(perform: cancel)
+            ViewThatFits(in: .vertical) {
+                panel.fixedSize(horizontal: false, vertical: true)
+                ScrollView(showsIndicators: false) { panel }
+            }.padding(.horizontal, 35).frame(maxWidth: 490)
+        }
+        .foregroundStyle(.white).buttonStyle(.plain)
+        .interactiveDismissDisabled()
+        .accessibilityAction(.escape, cancel)
+    }
+
+    private var layout: AnyLayout {
+        size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 7))
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        layout {
+            Text(label).font(.subheadline).foregroundStyle(Color.novaMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: value).font(.headline).monospacedDigit()
+                .multilineTextAlignment(.trailing).minimumScaleFactor(0.8).layoutPriority(1)
+        }
+        .padding(.horizontal, 13).padding(.vertical, 7).frame(minHeight: 36)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var panel: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                PaymentArtwork(method: method, compact: true).scaleEffect(1.18).frame(width: 35)
+                Text("Создать счёт?").font(.title2.bold()).minimumScaleFactor(0.84)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 10)
+            VStack(spacing: 0) {
+                row("Сумма", shopMoney(invoice.kopeks))
+                Rectangle().fill(Color.profileAccent.opacity(0.26)).frame(height: 0.6)
+                row("Способ оплаты", methodName)
+            }
+            .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.profileAccent.opacity(0.33), lineWidth: 0.7))
+            .padding(.horizontal, 4)
+            layout {
+                Button(action: cancel) {
+                    Text("Отмена").foregroundStyle(Color.novaMuted).frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle()).overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.profileAccent, lineWidth: 0.85))
+                }
+                Button(action: confirm) {
+                    Text("Создать счёт").frame(maxWidth: .infinity, minHeight: 44)
+                        .background(LinearGradient(colors: [Color.novaViolet, Color(red: 0.30, green: 0.38, blue: 0.94)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 13))
+                        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.white.opacity(0.55), lineWidth: 0.7))
+                }
+            }.font(.headline).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 19)
+        .background(PlanGlass(highlight: true, radius: 23))
+        .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(Color.profileAccent, lineWidth: 0.9))
+        .shadow(color: .black.opacity(0.38), radius: 20, y: 10)
     }
 }

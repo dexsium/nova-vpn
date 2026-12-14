@@ -257,7 +257,7 @@ private struct PlanNight:View {
     }
 }
 
-private struct PlanGlass:View {
+struct PlanGlass:View {
     var highlight = false
     var radius:CGFloat = 13
     var body:some View {

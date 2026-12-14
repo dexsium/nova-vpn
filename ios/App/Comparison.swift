@@ -51,6 +51,7 @@ struct ComparisonView:View {
     }
     var body:some View {
         List {
+            NovaListHeading("Сравнение A → B → A")
             Section {
                 picker("A", $first)
                 picker("B", $second)
@@ -90,7 +91,7 @@ struct ComparisonView:View {
                 }.reversed().map{$0}),label:"Скопировать серию")
             }
         }
-        .navigationTitle("Сравнение A → B → A")
+        .novaPageNavigation("Сравнение A → B → A")
         .onAppear {suggest()}
         .onChange(of:m.path) { value in
             let link = JournalNetwork(snapshot:value)

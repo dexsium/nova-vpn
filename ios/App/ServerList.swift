@@ -5,8 +5,11 @@ extension Servers {
     var subscriptionList: some View {
         ScrollViewReader { proxy in
             List {
+                NovaPageHeading("Подписки")
+                    .padding(.horizontal,16).padding(.top,8).padding(.bottom,16)
+                    .serverListRow().id("subscription-top")
                 if filtering || favorite {
-                    filters.serverListRow().id("subscription-top")
+                    filters.serverListRow()
                 }
                 if let notice = m.storageNotice {
                     Label(notice,systemImage:"lock.shield").font(.footnote)

@@ -26,7 +26,14 @@ struct RoutingJournalView: View {
     private var summary: String {
         guard active, let snapshot else { return "" }
         let mode = snapshot.enabled ? "включён" : "выключен"
-        var text = "Правила v\(snapshot.version) · список \(mode) · профиль · " + pushSetting
+        let scope: String
+        switch filter {
+        case 1: scope = "Только ошибки"
+        case 2: scope = "Только DNS"
+        case 3: scope = "Только APNs"
+        default: scope = "Все события"
+        }
+        var text = "Правила v\(snapshot.version) · список \(mode) · \(scope) · профиль · " + pushSetting
         if filter == 3 {
             text += "\nAPNs · " + (snapshot.events.isEmpty ? "Нет наблюдаемых записей. Это не доказывает отсутствие соединения." :
                 "Получение данных не подтверждает доставку push на iPhone.")

@@ -14,6 +14,7 @@ struct StoreDevices:View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:0) {
+                NovaPageHeading("Устройства").padding(.bottom,16)
                 DeviceCountCard(count:list?.count,unavailable:issue != nil && !loading)
                     .padding(.bottom,16)
                 if let issue {
@@ -48,7 +49,7 @@ struct StoreDevices:View {
         }
         .background(Color.profileNight.ignoresSafeArea())
         .foregroundStyle(.white).tint(Color.profileAccent)
-        .navigationTitle("Устройства").navigationBarTitleDisplayMode(.large)
+        .novaPageNavigation("Устройства")
         .toolbar(.visible,for:.navigationBar)
         .toolbarBackground(.automatic,for:.navigationBar)
         .task(id:item.id) {await reload()}

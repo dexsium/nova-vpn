@@ -2,8 +2,8 @@ import SwiftUI
 import NetworkExtension
 
 private extension View {
-    func routingPage(_ title: String) -> some View {
-        self.navigationTitle(title)
+    func routingPage() -> some View {
+        self.listStyle(.insetGrouped)
             .toolbar(.visible, for: .navigationBar)
             .scrollContentBackground(.hidden).background(NightSky())
             .environment(\.colorScheme, .dark).tint(.novaViolet)
@@ -13,12 +13,13 @@ private extension View {
 struct VPNSettings: View {
     var body: some View {
         List {
+            NovaListHeading("Настройки VPN")
             NavigationLink {
                 RoutingView()
             } label: {
                 Label("Маршрутизация", systemImage: "arrow.triangle.branch")
             }.listRowBackground(Color.white.opacity(0.08))
-        }.routingPage("Настройки VPN")
+        }.routingPage().novaPageNavigation("Настройки VPN")
     }
 }
 
@@ -70,6 +71,7 @@ private struct RoutingView: View {
     }
     var body: some View {
         List {
+            NovaListHeading("Маршрутизация")
             if let rules = routing.rules {
                 Section {
                     Toggle("Белый список VPN", isOn: Binding(get: { rules.enabled }, set: { on in
@@ -106,7 +108,7 @@ private struct RoutingView: View {
                 Button("Повторить") { routing.load() }
             }
         }
-        .routingPage("Маршрутизация")
+        .routingPage().novaPageNavigation("Маршрутизация")
         .disabled(routing.applying)
         .task(id: m.status.rawValue) { _ = await routing.status(m) }
         .sheet(item: $edit) { RuleEditor(edit: $0) }
@@ -138,6 +140,7 @@ private struct RuleListView: View {
     var body: some View {
         let values = entries
         return List {
+            NovaListHeading(kind.title)
             if values.isEmpty {
                 Text(query.isEmpty ? "Список пуст" : "Ничего не найдено").foregroundStyle(Color.novaMuted)
             }
@@ -158,7 +161,7 @@ private struct RuleListView: View {
             if routing.error != nil || routing.applying { RoutingFeedback().padding(10).background(.regularMaterial) }
         }
         .searchable(text: $query, prompt: "Поиск")
-        .routingPage(kind.title)
+        .routingPage().novaPageNavigation(kind.title)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
@@ -231,7 +234,7 @@ private struct RuleEditor: View {
                 } else if invalid { Text("Не удалось проверить список. Вставьте меньше строк.").foregroundStyle(.orange) }
                 if routing.applying || routing.error != nil { RoutingFeedback() }
             }
-            .routingPage(edit.original == nil ? "Добавить" : "Изменить")
+            .routingPage().navigationTitle(edit.original == nil ? "Добавить" : "Изменить")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }

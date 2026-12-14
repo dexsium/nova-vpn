@@ -47,6 +47,7 @@ struct Diagnostics:View {
     var body:some View {
         NavigationStack {
             List {
+                NovaListHeading("Диагностика")
                 Section {
                     if let (sub,node) = m.current {
                         VStack(alignment:.leading,spacing:5) {
@@ -92,7 +93,7 @@ struct Diagnostics:View {
                 }
                 RouteDiagnostics()
                 Section("Последние события") {ForEach(m.library.history.prefix(5)) {Row(event:$0)}}
-            }.navigationTitle("Диагностика")
+            }.novaPageNavigation("Диагностика")
             .onAppear {if available {m.retryPending(manual:true)}}
         }
     }
@@ -105,6 +106,7 @@ struct AgentSettings:View {
     @State private var busy = false
     var body:some View {
         Form {
+            NovaListHeading("Агенты")
             Section("Серверы диагностики") {
                 ForEach(m.library.agents,id:\.origin) { a in
                     Button {m.library.selectAgent(a);m.save()} label:{
@@ -154,7 +156,7 @@ struct AgentSettings:View {
             } header:{Text("Добавить агента")} footer:{
                 Text("Откройте одноразовый QR-код агента на компьютере. Срок действия — 5 минут. Для каждого VPS нужен отдельный код. Агент получает случайные номера проверок и время запроса. История хранится 24 часа. При потере ответа Nova повторит только запрос истории при открытом приложении. Чтобы отозвать доступ, смахните строку влево.")
             }.disabled(busy || m.agentTask != nil)
-        }.navigationTitle("Агенты").sheet(isPresented:$scan) {
+        }.novaPageNavigation("Агенты").sheet(isPresented:$scan) {
             Scanner { text in
                 scan = false
                 pairing = nil
@@ -184,6 +186,7 @@ struct Settings:View {
     @EnvironmentObject var m:Model
     var body:some View {
         Form {
+            NovaListHeading("Настройки")
             Section("VPN") {
                 Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil || m.manualOnly)
                 if m.manualOnly {
@@ -244,6 +247,6 @@ struct Settings:View {
             NavigationLink("Конфиденциальность") {Privacy()}
             Text("Xray 26.3.27")
             Text("olcRTC 0.17.0")
-        }.navigationTitle("Настройки")
+        }.novaPageNavigation("Настройки")
     }
 }

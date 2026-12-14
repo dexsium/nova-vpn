@@ -22,7 +22,7 @@ struct StorePromo:View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Text("Активация промокода").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    .padding(.leading,4).padding(.bottom,5)
+                    .padding(.bottom,5)
                 HStack(spacing:12) {
                     VStack(alignment:.leading,spacing:9) {
                         Text("Промокод").font(.headline.weight(.medium))

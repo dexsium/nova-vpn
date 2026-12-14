@@ -91,6 +91,7 @@ enum ShopFailure:LocalizedError {
     private var lastImport:Date?
     private var foreground = true
     private var showOnReturn = false
+    @Published var checkout:TopUpSession?
     private let session:URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -445,6 +446,7 @@ enum ShopFailure:LocalizedError {
         note = nil
         do {
             let user = try await call("auth/me",Cabinet.User.self)
+            if let checkout, checkout.owner != user.id {self.checkout = nil}
             if profile?.id != user.id {plans = []; connectionLinks = [:]}
             profile = user
             selectInbox(NovaAlerts.digest(String(user.id)))
@@ -515,12 +517,22 @@ enum ShopFailure:LocalizedError {
         }
         if foreground && waiting {checkLogin(model,now:true);return}
         guard foreground,authorized,!locked,!waiting,!changing else {return}
+        // The invoice checks its own status on return and fetches the
+        // new balance after confirmation. Avoid a concurrent stale reload.
+        if checkout != nil && profile != nil {return}
         if showOnReturn || lastUpdate.map({Date().timeIntervalSince($0)>60}) != false {
             showOnReturn = false
             Task {await reload(model)}
         }
     }
-    func paymentOpened() {showOnReturn = true}
+    func refreshBalance(for bill:TopUpSession) async throws -> Int {
+        let user = try await call("auth/me",Cabinet.User.self)
+        try Task.checkCancellation()
+        guard checkout === bill, user.id == bill.owner, profile?.id == user.id,
+              authorized, !locked else {throw CancellationError()}
+        profile = user
+        return user.balanceKopeks
+    }
     func leaveProfile() {
         guard locked else {return}
         authContext?.invalidate()
@@ -646,6 +658,7 @@ enum ShopFailure:LocalizedError {
     }
 
     private func reset() {
+        checkout = nil
         if let owner = inboxOwner {
             NovaAlerts.shared.clearSupport(Set(inbox.unread.keys),owner:owner)
             UserDefaults.standard.removeObject(forKey:"Nova.inbox."+owner)

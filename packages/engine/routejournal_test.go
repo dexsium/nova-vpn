@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"strings"
 	"testing"
 
@@ -130,5 +132,45 @@ func TestPushLogEvidence(t *testing.T) {
 	tunnel.RouteJournal(1)
 	if json.Unmarshal(tunnel.RouteJournal(2), &report) != nil || len(report.Events) > 0 {
 		t.Fatal("APNs not cleared")
+	}
+}
+
+func TestTransferFailureCategories(t *testing.T) {
+	for message, want := range map[string]string{
+		"connection reset by peer":          "reset",
+		"connection aborted":                "aborted",
+		"endpoint is closed for send":       "endpoint-closed",
+		"network is unreachable":            "route",
+		"operation timed out":               "timeout",
+		"connection reset by peer /private": "other",
+	} {
+		err := &net.OpError{Op: "write", Net: "tcp", Err: errors.New(message)}
+		if got := failureKind(err); got != want {
+			t.Fatalf("got %s, expected %s", got, want)
+		}
+	}
+	if failureKind(io.ErrClosedPipe) != "pipe" || failureKind(context.Canceled) != "cancelled" {
+		t.Fatal("unclassified copy termination")
+	}
+}
+
+func TestReplyEvidenceSurvivesRingRollover(t *testing.T) {
+	tunnel := &Tunnel{ctx: context.Background()}
+	g := tunnel.generation()
+	for _, seen := range []bool{false, true} {
+		d := decision{Route: "vpn", Reason: "domain", Transport: "TCP", ReplySeen: &seen}
+		tunnel.begin(&d, 443, "shop.example.net")
+		for i := 0; i < journalSize; i++ {
+			tunnel.record(g, decision{Stage: "dial"})
+		}
+		tunnel.failed(g, d, "download", io.ErrClosedPipe)
+		var log struct{ Events []decision }
+		if err := json.Unmarshal(tunnel.RouteJournal(0), &log); err != nil {
+			t.Fatal(err)
+		}
+		r := log.Events[0]
+		if r.Detail != "pipe" || r.Stage != "download" || r.ReplySeen == nil || *r.ReplySeen != seen {
+			t.Fatal(r)
+		}
 	}
 }

@@ -134,7 +134,7 @@ public enum Cabinet {
         public let items:[Transaction]
         public let pages:Int
     }
-    public struct Option:Decodable,Identifiable {
+    public struct Option:Decodable,Identifiable,Hashable {
         public let id,name:String
         enum CodingKeys:String,CodingKey {case id,name}
         public init(from decoder:Decoder) throws {
@@ -144,14 +144,25 @@ public enum Cabinet {
             name = try c.decodeIfPresent(String.self,forKey:.name) ?? id
         }
     }
-    public struct PaymentMethod:Decodable,Identifiable {
+    public struct PaymentMethod:Decodable,Identifiable,Hashable {
         public let id,name:String
         public let minAmountKopeks,maxAmountKopeks:Int
         public let isAvailable:Bool
         public let options:[Option]?
     }
     public struct Payment:Decodable {
-        public let paymentUrl,invoiceUrl,qrPayload:String?
+        public let paymentUrl,invoiceUrl,qrPayload,paymentId:String?
+        public let amountKopeks:Int?
+        private enum CodingKeys:String,CodingKey {case paymentUrl,invoiceUrl,qrPayload,paymentId,amountKopeks}
+        public init(from decoder:Decoder) throws {
+            let c = try decoder.container(keyedBy:CodingKeys.self)
+            paymentUrl = try c.decodeIfPresent(String.self,forKey:.paymentUrl)
+            invoiceUrl = try c.decodeIfPresent(String.self,forKey:.invoiceUrl)
+            qrPayload = try c.decodeIfPresent(String.self,forKey:.qrPayload)
+            amountKopeks = try c.decodeIfPresent(Int.self,forKey:.amountKopeks)
+            if let value = try? c.decode(Int.self,forKey:.paymentId) {paymentId = String(value)}
+            else {paymentId = try c.decodeIfPresent(String.self,forKey:.paymentId)}
+        }
         public var link:URL? { Cabinet.secureURL(invoiceUrl) ?? Cabinet.secureURL(paymentUrl) ?? Cabinet.secureURL(qrPayload) }
     }
     public struct Offers:Decodable {

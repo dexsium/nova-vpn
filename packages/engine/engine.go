@@ -185,6 +185,18 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			return
 		}
 	}
+	// Preserve first-byte evidence even if the opening event has rolled out
+	// of the ring or the user is looking at the errors-only view.
+	var received atomic.Bool
+	trackReply := datagram || d.Port == 5223 || d.Port == 443 || pushService(d) != ""
+	failTransfer := func(stage string, err error) {
+		event := d
+		if trackReply {
+			seen := received.Load()
+			event.ReplySeen = &seen
+		}
+		t.failed(g, event, stage, err)
+	}
 	done := make(chan struct{}, 2)
 	copyStream := func(to, from net.Conn) {
 		defer func() { done <- struct{}{} }()
@@ -193,15 +205,24 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			if from == local && len(prefix) == 0 {
 				source = &firstRead{Reader: from, note: func(b []byte) { t.observeFirst(g, d, b, false) }}
 			}
-			if from == remote && (d.Port == 5223 || d.Port == 443 || pushService(d) != "") {
-				source = &firstRead{Reader: from, note: func(_ []byte) { reply := d; reply.Stage = "reply"; t.record(g, reply) }}
+			if from == remote && trackReply {
+				source = &firstRead{Reader: from, note: func(_ []byte) {
+					received.Store(true)
+					reply := d
+					reply.Stage = "reply"
+					t.record(g, reply)
+				}}
 			}
 			n, err := io.Copy(to, source)
 			if ctx.Err() == nil {
 				if to == local && n == 0 && (err != nil || len(prefix) > 0 || d.Reason == "ip") {
-					t.failed(g, d, "read", err)
+					failTransfer("read", err)
 				} else if err != nil && !errors.Is(err, net.ErrClosed) {
-					t.failed(g, d, "relay", err)
+					if from == local {
+						failTransfer("upload", err)
+					} else {
+						failTransfer("download", err)
+					}
 				}
 			}
 			return
@@ -213,9 +234,12 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			n, e := from.Read(b)
 			if e != nil {
 				if from == remote && ctx.Err() == nil && !errors.Is(e, net.ErrClosed) {
-					t.failed(g, d, "read", e)
+					failTransfer("read", e)
 				}
 				return
+			}
+			if from == remote && n > 0 && !received.Load() {
+				received.Store(true)
 			}
 			if pending {
 				pending = false
@@ -223,7 +247,11 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			}
 			if _, e = to.Write(b[:n]); e != nil {
 				if ctx.Err() == nil && !errors.Is(e, net.ErrClosed) {
-					t.failed(g, d, "relay", e)
+					if to == local {
+						failTransfer("deliver", e)
+					} else {
+						failTransfer("send", e)
+					}
 				}
 				return
 			}

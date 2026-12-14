@@ -216,8 +216,7 @@ struct Servers:View {
     var body:some View {
         NavigationStack {
             subscriptionList
-                .navigationTitle("Подписки")
-                .navigationBarTitleDisplayMode(.large)
+                .novaPageNavigation("Подписки")
             .alert("Название",isPresented:Binding(get:{rename != nil},set:{_ in})) {
                 TextField("Название",text:$title)
                 Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.library.records[i].renamed = true;m.save()};rename = nil }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)

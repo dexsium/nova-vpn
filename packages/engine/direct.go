@@ -57,7 +57,31 @@ func failureKind(err error) string {
 		return "refused"
 	case errors.Is(err, syscall.ECONNRESET):
 		return "reset"
-	default:
-		return "other"
+	case errors.Is(err, syscall.ECONNABORTED):
+		return "aborted"
+	case errors.Is(err, syscall.EPIPE), errors.Is(err, io.ErrClosedPipe):
+		return "pipe"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
 	}
+	// gonet wraps tcpip failures as plain text in net.OpError. Only
+	// translate exact known constants. Never export arbitrary error text.
+	var op *net.OpError
+	if errors.As(err, &op) && op.Err != nil {
+		switch op.Err.Error() {
+		case "connection reset by peer":
+			return "reset"
+		case "connection aborted", "operation aborted":
+			return "aborted"
+		case "endpoint is closed for send", "endpoint is closed for receive", "endpoint not connected":
+			return "endpoint-closed"
+		case "network is unreachable", "no route to host":
+			return "route"
+		case "operation timed out":
+			return "timeout"
+		case "connection was refused":
+			return "refused"
+		}
+	}
+	return "other"
 }

@@ -169,6 +169,7 @@ struct NetworkTests:View {
     var body:some View {
         NavigationStack {
             List {
+                NovaListHeading("Тесты")
                 Picker("Раздел",selection:$vpn) {
                     Text("Адрес и SNI").tag(false)
                     Text("VPN-конфиг").tag(true)
@@ -183,7 +184,7 @@ struct NetworkTests:View {
                     controls
                     results
                 }
-            }.navigationTitle("Тесты").scrollDismissesKeyboard(.interactively)
+            }.novaPageNavigation("Тесты").scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement:.navigationBarTrailing) {
                     if editing {
@@ -267,7 +268,10 @@ private struct TestHistory:View {
     @EnvironmentObject var m:Model
     @State private var search = ""
     var body:some View {
-        List(m.library.history.filter {$0.inspection != nil && $0.matches(search)}) {entry in Row(event:entry)}
-            .navigationTitle("История тестов").searchable(text:$search,prompt:"Адрес, SNI или сеть")
+        List {
+            NovaListHeading("История тестов")
+            ForEach(m.library.history.filter {$0.inspection != nil && $0.matches(search)}) {entry in Row(event:entry)}
+        }
+        .novaPageNavigation("История тестов").searchable(text:$search,prompt:"Адрес, SNI или сеть")
     }
 }

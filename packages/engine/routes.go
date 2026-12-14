@@ -55,7 +55,8 @@ type decision struct {
 	Family string `json:"family,omitempty"`
 	Bound  bool   `json:"bound,omitempty"`
 
-	Detail string `json:"detail,omitempty"`
+	Detail    string `json:"detail,omitempty"`
+	ReplySeen *bool  `json:"replySeen,omitempty"`
 
 	Route     string `json:"route"`
 	Reason    string `json:"reason"`

@@ -75,7 +75,9 @@ extension RouteStatus.Event {
         case "inspect": return "Определение назначения"
         case "dial": return "Открытие соединения"
         case "send": return "Отправка запроса"
-        case "read": return "Ожидание ответа"
+        case "read": return replySeen == true ? "Чтение ответа" : "Ожидание ответа"
+        case "upload": return route == "vpn" ? "От приложения к ядру VPN" : "От приложения к серверу"
+        case "download": return route == "vpn" ? "От ядра VPN к приложению" : "От сервера к приложению"
         case "relay": return "Передача данных"
         case "deliver": return "Возврат ответа приложению"
         case "dns": return "Ответ DNS"
@@ -85,6 +87,11 @@ extension RouteStatus.Event {
         }
     }
     var result: String {
+        guard failed, let replySeen else { return outcome }
+        let evidence = replySeen ? "Получены данные до ошибки" : "Данные ответа пока не получены"
+        return outcome + " · " + evidence
+    }
+    private var outcome: String {
         if stage == "reply" { return service == nil ? "Получены первые данные" : "Получены данные, доставка уведомления не подтверждена" }
         if stage == "capacity" { return "Достигнут лимит одновременных соединений" }
         if stage == "inspect" { return "Не удалось прочитать начало запроса" }
@@ -95,7 +102,11 @@ extension RouteStatus.Event {
         case "refused": return "Соединение отклонено"
         case "reset": return "Соединение сброшено"
         case "denied": return "Система запретила сетевой доступ"
-        case "closed": return "Соединение закрыто до получения ответа"
+        case "closed": return "Соединение закрыто"
+        case "aborted": return "Соединение прервано"
+        case "cancelled": return "Операция отменена"
+        case "endpoint-closed": return "Локальный сокет закрыт"
+        case "pipe": return "Канал передачи закрыт"
         case "nxdomain": return "NXDOMAIN · DNS не нашёл домен"
         case "servfail": return "SERVFAIL · DNS не смог обработать запрос"
         case "refused-dns": return "REFUSED · DNS отклонил запрос"

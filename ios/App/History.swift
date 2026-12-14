@@ -94,6 +94,7 @@ struct History:View {
         let events = m.library.history.filter {$0.matches(filter,connection:connection)}
         NavigationStack {
             List {
+                NovaListHeading("Журнал")
                 Section {
                     Picker("Сеть",selection:$connection) {
                         Text("Все сети").tag(nil as JournalNetwork?)
@@ -118,7 +119,7 @@ struct History:View {
                         Button("Удалить",role:.destructive){m.library.history.removeAll{$0.id == e.id};m.save()}
                     }
                 }
-            }.navigationTitle("Журнал").searchable(text:$filter,prompt:"Сервер, сеть, этап или результат")
+            }.novaPageNavigation("Журнал").searchable(text:$filter,prompt:"Сервер, сеть, этап или результат")
             .toolbar {
                 ToolbarItem(placement:.navigationBarTrailing) {
                     Button(role:.destructive) {clear = true} label:{ Image(systemName:"trash").foregroundStyle(.red) }
@@ -138,6 +139,7 @@ struct ExportPreview: View {
     var body: some View {
         let report = Journal.report(entries,json:machine)
         VStack {
+            NovaPageHeading("Экспорт")
             Picker("Формат",selection:$machine) {
                 Text("TXT").tag(false)
                 Text("JSONL").tag(true)
@@ -148,6 +150,6 @@ struct ExportPreview: View {
                 Spacer()
                 ShareLink(item:report) {Label("Поделиться",systemImage:"square.and.arrow.up")}
             }
-        }.padding().navigationTitle("Экспорт")
+        }.padding().novaPageNavigation("Экспорт")
     }
 }

@@ -71,6 +71,9 @@ import Foundation
         let push = try JSONDecoder().decode(RouteStatus.Event.self, from: Data(#"{"id":7,"address":"2001:db8::1","service":"courier","host":"courier.push.apple.com","port":443,"link":"wifi","stage":"reply","transport":"TCP","route":"vpn","reason":"ip","failed":false}"#.utf8))
         let copy = RouteReportText.make([push], version: "test")
         precondition(copy.contains("IP назначения 2001:db8::1") && copy.contains("APNs · courier") && copy.contains("доставка уведомления не подтверждена"))
+        let received = try JSONDecoder().decode(RouteStatus.Event.self, from: Data(#"{"id":8,"transport":"TCP","route":"vpn","reason":"domain","stage":"download","detail":"pipe","failed":true,"replySeen":true}"#.utf8))
+        let transfer = RouteReportText.make([received], version: "test")
+        precondition(transfer.contains("От ядра VPN к приложению") && transfer.contains("Получены данные до ошибки") && transfer.contains("Канал передачи закрыт"))
         print("Route journal order, names, IP, APNs and filtering OK")
         print("Offline Jeton, edits, empty lists, lease, cancellation, rollback and activation OK")
     }

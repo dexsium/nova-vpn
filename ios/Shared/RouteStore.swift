@@ -33,6 +33,7 @@ struct RouteStatus: Decodable, Sendable {
         let detail: String?
         let family: String?
         let bound: Bool?
+        let replySeen: Bool?
     }
     let version: Int64
     let enabled: Bool
