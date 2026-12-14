@@ -103,7 +103,7 @@ enum ShopFailure:LocalizedError {
     }()
     static func message(_ error:Error) -> String {
         if let failure = error as? ShopFailure {return failure.localizedDescription}
-        if error is URLError {return "Не удалось связаться с магазином. Сохранённые серверы доступны без входа."}
+        if let network = error as? URLError {return Cabinet.ProfileNetwork.message(network.code)}
         if error is LAError {return "Подтвердите личность на iPhone."}
         return ShopFailure.invalid.localizedDescription
     }
@@ -126,7 +126,23 @@ enum ShopFailure:LocalizedError {
             r.setValue("application/json",forHTTPHeaderField:"Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject:data)
         }
-        let (bytes,response) = try await (upload == nil ? session : mediaSession).bytes(for:r,delegate:NoRedirect())
+        let gen = generation
+        do {
+            return try await send(r,using:upload == nil ? session : mediaSession)
+        } catch let error as URLError {
+            guard Cabinet.ProfileNetwork.mayRetry(path,verb:verb,after:error.code) else {throw error}
+            try await Task.sleep(nanoseconds:1_000_000_000)
+            guard generation == gen,!locked,foreground else {throw error}
+            try Task.checkCancellation()
+            // A network change can leave the old session with a stale pooled connection.
+            let fresh = URLSession(configuration:session.configuration)
+            defer {fresh.finishTasksAndInvalidate()}
+            return try await send(r,using:fresh)
+        }
+    }
+
+    private func send(_ r:URLRequest,using session:URLSession) async throws -> (Int,Data) {
+        let (bytes,response) = try await session.bytes(for:r,delegate:NoRedirect())
         guard let http = response as? HTTPURLResponse,http.url?.host == Cabinet.home.host,
               http.expectedContentLength < 4_194_304 else {throw ShopFailure.invalid}
         var body = Data()

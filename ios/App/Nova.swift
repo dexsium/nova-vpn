@@ -90,8 +90,11 @@ struct Root: View {
                     while !Task.isCancelled {
                         await shop.registerPush()
                         await shop.pollSupport()
-                        do {try await Task.sleep(nanoseconds:45_000_000_000)}
-                        catch {return}
+                        do {
+                            try await Task.sleep(nanoseconds:15_000_000_000)
+                            if !alerts.remoteReady {await shop.registerPush()}
+                            try await Task.sleep(nanoseconds:30_000_000_000)
+                        } catch {return}
                     }
                 }
                 .onAppear {openNotification()}

@@ -177,6 +177,7 @@ extension Bundle {
 }
 
 struct Settings:View {
+    @EnvironmentObject private var shop:Shop
     @Environment(\.openURL) private var openURL
     @ObservedObject private var alerts = NovaAlerts.shared
     @EnvironmentObject var m:Model
@@ -203,7 +204,21 @@ struct Settings:View {
                     }
                 }
                 if alerts.permission == .authorized || alerts.permission == .provisional {
-                    LabeledContent("Ответы поддержки",value:alerts.remoteReady ? "Push подключены" : "Проверка в Nova")
+                    if shop.profile == nil || shop.locked {
+                        LabeledContent("Ответы поддержки",value:"Откройте профиль")
+                    } else {
+                        LabeledContent("Ответы поддержки",value:alerts.status.title)
+                        if let detail = alerts.status.detail {
+                            Text(detail).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if !alerts.remoteReady {
+                            Button {
+                                Task {await shop.registerPush(force:true)}
+                            } label:{
+                                Label("Повторить регистрацию push",systemImage:"arrow.clockwise")
+                            }.disabled(alerts.status.busy || shop.changing)
+                        }
+                    }
                 }
             } footer:{
                 Text("Nova напоминает об окончании подписки за 7, 3 и 1 день. Для push нужен вход в профиль. Если push недоступны, Nova проверяет ответы в приложении и при фоновом обновлении iOS. Защищённый профиль нужно разблокировать для просмотра.")

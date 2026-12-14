@@ -44,23 +44,54 @@ struct ReminderPlan:Equatable {
     @Published var target:Target?
     @Published private(set) var token:String?
     @Published private(set) var incoming = UUID()
-    @Published var remoteReady = false
+    @Published var status = Cabinet.PushStatus.idle
+    var remoteReady:Bool {status == .registered}
     private var acceptingToken = false
     private var lastRegistration = Date.distantPast
+    private var waitForApple:Task<Void,Never>?
+
+    func requestToken(force:Bool = false) {
+        guard permission == .authorized || permission == .provisional || permission == .ephemeral,
+              UIApplication.shared.applicationState == .active,
+              force || Date().timeIntervalSince(lastRegistration) >= 30 else {return}
+        lastRegistration = Date()
+        acceptingToken = true
+        waitForApple?.cancel()
+        if token == nil {
+            status = .waiting
+            waitForApple = Task {
+                do {try await Task.sleep(nanoseconds:15_000_000_000)}
+                catch {return}
+                if status == .waiting {status = .delayed}
+            }
+        }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
 
     func receivedToken(_ data:Data) {
         guard acceptingToken,!data.isEmpty else {return}
+        waitForApple?.cancel()
         let value = data.map{String(format:"%02x",$0)}.joined()
-        if token != value {remoteReady = false;token = value}
+        if token != value {
+            status = .received
+            token = value
+        }
     }
-    func registrationFailed() {
+    func registrationFailed(_ error:Error) {
+        guard acceptingToken else {return}
+        waitForApple?.cancel()
         token = nil
-        remoteReady = false
+        status = .appleError(error as NSError)
     }
-    func endSession() {
+    private func stopRegistration() {
+        waitForApple?.cancel()
         acceptingToken = false
         lastRegistration = .distantPast
-        registrationFailed()
+        token = nil
+        status = .idle
+    }
+    func endSession() {
+        stopRegistration()
         target = nil
         UIApplication.shared.unregisterForRemoteNotifications()
         Task {
@@ -123,12 +154,11 @@ struct ReminderPlan:Equatable {
         }
         guard token == revision,!Task.isCancelled else {return}
         permission = state
-        guard state == .authorized || state == .provisional || state == .ephemeral else {return}
-        if plan.hasAccount && Date().timeIntervalSince(lastRegistration) > 60 {
-            lastRegistration = Date()
-            acceptingToken = true
-            UIApplication.shared.registerForRemoteNotifications()
+        guard state == .authorized || state == .provisional || state == .ephemeral else {
+            stopRegistration()
+            return
         }
+        if plan.hasAccount {requestToken()}
         let pending = await center.pendingNotificationRequests()
         guard token == revision,!Task.isCancelled else {return}
         let managed = pending.filter{$0.identifier.hasPrefix("expiry.") &&
