@@ -7,7 +7,7 @@ version="$(awk '$1 == "MARKETING_VERSION:" {print $2}' ios/project.yml)"
 root="$PWD"
 mkdir -p Builds
 check="$(mktemp -d)"
-swiftc ios/Shared/RouteStore.swift scripts/route-check.swift -o "$check/check-routes"
+swiftc ios/Shared/RouteStore.swift ios/App/RouteReportText.swift scripts/route-check.swift -o "$check/check-routes"
 "$check/check-routes"
 cd ios
 swift ../scripts/icon.swift

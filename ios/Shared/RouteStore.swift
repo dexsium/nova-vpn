@@ -11,6 +11,12 @@ struct VPNRules: Codable, Equatable, Sendable {
 struct RouteStatus: Decodable, Sendable {
     struct Event: Decodable, Sendable {
         let route, reason, transport: String
+        let id: UInt64
+        let flow: UInt64?
+        let time, ms, version: Int64?
+        let port: Int?
+        let enabled: Bool?
+        let host, link, stage, request, address, service: String?
         let failed: Bool
         let detail: String?
         let family: String?

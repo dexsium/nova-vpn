@@ -39,6 +39,23 @@ import Foundation
             } catch { precondition(step < 3) }
             try reopen(step == 3 ? update : model)
         }
+        let demo = #"""
+        {"version":2,"enabled":true,"events":[
+          {"id":2,"address":"192.0.2.53","flow":9,"time":1800000000900,"ms":100,"version":2,"enabled":true,"port":53,"link":"cellular","host":"shop.example.net","route":"direct","reason":"network-dns","transport":"DNS/TCP","stage":"dns","request":"A","failed":false},
+          {"id":1,"flow":9,"time":1800000000800,"ms":800,"version":2,"enabled":true,"port":53,"link":"cellular","host":"shop.example.net","route":"direct","reason":"network-dns","transport":"DNS/UDP","stage":"read","request":"A","detail":"timeout","failed":true}
+        ]}
+        """#
+        let log = try JSONDecoder().decode(RouteStatus.self, from: Data(demo.utf8))
+        let report = RouteReportText.make(log.events, version: "test")
+        precondition(report.contains("DNS-сервер 192.0.2.53") && report.contains("shop.example.net") && report.contains("Сотовая сеть") && report.contains("800 мс"))
+        precondition(report.range(of: "DNS/UDP")!.lowerBound < report.range(of: "DNS/TCP")!.lowerBound)
+        let errors = RouteReportText.make(log.events.filter(\.failed), version: "test")
+        precondition(errors.contains("shop.example.net") && !errors.contains("DNS/TCP") && errors.contains("Истекло время ожидания"))
+        precondition(RouteReportText.make([], version: "test").isEmpty)
+        let push = try JSONDecoder().decode(RouteStatus.Event.self, from: Data(#"{"id":7,"address":"2001:db8::1","service":"courier","host":"courier.push.apple.com","port":443,"link":"wifi","stage":"reply","transport":"TCP","route":"vpn","reason":"ip","failed":false}"#.utf8))
+        let copy = RouteReportText.make([push], version: "test")
+        precondition(copy.contains("IP назначения 2001:db8::1") && copy.contains("APNs · courier") && copy.contains("доставка уведомления не подтверждена"))
+        print("Route journal order, names, IP, APNs and filtering OK")
         print("Offline Jeton, edits, empty lists, lease, cancellation, rollback and activation OK")
     }
 }

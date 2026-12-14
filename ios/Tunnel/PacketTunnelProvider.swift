@@ -16,9 +16,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let watcher = NWPathMonitor()
             watcher.pathUpdateHandler = { [weak self, weak core] path in
                 guard let self, let core, self.engine === core else { return }
-                let physical = path.availableInterfaces.filter {
+                let interfaces = path.availableInterfaces.filter {
                     ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet) && path.usesInterfaceType($0.type)
-                }.map { $0.index }
+                }
+                let physical = interfaces.map { $0.index }
+                if path.status != .satisfied { core.setRouteNetwork(4) }
+                else {
+                    switch interfaces.first?.type {
+                    case .wifi: core.setRouteNetwork(1)
+                    case .cellular: core.setRouteNetwork(2)
+                    case .wiredEthernet: core.setRouteNetwork(3)
+                    default: core.setRouteNetwork(0)
+                    }
+                }
                 // Follow the physical path selected by iOS, not a tunnel interface.
                 core.setPhysicalInterface(physical.first ?? 0)
                 if let last = self.previousPath, last != physical {
@@ -133,6 +143,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        if messageData.first == 6 {
+            guard messageData.count == 2, let action = messageData.last, action <= 2 else {
+                completionHandler?(nil)
+                return
+            }
+            queue.async { completionHandler?(self.engine?.routeJournal(Int(action))) }
+            return
+        }
         if messageData.first == 4 || messageData.first == 5 {
             queue.async {
                 guard let engine = self.engine else { completionHandler?(nil); return }

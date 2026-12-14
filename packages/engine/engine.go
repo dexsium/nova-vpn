@@ -119,13 +119,20 @@ func Start(config []byte) (*Tunnel, error) {
 }
 func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bool) {
 	defer local.Close()
+	g := t.generation()
+	transport := "TCP"
+	if datagram {
+		transport = "UDP"
+	}
 	select {
 	case t.slots <- struct{}{}:
 		defer func() { <-t.slots }()
 	default:
+		d := decision{Transport: transport, Route: "blocked", Stage: "capacity", Failed: true}
+		t.begin(&d, id.LocalPort, "")
+		t.record(g, d)
 		return
 	}
-	g := t.generation()
 	ctx, cancel := context.WithCancel(g.ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { local.Close() })
@@ -138,22 +145,22 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 		t.relayDNS(g, local, ip, id.LocalPort, datagram)
 		return
 	}
-	transport := "TCP"
-	if datagram {
-		transport = "UDP"
-	}
 	var host string
 	var prefix [][]byte
 	var e error
 	if g.Enabled && g.HasNames() && !g.IP(ip) {
 		host, prefix, e = inspect(local, datagram)
 		if e != nil {
-			t.record(g, decision{Route: "blocked", Reason: "unknown", Transport: transport, Failed: true})
+			d := decision{Route: "blocked", Reason: "unknown", Transport: transport, Failed: true, Stage: "inspect", Family: addressFamily(ip), Address: ip.String()}
+			t.begin(&d, id.LocalPort, "")
+			t.record(g, d)
 			return
 		}
 	}
 	d := choose(g.Rules, ip, host, transport)
-	remote, e := t.connect(ctx, g, ip, id.LocalPort, datagram, d)
+	t.begin(&d, id.LocalPort, host)
+	d.Request = requestKind(prefix, datagram, host)
+	remote, e := t.connect(ctx, g, ip, id.LocalPort, datagram, &d)
 	if e != nil {
 		return
 	}
@@ -165,8 +172,7 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			return
 		}
 		if _, e = remote.Write(p); e != nil {
-			d.Failed = true
-			t.record(g, d)
+			t.failed(g, d, "send", e)
 			return
 		}
 	}
@@ -174,23 +180,42 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	copyStream := func(to, from net.Conn) {
 		defer func() { done <- struct{}{} }()
 		if !datagram {
-			n, err := io.Copy(to, from)
-			if to == local && n == 0 && ctx.Err() == nil && (err != nil || len(prefix) > 0 || d.Reason == "ip") {
-				failed := d
-				failed.Failed = true
-				failed.Detail = failureKind(err)
-				t.record(g, failed)
+			var source io.Reader = from
+			if from == local && len(prefix) == 0 {
+				source = &firstRead{Reader: from, note: func(b []byte) { t.observeFirst(g, d, b, false) }}
+			}
+			if from == remote && (d.Port == 5223 || d.Port == 443 || pushService(d) != "") {
+				source = &firstRead{Reader: from, note: func(_ []byte) { reply := d; reply.Stage = "reply"; t.record(g, reply) }}
+			}
+			n, err := io.Copy(to, source)
+			if ctx.Err() == nil {
+				if to == local && n == 0 && (err != nil || len(prefix) > 0 || d.Reason == "ip") {
+					t.failed(g, d, "read", err)
+				} else if err != nil && !errors.Is(err, net.ErrClosed) {
+					t.failed(g, d, "relay", err)
+				}
 			}
 			return
 		}
+		pending := from == local && len(prefix) == 0
 		b := make([]byte, 65535)
 		for {
 			local.SetReadDeadline(time.Now().Add(90 * time.Second))
 			n, e := from.Read(b)
 			if e != nil {
+				if from == remote && ctx.Err() == nil && !errors.Is(e, net.ErrClosed) {
+					t.failed(g, d, "read", e)
+				}
 				return
 			}
+			if pending {
+				pending = false
+				t.observeFirst(g, d, b[:n], true)
+			}
 			if _, e = to.Write(b[:n]); e != nil {
+				if ctx.Err() == nil && !errors.Is(e, net.ErrClosed) {
+					t.failed(g, d, "relay", e)
+				}
 				return
 			}
 		}

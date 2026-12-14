@@ -256,37 +256,13 @@ struct RouteDiagnostics: View {
     @EnvironmentObject private var m: Model
     @State private var snapshot: RouteStatus?
 
-    private func problem(_ event: RouteStatus.Event) -> String {
-        switch event.detail {
-        case "timeout": return "Время ожидания истекло"
-        case "route": return "Нет маршрута"
-        case "interface": return "Сеть недоступна"
-        case "refused": return "Соединение отклонено"
-        case "reset": return "Соединение сброшено"
-        case "denied": return "Доступ к сети запрещён"
-        default: return event.transport.hasPrefix("DNS/") ? "Ошибка DNS" : "Ошибка соединения"
-        }
-    }
-    private func reason(_ value: String) -> String {
-        switch value {
-        case "domain": return "Домен"
-        case "ip": return "IP"
-        case "all": return "Весь трафик"
-        case "default": return "Вне списка"
-        case "network-dns": return "DNS сети"
-        case "nova-dns": return "DNS Nova"
-        default: return "Имя не определено"
-        }
-    }
-    private func route(_ value: String) -> String {
-        switch value {
-        case "vpn": return "VPN"
-        case "direct": return "Напрямую"
-        default: return "Остановлено"
-        }
-    }
     var body: some View {
         Section {
+            NavigationLink {
+                RoutingJournalView()
+            } label: {
+                Label("Журнал маршрутизации", systemImage: "list.bullet.rectangle")
+            }
             if m.status == .connected, let status = snapshot {
                 LabeledContent("Версия правил", value: String(status.version))
                 if status.events.isEmpty { Text("Ожидание соединений").foregroundStyle(.secondary) }
@@ -294,17 +270,17 @@ struct RouteDiagnostics: View {
                     let event = status.events[index]
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(route(event.route)).foregroundStyle(event.route == "vpn" ? Color.novaMint : Color.primary)
+                            Text(event.routeLabel).foregroundStyle(event.route == "vpn" ? Color.novaMint : Color.primary)
                             if event.failed {
-                                Text(problem(event))
+                                Text(event.result)
                                     .font(.caption).foregroundStyle(.orange)
                             } else if event.transport.hasPrefix("DNS/") {
-                                Text("Получен ответ DNS").font(.caption).foregroundStyle(.secondary)
+                                Text(event.result).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
                         VStack(alignment: .trailing) {
-                            Text(event.transport + " · " + reason(event.reason)).font(.subheadline)
+                            Text(event.transport + " · " + event.why).font(.subheadline)
                             if let family = event.family {
                                 Text(event.bound == true ? family + " · интерфейс сети" : family)
                                     .font(.caption).foregroundStyle(.secondary)
@@ -317,7 +293,7 @@ struct RouteDiagnostics: View {
                     .foregroundStyle(.secondary)
             }
         } header: { Text("Маршрутизация") } footer: {
-            Text("Последние решения ядра, новые сверху. Выбор пути не подтверждает доставку. Адреса и содержимое запросов не сохраняются.")
+            Text("Последние решения ядра, новые сверху. Выбор пути не подтверждает доставку. Имена видимых сайтов хранятся только в журнале текущего подключения.")
         }
         .task(id: m.status.rawValue) {
             snapshot = nil

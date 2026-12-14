@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -34,9 +33,25 @@ type routeState struct {
 	sync.Mutex
 	current *generation
 	next    *policy.Rules
-	recent  []decision
+	log     routeJournal
 }
 type decision struct {
+	Address string `json:"address,omitempty"`
+	Service string `json:"service,omitempty"`
+	started time.Time
+	epoch   uint64
+	ID      uint64 `json:"id"`
+	Flow    uint64 `json:"flow"`
+	Time    int64  `json:"time"`
+	MS      int64  `json:"ms"`
+	Port    uint16 `json:"port"`
+	Version int64  `json:"version"`
+	Enabled bool   `json:"enabled"`
+	Host    string `json:"host"`
+	Link    string `json:"link"`
+	Stage   string `json:"stage"`
+	Request string `json:"request"`
+
 	Family string `json:"family,omitempty"`
 	Bound  bool   `json:"bound,omitempty"`
 
@@ -84,7 +99,6 @@ func (t *Tunnel) CommitRules(version int64) bool {
 	ctx, cancel := context.WithCancel(t.ctx)
 	s.current = &generation{s.next, ctx, cancel}
 	s.next = nil
-	s.recent = nil
 	// Invalidate existing sockets too, including direct UDP flows.
 	if prev != nil {
 		prev.cancel()
@@ -92,38 +106,10 @@ func (t *Tunnel) CommitRules(version int64) bool {
 	return true
 }
 
-func (t *Tunnel) RouteStatus() []byte {
-	s := &t.routes
-	s.Lock()
-	defer s.Unlock()
-	var status struct {
-		Version int64      `json:"version"`
-		Enabled bool       `json:"enabled"`
-		Events  []decision `json:"events"`
-	}
-	if s.current != nil {
-		status.Version = s.current.Version
-		status.Enabled = s.current.Enabled
-	}
-	status.Events = append([]decision{}, s.recent...)
-	data, _ := json.Marshal(status)
-	return data
-}
-func (t *Tunnel) record(g *generation, d decision) {
-	s := &t.routes
-	s.Lock()
-	defer s.Unlock()
-	if g != s.current {
-		return
-	}
-	s.recent = append([]decision{d}, s.recent...)
-	if len(s.recent) > 8 {
-		s.recent = s.recent[:8]
-	}
-}
 func choose(r *policy.Rules, ip netip.Addr, name, transport string) decision {
 	d := decision{Route: "vpn", Transport: transport}
 	d.Family = addressFamily(ip)
+	d.Address = ip.String()
 	switch {
 	case !r.Enabled:
 		d.Reason = "all"
@@ -140,7 +126,7 @@ func choose(r *policy.Rules, ip netip.Addr, name, transport string) decision {
 
 // Only ordinary packetFlow traffic passes here. The selected outbound's own
 // sockets and the existing diagnostic connection never re-enter this selector.
-func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port uint16, udp bool, d decision) (net.Conn, error) {
+func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port uint16, udp bool, d *decision) (net.Conn, error) {
 	network := "tcp"
 	if udp {
 		network = "udp"
@@ -170,11 +156,12 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 			c, err = core.Dial(ctx, t.core, dst)
 		}
 	}
+	d.Stage = "dial"
 	d.Failed = err != nil
 	d.Detail = failureKind(err)
 	// A DNS socket alone doesn't tell us whether the resolver replied.
 	if !strings.HasPrefix(d.Transport, "DNS/") {
-		t.record(g, d)
+		t.record(g, *d)
 	}
 	return c, err
 }
@@ -349,6 +336,8 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 		return true
 	}
 	d := choose(g.Rules, ip, q.Name.String(), transport)
+	t.begin(&d, port, q.Name.String())
+	d.Request = dnsKind(q)
 	servers := t.dnsServers(g, ip, port, d)
 	direct := d.Route == "direct" && port == 53 && (ip == novaDNS4 || ip == novaDNS6)
 	for _, server := range servers {
@@ -357,6 +346,7 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 		}
 		attempt := d
 		attempt.Family = addressFamily(server)
+		attempt.Address = server.String()
 		attempt.Bound = d.Route == "direct" && t.physical.Load() > 0
 		if direct {
 			attempt.Reason = "nova-dns"
@@ -368,16 +358,14 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 		if direct {
 			wait = 800 * time.Millisecond
 		}
-		reply, err := t.exchangeDNS(g, server, port, udp, b, attempt, wait)
-		if err == nil && validDNS(reply, udp, header.ID, q) {
-			t.record(g, attempt)
-			_, err = c.Write(reply)
+		reply, ok := t.dnsAttempt(g, server, port, udp, b, attempt, wait, header.ID, q)
+		if ok {
+			_, err := c.Write(reply)
+			if err != nil {
+				t.failed(g, attempt, "deliver", err)
+			}
 			return err == nil
 		}
-		failed := attempt
-		failed.Detail = failureKind(err)
-		failed.Failed = true
-		t.record(g, failed)
 		if !direct || !udp || g.ctx.Err() != nil {
 			continue
 		}
@@ -387,14 +375,11 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 		frame := make([]byte, len(query)+2)
 		binary.BigEndian.PutUint16(frame, uint16(len(query)))
 		copy(frame[2:], query)
-		answer, err := t.exchangeDNS(g, server, port, false, frame, attempt, 900*time.Millisecond)
-		if err != nil || !validDNS(answer, false, header.ID, q) {
-			attempt.Failed = true
-			attempt.Detail = failureKind(err)
-			t.record(g, attempt)
+		answer, ok := t.dnsAttempt(g, server, port, false, frame, attempt, 900*time.Millisecond, header.ID, q)
+		if !ok {
 			continue
 		}
-		t.record(g, attempt)
+		var err error
 		payload := answer[2:]
 		if len(payload) > 512 {
 			// Return a valid truncated response. The stub can repeat over TCP.
@@ -405,24 +390,44 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 			}
 		}
 		_, err = c.Write(payload)
+		if err != nil {
+			t.failed(g, attempt, "deliver", err)
+		}
 		return err == nil
 	}
 	return true
 }
-func (t *Tunnel) exchangeDNS(g *generation, ip netip.Addr, port uint16, udp bool, b []byte, d decision, timeout time.Duration) ([]byte, error) {
+func (t *Tunnel) dnsAttempt(g *generation, ip netip.Addr, port uint16, udp bool, b []byte, d decision, timeout time.Duration, id uint16, q dnsmessage.Question) ([]byte, bool) {
+	d.started = time.Now()
 	ctx, cancel := context.WithTimeout(g.ctx, timeout)
 	defer cancel()
-	conn, e := t.connect(ctx, g, ip, port, udp, d)
+	fail := func(stage string, err error) ([]byte, bool) {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		t.failed(g, d, stage, err)
+		return nil, false
+	}
+	conn, e := t.connect(ctx, g, ip, port, udp, &d)
 	if e != nil {
-		return nil, e
+		return fail("dial", e)
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	if _, e = conn.Write(b); e != nil {
-		return nil, e
+		return fail("send", e)
 	}
-	return dnsFrame(conn, udp)
+	reply, e := dnsFrame(conn, udp)
+	if e != nil {
+		return fail("read", e)
+	}
+	ok, detail := dnsResult(reply, udp, id, q)
+	d.Stage = "dns"
+	d.Detail = detail
+	d.Failed = !ok || detail == "nxdomain" || strings.HasPrefix(detail, "rcode-")
+	t.record(g, d)
+	return reply, ok
 }
 
 // Only the resolvers installed by Nova are eligible. Never redirect queries
@@ -450,19 +455,8 @@ func (t *Tunnel) dnsServers(g *generation, ip netip.Addr, port uint16, d decisio
 }
 
 func validDNS(reply []byte, udp bool, id uint16, question dnsmessage.Question) bool {
-	if !udp {
-		if len(reply) < 2 {
-			return false
-		}
-		reply = reply[2:]
-	}
-	var p dnsmessage.Parser
-	h, e := p.Start(reply)
-	if e != nil || !h.Response || h.ID != id || h.RCode == dnsmessage.RCodeServerFailure || h.RCode == dnsmessage.RCodeRefused {
-		return false
-	}
-	got, e := p.Question()
-	return e == nil && got.Type == question.Type && got.Class == question.Class && strings.EqualFold(got.Name.String(), question.Name.String())
+	ok, _ := dnsResult(reply, udp, id, question)
+	return ok
 }
 
 // RefreshResolvers drops stale Wi-Fi DNS when the underlying interface changes.

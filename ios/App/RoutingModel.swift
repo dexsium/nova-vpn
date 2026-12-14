@@ -87,6 +87,12 @@ struct RouteReport: Decodable, Sendable {
         return try? JSONDecoder().decode(RouteStatus.self, from: data)
     }
 
+    func journal(_ m: Model, action: Int) async -> RouteStatus? {
+        guard (0...2).contains(action), let session = m.manager?.connection as? NETunnelProviderSession,
+              session.status == .connected else { return nil }
+        return await send(Data([6, UInt8(action)]), to: session)
+    }
+
     func status(_ m: Model) async -> RouteStatus? {
         guard let session = m.manager?.connection as? NETunnelProviderSession,
               session.status == .connected else { confirmed = nil; return nil }
