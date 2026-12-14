@@ -202,8 +202,11 @@ struct Settings:View {
                         Image(systemName:"chevron.right").font(.caption)
                     }
                 }
+                if alerts.permission == .authorized || alerts.permission == .provisional {
+                    LabeledContent("Ответы поддержки",value:alerts.remoteReady ? "Push подключены" : "Проверка в Nova")
+                }
             } footer:{
-                Text("Nova напоминает об окончании подписки за 7, 3 и 1 день. Ответы поддержки проверяются в приложении и при фоновом обновлении iOS. Защищённый профиль нужно разблокировать.")
+                Text("Nova напоминает об окончании подписки за 7, 3 и 1 день. Для push нужен вход в профиль. Если push недоступны, Nova проверяет ответы в приложении и при фоновом обновлении iOS. Защищённый профиль нужно разблокировать для просмотра.")
             }
             Section("Установленная версия") {
                 LabeledContent("Nova VPN",value:Bundle.main.novaVersion)

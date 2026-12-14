@@ -44,6 +44,7 @@ extension Cabinet {
             return kind.contains("reply") || kind.contains("answer") || kind.contains("message")
         }
     }
+    public struct PushReceipt:Decodable {public let success:Bool}
     public struct TicketRead:Decodable {public let success:Bool}
 }
 

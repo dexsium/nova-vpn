@@ -42,6 +42,34 @@ struct ReminderPlan:Equatable {
     private let center = UNUserNotificationCenter.current()
     enum Target:Equatable {case expiry, support(String,Int)}
     @Published var target:Target?
+    @Published private(set) var token:String?
+    @Published private(set) var incoming = UUID()
+    @Published var remoteReady = false
+    private var acceptingToken = false
+    private var lastRegistration = Date.distantPast
+
+    func receivedToken(_ data:Data) {
+        guard acceptingToken,!data.isEmpty else {return}
+        let value = data.map{String(format:"%02x",$0)}.joined()
+        if token != value {remoteReady = false;token = value}
+    }
+    func registrationFailed() {
+        token = nil
+        remoteReady = false
+    }
+    func endSession() {
+        acceptingToken = false
+        lastRegistration = .distantPast
+        registrationFailed()
+        target = nil
+        UIApplication.shared.unregisterForRemoteNotifications()
+        Task {
+            let delivered = await center.deliveredNotifications()
+            center.removeDeliveredNotifications(withIdentifiers:delivered.filter {
+                $0.request.trigger is UNPushNotificationTrigger
+            }.map{ $0.request.identifier })
+        }
+    }
     @Published private(set) var permission:UNAuthorizationStatus = .notDetermined
     private var permissionRequest:Task<Void,Never>?
     private var revision = 0
@@ -52,11 +80,24 @@ struct ReminderPlan:Equatable {
     func start() {center.delegate = self}
     nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,
             willPresent notification:UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner,.list,.sound]
+        if notification.request.trigger is UNPushNotificationTrigger {
+            await MainActor.run {self.incoming = UUID()}
+        }
+        return [.banner,.list,.sound]
     }
     nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,
             didReceive response:UNNotificationResponse) async {
-        let id = response.notification.request.identifier
+        let request = response.notification.request
+        let payload = request.content.userInfo
+        if request.trigger is UNPushNotificationTrigger,
+           let owner = payload["nova_owner"] as? String,let ticket = payload["nova_ticket"] as? Int,ticket > 0 {
+            await MainActor.run {
+                self.incoming = UUID()
+                self.target = .support(owner,ticket)
+            }
+            return
+        }
+        let id = request.identifier
         await MainActor.run {
             if id.hasPrefix("expiry.") {self.target = .expiry}
             let parts = id.split(separator:".")
@@ -83,6 +124,11 @@ struct ReminderPlan:Equatable {
         guard token == revision,!Task.isCancelled else {return}
         permission = state
         guard state == .authorized || state == .provisional || state == .ephemeral else {return}
+        if plan.hasAccount && Date().timeIntervalSince(lastRegistration) > 60 {
+            lastRegistration = Date()
+            acceptingToken = true
+            UIApplication.shared.registerForRemoteNotifications()
+        }
         let pending = await center.pendingNotificationRequests()
         guard token == revision,!Task.isCancelled else {return}
         let managed = pending.filter{$0.identifier.hasPrefix("expiry.") &&
@@ -124,6 +170,14 @@ struct ReminderPlan:Equatable {
         let ids = tickets.map{"support.\(owner).\($0)"}
         center.removeDeliveredNotifications(withIdentifiers:ids)
         center.removePendingNotificationRequests(withIdentifiers:ids)
+        guard !tickets.isEmpty else {return}
+        Task {
+            let delivered = await center.deliveredNotifications()
+            center.removeDeliveredNotifications(withIdentifiers:delivered.filter {
+                let info = $0.request.content.userInfo
+                return info["nova_owner"] as? String == owner && tickets.contains(info["nova_ticket"] as? Int ?? -1)
+            }.map{$0.request.identifier})
+        }
     }
     func scheduleCheck() {
         let request = BGAppRefreshTaskRequest(identifier:Self.refreshID)

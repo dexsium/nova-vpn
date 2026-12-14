@@ -548,6 +548,11 @@ enum ShopFailure:LocalizedError {
     @Published private(set) var inbox = SupportInbox()
     private var inboxOwner:String?
     private var pollingSupport = false
+    var pushOwner:String?
+    var pushToken:String?
+    var pushBusy = false
+    var retryPushAfter = Date.distantPast
+    var refreshPushAfter = Date.distantPast
     private var reading = Set<Int>()
 
     private func persistInbox(_ owner:String) {
@@ -596,7 +601,7 @@ enum ShopFailure:LocalizedError {
                 persistInbox(owner)
                 NovaAlerts.shared.clearSupport(previous.subtracting(next.unread.keys),owner:owner)
             }
-            if !fresh.isEmpty {
+            if !fresh.isEmpty && !NovaAlerts.shared.remoteReady {
                 await NovaAlerts.shared.notify(fresh,events:events,owner:owner)
                 if gen != generation {NovaAlerts.shared.clearSupport(fresh,owner:owner)}
             }
@@ -631,7 +636,11 @@ enum ShopFailure:LocalizedError {
         }
         inboxOwner = nil
         inbox = SupportInbox()
-        NovaAlerts.shared.target = nil
+        pushOwner = nil
+        pushToken = nil
+        retryPushAfter = .distantPast
+        refreshPushAfter = .distantPast
+        NovaAlerts.shared.endSession()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:NovaAlerts.refreshID)
         renewal?.cancel()
         renewal = nil
@@ -666,6 +675,7 @@ enum ShopFailure:LocalizedError {
                     guard !m.library.records.contains(where:{$0.id == id}) else {throw ShopFailure.notice("Не удалось удалить профиль VPN.")}
                 }
             }
+            await unregisterPush()
             try StoreKey.clear()
             reset()
             if let old {

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import VisionKit
 
 @main @MainActor struct Nova: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     private let shop = Shop()
     init() {NovaAlerts.shared.start()}
     @StateObject private var model = Model()
@@ -81,15 +82,22 @@ struct Root: View {
                 .task(id:reminderPlan) {
                     if let reminderPlan {await alerts.sync(reminderPlan)}
                 }
+                .task(id:alerts.token) {
+                    if pollingUser != nil {await shop.registerPush()}
+                }
                 .task(id:pollingUser) {
                     guard pollingUser != nil else {return}
                     while !Task.isCancelled {
+                        await shop.registerPush()
                         await shop.pollSupport()
                         do {try await Task.sleep(nanoseconds:45_000_000_000)}
                         catch {return}
                     }
                 }
                 .onAppear {openNotification()}
+                .onChange(of:alerts.incoming) { _ in
+                    if pollingUser != nil {Task {await shop.pollSupport()}}
+                }
                 .onChange(of:alerts.target) { _ in openNotification() }
                 .onChange(of:shop.profileRequest) { _ in tab = 4 }
                 .onChange(of:m.revealSubscription) { id in
