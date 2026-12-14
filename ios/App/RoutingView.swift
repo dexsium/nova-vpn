@@ -256,6 +256,17 @@ struct RouteDiagnostics: View {
     @EnvironmentObject private var m: Model
     @State private var snapshot: RouteStatus?
 
+    private func problem(_ event: RouteStatus.Event) -> String {
+        switch event.detail {
+        case "timeout": return "Время ожидания истекло"
+        case "route": return "Нет маршрута"
+        case "interface": return "Сеть недоступна"
+        case "refused": return "Соединение отклонено"
+        case "reset": return "Соединение сброшено"
+        case "denied": return "Доступ к сети запрещён"
+        default: return event.transport.hasPrefix("DNS/") ? "Ошибка DNS" : "Ошибка соединения"
+        }
+    }
     private func reason(_ value: String) -> String {
         switch value {
         case "domain": return "Домен"
@@ -285,14 +296,20 @@ struct RouteDiagnostics: View {
                         VStack(alignment: .leading) {
                             Text(route(event.route)).foregroundStyle(event.route == "vpn" ? Color.novaMint : Color.primary)
                             if event.failed {
-                                Text(event.transport.hasPrefix("DNS/") ? "Ошибка DNS" : "Ошибка соединения")
+                                Text(problem(event))
                                     .font(.caption).foregroundStyle(.orange)
                             } else if event.transport.hasPrefix("DNS/") {
                                 Text("Получен ответ DNS").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
-                        Text(event.transport + " · " + reason(event.reason)).font(.subheadline)
+                        VStack(alignment: .trailing) {
+                            Text(event.transport + " · " + reason(event.reason)).font(.subheadline)
+                            if let family = event.family {
+                                Text(event.bound == true ? family + " · интерфейс сети" : family)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             } else {

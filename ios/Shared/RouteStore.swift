@@ -12,6 +12,9 @@ struct RouteStatus: Decodable, Sendable {
     struct Event: Decodable, Sendable {
         let route, reason, transport: String
         let failed: Bool
+        let detail: String?
+        let family: String?
+        let bound: Bool?
     }
     let version: Int64
     let enabled: Bool

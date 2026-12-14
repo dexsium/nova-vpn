@@ -359,3 +359,109 @@ func TestMobileDNSResponse(t *testing.T) {
 	m.Header.Response = false
 	check(false)
 }
+
+// No public DNS traffic in this test. Simulate a silent cellular resolver,
+// then an answering resolver and verify the application's original DNS ID.
+func TestMobileDNSFailover(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	slow := netip.MustParseAddr("192.0.2.53")
+	fast := netip.MustParseAddr("192.0.2.54")
+	tunnel := &Tunnel{ctx: ctx, networkDNS: []netip.Addr{slow, fast}}
+	tunnel.SetPhysicalInterface(45)
+	tunnel.dialDirect = func(ctx context.Context, network string, to netip.AddrPort, index int) (net.Conn, error) {
+		if network != "udp" || index != 45 || to.Port() != 53 {
+			return nil, net.ErrClosed
+		}
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			wire, e := dnsFrame(server, true)
+			if e != nil {
+				return
+			}
+			if to.Addr() == slow {
+				<-ctx.Done()
+				return
+			}
+			if to.Addr() == fast {
+				wire[2] |= 128
+				server.Write(wire)
+			}
+		}()
+		return client, nil
+	}
+	if !tunnel.PrepareRules([]byte(`{"version":1,"enabled":true,"domains":["example.com"],"ips":[]}`)) || !tunnel.CommitRules(1) {
+		t.Fatal("setup")
+	}
+	local, peer := net.Pipe()
+	defer peer.Close()
+	peer.SetDeadline(time.Now().Add(4 * time.Second))
+	go tunnel.relayDNS(tunnel.generation(), local, novaDNS4, 53, true)
+	defer local.Close()
+	question := dnsmessage.Question{Name: dnsmessage.MustNewName("shop.example.net."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
+	m := dnsmessage.Message{Header: dnsmessage.Header{ID: 91}, Questions: []dnsmessage.Question{question}}
+	wire, _ := m.Pack()
+	if _, e := peer.Write(wire); e != nil {
+		t.Fatal(e)
+	}
+	reply, e := dnsFrame(peer, true)
+	if e != nil || !validDNS(reply, true, 91, question) {
+		t.Fatalf("did not recover %v %s", e, tunnel.RouteStatus())
+	}
+	var status struct{ Events []decision }
+	json.Unmarshal(tunnel.RouteStatus(), &status)
+	if len(status.Events) != 3 || status.Events[0].Failed || status.Events[0].Route != "direct" || !status.Events[1].Failed || !status.Events[0].Bound {
+		t.Fatalf("wrong history %s", tunnel.RouteStatus())
+	}
+}
+
+func TestDirectDNSRetryTCP(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tunnel := &Tunnel{ctx: ctx}
+	tunnel.dialDirect = func(ctx context.Context, network string, to netip.AddrPort, index int) (net.Conn, error) {
+		if to != netip.AddrPortFrom(novaDNS4, 53) || network != "tcp" {
+			return nil, net.ErrClosed
+		}
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			frame, err := dnsFrame(server, false)
+			if err != nil {
+				return
+			}
+			frame[4] |= 128
+			server.Write(frame)
+		}()
+		return client, nil
+	}
+	if !tunnel.PrepareRules([]byte(`{"version":1,"enabled":true,"domains":["example.com"],"ips":[]}`)) || !tunnel.CommitRules(1) {
+		t.Fatal("setup")
+	}
+	local, peer := net.Pipe()
+	defer peer.Close()
+	defer local.Close()
+	peer.SetDeadline(time.Now().Add(3 * time.Second))
+	go tunnel.relayDNS(tunnel.generation(), local, novaDNS4, 53, true)
+	q := dnsmessage.Question{Name: dnsmessage.MustNewName("example.org."), Type: dnsmessage.TypeAAAA, Class: dnsmessage.ClassINET}
+	m := dnsmessage.Message{Header: dnsmessage.Header{ID: 91}, Questions: []dnsmessage.Question{q}}
+	wire, _ := m.Pack()
+	if _, err := peer.Write(wire); err != nil {
+		t.Fatal(err)
+	}
+	reply, e := dnsFrame(peer, true)
+	if e != nil || !validDNS(reply, true, 91, q) {
+		t.Fatalf("no response %v", e)
+	}
+	var status struct{ Events []decision }
+	json.Unmarshal(tunnel.RouteStatus(), &status)
+	if len(status.Events) != 2 || status.Events[0].Transport != "DNS/TCP" || status.Events[0].Failed || !status.Events[1].Failed || status.Events[1].Transport != "DNS/UDP" {
+		t.Fatal(string(tunnel.RouteStatus()))
+	}
+	for _, d := range status.Events {
+		if d.Route != "direct" {
+			t.Fatal("DNS leak")
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -44,6 +45,15 @@ func TestTCPPacketBridge(t *testing.T) {
 	tunnel, err := Start([]byte(`{"log":{"loglevel":"none"},"outbounds":[{"protocol":"freedom","settings":{"redirect":"127.0.0.1:0"}}]}`))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Feed TEST-NET packets through gVisor. Translate to the loopback echo
+	// service only at the physical socket boundary, never in the IP stack.
+	tunnel.SetPhysicalInterface(41)
+	tunnel.dialDirect = func(ctx context.Context, network string, dst netip.AddrPort, index int) (net.Conn, error) {
+		if index != 41 || dst.Addr() != netip.MustParseAddr("192.0.2.2") {
+			return nil, net.ErrClosed
+		}
+		return openDirect(ctx, network, netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), dst.Port()), 0)
 	}
 	client := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
@@ -109,8 +119,14 @@ func TestTCPPacketBridge(t *testing.T) {
 	}{
 		{"IPv4", tcpip.AddrFrom4Slice(net.ParseIP("192.0.2.1").To4()), v4},
 		{"IPv6", tcpip.AddrFrom16Slice(net.ParseIP("2001:db8::1")), v6},
+		{"DirectIPv4NoDNS", tcpip.AddrFrom4([4]byte{192, 0, 2, 2}), v4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "DirectIPv4NoDNS" {
+				if !tunnel.PrepareRules([]byte(`{"version":1,"enabled":true,"domains":["example.com"],"ips":[]}`)) || !tunnel.CommitRules(1) {
+					t.Fatal("setup")
+				}
+			}
 			dst := tcpip.FullAddress{Addr: tc.ip, Port: uint16(echo.Addr().(*net.TCPAddr).Port)}
 			for i := range 10 {
 				conn, err := gonet.DialContextTCP(ctx, client, dst, tc.proto)
@@ -125,6 +141,9 @@ func TestTCPPacketBridge(t *testing.T) {
 				}
 				reply := make([]byte, len(payload))
 				_, err = io.ReadFull(conn, reply)
+				if tc.name == "DirectIPv4NoDNS" && !bytes.Contains(tunnel.RouteStatus(), []byte("\"route\":\"direct\"")) {
+					t.Fatal("wrong route")
+				}
 				conn.Close()
 				if err != nil || !bytes.Equal(payload, reply) {
 					t.Fatalf("round %d: TCP echo mismatch (%v)", i, err)

@@ -18,7 +18,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 guard let self, let core, self.engine === core else { return }
                 let physical = path.availableInterfaces.filter {
                     ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet) && path.usesInterfaceType($0.type)
-                }.map { $0.index }.sorted()
+                }.map { $0.index }
+                // Follow the physical path selected by iOS, not a tunnel interface.
+                core.setPhysicalInterface(physical.first ?? 0)
                 if let last = self.previousPath, last != physical {
                     core.refreshResolvers()
                 }

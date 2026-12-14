@@ -37,6 +37,11 @@ type routeState struct {
 	recent  []decision
 }
 type decision struct {
+	Family string `json:"family,omitempty"`
+	Bound  bool   `json:"bound,omitempty"`
+
+	Detail string `json:"detail,omitempty"`
+
 	Route     string `json:"route"`
 	Reason    string `json:"reason"`
 	Transport string `json:"transport"`
@@ -118,6 +123,7 @@ func (t *Tunnel) record(g *generation, d decision) {
 }
 func choose(r *policy.Rules, ip netip.Addr, name, transport string) decision {
 	d := decision{Route: "vpn", Transport: transport}
+	d.Family = addressFamily(ip)
 	switch {
 	case !r.Enabled:
 		d.Reason = "all"
@@ -145,8 +151,13 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 		err = errors.New("invalid destination")
 	} else if d.Route == "direct" {
 		// Dial the packet's original IP, never a hostname supplied by the payload.
-		dialer := net.Dialer{Timeout: 12 * time.Second}
-		c, err = dialer.DialContext(ctx, network, netip.AddrPortFrom(ip, port).String())
+		dial := t.dialDirect
+		if dial == nil {
+			dial = openDirect
+		}
+		index := int(t.physical.Load())
+		d.Bound = index > 0
+		c, err = dial(ctx, network, netip.AddrPortFrom(ip, port), index)
 	} else {
 		addr := xnet.IPAddress(ip.AsSlice())
 		dst := xnet.TCPDestination(addr, xnet.Port(port))
@@ -160,6 +171,7 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 		}
 	}
 	d.Failed = err != nil
+	d.Detail = failureKind(err)
 	// A DNS socket alone doesn't tell us whether the resolver replied.
 	if !strings.HasPrefix(d.Transport, "DNS/") {
 		t.record(g, d)
@@ -295,58 +307,107 @@ func dnsFrame(c net.Conn, udp bool) ([]byte, error) {
 
 // DNS resolvers reuse a single socket for unrelated names. Select independently
 // for each question rather than pinning the first question's route.
+// iOS can send A and AAAA on one UDP socket. A lost answer must not hold
+// up every other query on that socket. Keep TCP framing ordered.
 func (t *Tunnel) relayDNS(g *generation, c net.Conn, ip netip.Addr, port uint16, udp bool) {
+	slots := make(chan struct{}, 4)
 	for g.ctx.Err() == nil {
 		c.SetReadDeadline(time.Now().Add(30 * time.Second))
 		b, e := dnsFrame(c, udp)
 		if e != nil {
 			return
 		}
-		query := b
-		transport := "DNS/UDP"
 		if !udp {
-			query = b[2:]
-			transport = "DNS/TCP"
-		}
-		var parser dnsmessage.Parser
-		header, e := parser.Start(query)
-		if e != nil || header.Response || binary.BigEndian.Uint16(query[4:]) != 1 {
-			continue
-		}
-		q, e := parser.Question()
-		if e != nil {
-			continue
-		}
-		d := choose(g.Rules, ip, q.Name.String(), transport)
-		servers := t.dnsServers(g, ip, port, d)
-		for i, server := range servers {
-			if g.ctx.Err() != nil {
+			if !t.answerDNS(g, c, ip, port, false, b) {
 				return
 			}
-			wait := 6 * time.Second
-			if i < len(servers)-1 {
-				wait = 900 * time.Millisecond
-			}
-			attempt := d
-			if server != ip {
-				attempt.Reason = "network-dns"
-			} else if d.Route == "direct" && port == 53 && (ip == novaDNS4 || ip == novaDNS6) {
-				attempt.Reason = "nova-dns"
-			}
-			reply, err := t.exchangeDNS(g, server, port, udp, b, attempt, wait)
-			if err != nil || !validDNS(reply, udp, header.ID, q) {
-				failed := attempt
-				failed.Failed = true
-				t.record(g, failed)
-				continue
-			}
-			t.record(g, attempt)
-			if _, err = c.Write(reply); err != nil {
-				return
-			}
-			break
+			continue
+		}
+		select {
+		case slots <- struct{}{}:
+			go func(packet []byte) { defer func() { <-slots }(); t.answerDNS(g, c, ip, port, true, packet) }(b)
+		case <-g.ctx.Done():
+			return
 		}
 	}
+}
+
+func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16, udp bool, b []byte) bool {
+	query := b
+	transport := "DNS/UDP"
+	if !udp {
+		query = b[2:]
+		transport = "DNS/TCP"
+	}
+	var parser dnsmessage.Parser
+	header, e := parser.Start(query)
+	if e != nil || header.Response || binary.BigEndian.Uint16(query[4:]) != 1 {
+		return true
+	}
+	q, e := parser.Question()
+	if e != nil {
+		return true
+	}
+	d := choose(g.Rules, ip, q.Name.String(), transport)
+	servers := t.dnsServers(g, ip, port, d)
+	direct := d.Route == "direct" && port == 53 && (ip == novaDNS4 || ip == novaDNS6)
+	for _, server := range servers {
+		if g.ctx.Err() != nil {
+			return false
+		}
+		attempt := d
+		attempt.Family = addressFamily(server)
+		attempt.Bound = d.Route == "direct" && t.physical.Load() > 0
+		if direct {
+			attempt.Reason = "nova-dns"
+			if server != ip {
+				attempt.Reason = "network-dns"
+			}
+		}
+		wait := 6 * time.Second
+		if direct {
+			wait = 800 * time.Millisecond
+		}
+		reply, err := t.exchangeDNS(g, server, port, udp, b, attempt, wait)
+		if err == nil && validDNS(reply, udp, header.ID, q) {
+			t.record(g, attempt)
+			_, err = c.Write(reply)
+			return err == nil
+		}
+		failed := attempt
+		failed.Detail = failureKind(err)
+		failed.Failed = true
+		t.record(g, failed)
+		if !direct || !udp || g.ctx.Err() != nil {
+			continue
+		}
+		// Some mobile paths drop UDP/53. Retry the same server over direct
+		// TCP only. Never hand a direct question to the VPN outbound.
+		attempt.Transport = "DNS/TCP"
+		frame := make([]byte, len(query)+2)
+		binary.BigEndian.PutUint16(frame, uint16(len(query)))
+		copy(frame[2:], query)
+		answer, err := t.exchangeDNS(g, server, port, false, frame, attempt, 900*time.Millisecond)
+		if err != nil || !validDNS(answer, false, header.ID, q) {
+			attempt.Failed = true
+			attempt.Detail = failureKind(err)
+			t.record(g, attempt)
+			continue
+		}
+		t.record(g, attempt)
+		payload := answer[2:]
+		if len(payload) > 512 {
+			// Return a valid truncated response. The stub can repeat over TCP.
+			msg := dnsmessage.Message{Header: dnsmessage.Header{ID: header.ID, Response: true, Truncated: true, RecursionDesired: header.RecursionDesired, RecursionAvailable: true}, Questions: []dnsmessage.Question{q}}
+			payload, err = msg.Pack()
+			if err != nil {
+				return true
+			}
+		}
+		_, err = c.Write(payload)
+		return err == nil
+	}
+	return true
 }
 func (t *Tunnel) exchangeDNS(g *generation, ip netip.Addr, port uint16, udp bool, b []byte, d decision, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(g.ctx, timeout)
@@ -410,4 +471,11 @@ func (t *Tunnel) RefreshResolvers() {
 	t.dnsMu.Lock()
 	t.networkDNS = servers
 	t.dnsMu.Unlock()
+}
+
+func addressFamily(ip netip.Addr) string {
+	if ip.Is4() {
+		return "IPv4"
+	}
+	return "IPv6"
 }

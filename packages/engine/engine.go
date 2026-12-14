@@ -25,10 +25,13 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type Tunnel struct {
+	physical   atomic.Int64
+	dialDirect directDial
 	dnsMu      sync.RWMutex
 	networkDNS []netip.Addr
 	routes     routeState
@@ -145,7 +148,7 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	if g.Enabled && g.HasNames() && !g.IP(ip) {
 		host, prefix, e = inspect(local, datagram)
 		if e != nil {
-			t.record(g, decision{"blocked", "unknown", transport, true})
+			t.record(g, decision{Route: "blocked", Reason: "unknown", Transport: transport, Failed: true})
 			return
 		}
 	}
@@ -175,6 +178,7 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			if to == local && n == 0 && ctx.Err() == nil && (err != nil || len(prefix) > 0 || d.Reason == "ip") {
 				failed := d
 				failed.Failed = true
+				failed.Detail = failureKind(err)
 				t.record(g, failed)
 			}
 			return
