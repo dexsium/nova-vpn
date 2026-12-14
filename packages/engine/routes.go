@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -159,7 +160,10 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 		}
 	}
 	d.Failed = err != nil
-	t.record(g, d)
+	// A DNS socket alone doesn't tell us whether the resolver replied.
+	if !strings.HasPrefix(d.Transport, "DNS/") {
+		t.record(g, d)
+	}
 	return c, err
 }
 
@@ -314,27 +318,38 @@ func (t *Tunnel) relayDNS(g *generation, c net.Conn, ip netip.Addr, port uint16,
 			continue
 		}
 		d := choose(g.Rules, ip, q.Name.String(), transport)
-		reply, err := t.exchangeDNS(g, ip, port, udp, b, d)
-		if err != nil {
-			d.Failed = true
-			t.record(g, d)
-			continue
-		}
-		answer := reply
-		if !udp {
-			answer = reply[2:]
-		}
-		h, e := parser.Start(answer)
-		if e != nil || !h.Response || h.ID != header.ID {
-			continue
-		}
-		if _, e = c.Write(reply); e != nil {
-			return
+		servers := t.dnsServers(g, ip, port, d)
+		for i, server := range servers {
+			if g.ctx.Err() != nil {
+				return
+			}
+			wait := 6 * time.Second
+			if i < len(servers)-1 {
+				wait = 900 * time.Millisecond
+			}
+			attempt := d
+			if server != ip {
+				attempt.Reason = "network-dns"
+			} else if d.Route == "direct" && port == 53 && (ip == novaDNS4 || ip == novaDNS6) {
+				attempt.Reason = "nova-dns"
+			}
+			reply, err := t.exchangeDNS(g, server, port, udp, b, attempt, wait)
+			if err != nil || !validDNS(reply, udp, header.ID, q) {
+				failed := attempt
+				failed.Failed = true
+				t.record(g, failed)
+				continue
+			}
+			t.record(g, attempt)
+			if _, err = c.Write(reply); err != nil {
+				return
+			}
+			break
 		}
 	}
 }
-func (t *Tunnel) exchangeDNS(g *generation, ip netip.Addr, port uint16, udp bool, b []byte, d decision) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(g.ctx, 6*time.Second)
+func (t *Tunnel) exchangeDNS(g *generation, ip netip.Addr, port uint16, udp bool, b []byte, d decision, timeout time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(g.ctx, timeout)
 	defer cancel()
 	conn, e := t.connect(ctx, g, ip, port, udp, d)
 	if e != nil {
@@ -347,4 +362,52 @@ func (t *Tunnel) exchangeDNS(g *generation, ip netip.Addr, port uint16, udp bool
 		return nil, e
 	}
 	return dnsFrame(conn, udp)
+}
+
+// Only the resolvers installed by Nova are eligible. Never redirect queries
+// explicitly addressed to another DNS server or any query selected for VPN.
+var readNetworkDNS = func() []netip.Addr { return nil }
+
+var novaDNS4 = netip.MustParseAddr("1.1.1.1")
+var novaDNS6 = netip.MustParseAddr("2606:4700:4700::1111")
+
+func (t *Tunnel) dnsServers(g *generation, ip netip.Addr, port uint16, d decision) []netip.Addr {
+	if d.Route != "direct" || port != 53 || (ip != novaDNS4 && ip != novaDNS6) {
+		return []netip.Addr{ip}
+	}
+	var list []netip.Addr
+	seen := map[netip.Addr]bool{ip: true}
+	t.dnsMu.RLock()
+	defer t.dnsMu.RUnlock()
+	for _, a := range t.networkDNS {
+		if !seen[a] && !g.IP(a) {
+			list = append(list, a)
+			seen[a] = true
+		}
+	}
+	return append(list, ip)
+}
+
+func validDNS(reply []byte, udp bool, id uint16, question dnsmessage.Question) bool {
+	if !udp {
+		if len(reply) < 2 {
+			return false
+		}
+		reply = reply[2:]
+	}
+	var p dnsmessage.Parser
+	h, e := p.Start(reply)
+	if e != nil || !h.Response || h.ID != id || h.RCode == dnsmessage.RCodeServerFailure || h.RCode == dnsmessage.RCodeRefused {
+		return false
+	}
+	got, e := p.Question()
+	return e == nil && got.Type == question.Type && got.Class == question.Class && strings.EqualFold(got.Name.String(), question.Name.String())
+}
+
+// RefreshResolvers drops stale Wi-Fi DNS when the underlying interface changes.
+func (t *Tunnel) RefreshResolvers() {
+	servers := readNetworkDNS()
+	t.dnsMu.Lock()
+	t.networkDNS = servers
+	t.dnsMu.Unlock()
 }

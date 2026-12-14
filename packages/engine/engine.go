@@ -29,16 +29,18 @@ import (
 )
 
 type Tunnel struct {
-	routes routeState
-	ctx    context.Context
-	cancel context.CancelFunc
-	core   *core.Instance
-	nova   *novalink.Client
-	tag    string
-	link   *channel.Endpoint
-	stack  *stack.Stack
-	once   sync.Once
-	slots  chan struct{}
+	dnsMu      sync.RWMutex
+	networkDNS []netip.Addr
+	routes     routeState
+	ctx        context.Context
+	cancel     context.CancelFunc
+	core       *core.Instance
+	nova       *novalink.Client
+	tag        string
+	link       *channel.Endpoint
+	stack      *stack.Stack
+	once       sync.Once
+	slots      chan struct{}
 }
 
 func Start(config []byte) (*Tunnel, error) {
@@ -82,7 +84,7 @@ func Start(config []byte) (*Tunnel, error) {
 	}
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
 	link := channel.New(256, 1280, "")
-	t := &Tunnel{ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link, slots: make(chan struct{}, 128)}
+	t := &Tunnel{networkDNS: readNetworkDNS(), ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link, slots: make(chan struct{}, 128)}
 	if s.CreateNIC(1, link) != nil || s.SetSpoofing(1, true) != nil || s.SetPromiscuousMode(1, true) != nil {
 		t.Stop()
 		return nil, errors.New("network setup failed")
@@ -129,7 +131,7 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	if !ok {
 		return
 	}
-	if g.Enabled && id.LocalPort == 53 && g.HasNames() {
+	if g.Enabled && id.LocalPort == 53 {
 		t.relayDNS(g, local, ip, id.LocalPort, datagram)
 		return
 	}

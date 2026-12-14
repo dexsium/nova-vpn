@@ -205,13 +205,11 @@ struct Home:View {
                 .padding(.horizontal, 48)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay(alignment: .trailing) {
-                    Menu {
-                        Button { showSettings = true } label: { Label("Настройки", systemImage: "gearshape") }
-                    } label: {
-                        Image(systemName: "ellipsis.circle").font(.title2)
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape").font(.title2)
                             .foregroundStyle(Color.novaIce).frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Меню VPN")
+                    .accessibilityLabel("Настройки VPN")
                     .padding(.trailing, 5)
                 }
                 Text(elapsed).font(.system(.title3,design:.monospaced)).foregroundStyle(Color.novaMuted)

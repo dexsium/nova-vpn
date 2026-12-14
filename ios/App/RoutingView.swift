@@ -262,6 +262,8 @@ struct RouteDiagnostics: View {
         case "ip": return "IP"
         case "all": return "Весь трафик"
         case "default": return "Вне списка"
+        case "network-dns": return "DNS сети"
+        case "nova-dns": return "DNS Nova"
         default: return "Имя не определено"
         }
     }
@@ -282,7 +284,12 @@ struct RouteDiagnostics: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(route(event.route)).foregroundStyle(event.route == "vpn" ? Color.novaMint : Color.primary)
-                            if event.failed { Text("Ошибка соединения").font(.caption).foregroundStyle(.orange) }
+                            if event.failed {
+                                Text(event.transport.hasPrefix("DNS/") ? "Ошибка DNS" : "Ошибка соединения")
+                                    .font(.caption).foregroundStyle(.orange)
+                            } else if event.transport.hasPrefix("DNS/") {
+                                Text("Получен ответ DNS").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
                         Text(event.transport + " · " + reason(event.reason)).font(.subheadline)

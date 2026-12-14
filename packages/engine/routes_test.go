@@ -297,3 +297,65 @@ func TestIPv6DirectAndIP(t *testing.T) {
 		t.Fatalf("ipv6 %v %s", err, tunnel.RouteStatus())
 	}
 }
+
+// The IPv4/IPv6 address of Nova's virtual resolver is not necessarily
+// reachable from a cellular network. Only unmatched queries use network DNS.
+func TestMobileDNSSelection(t *testing.T) {
+	mobile := netip.MustParseAddr("192.0.2.53")
+	excluded := netip.MustParseAddr("192.0.2.54")
+	custom := netip.MustParseAddr("2001:db8::53")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tunnel := &Tunnel{ctx: ctx, networkDNS: []netip.Addr{mobile, excluded, mobile}}
+	if !tunnel.PrepareRules([]byte(`{"version":1,"enabled":true,"domains":["example.com"],"ips":["192.0.2.54"]}`)) || !tunnel.CommitRules(1) {
+		t.Fatal("setup")
+	}
+	g := tunnel.generation()
+	for _, resolver := range []netip.Addr{novaDNS4, novaDNS6, custom, excluded} {
+		for _, domain := range []string{"shop.example.net", "market.example.org", "chat.example.net", "api.example.com"} {
+			d := choose(g.Rules, resolver, domain, "DNS/UDP")
+			servers := tunnel.dnsServers(g, resolver, 53, d)
+			if domain == "api.example.com" || resolver == excluded {
+				if d.Route != "vpn" || len(servers) != 1 || servers[0] != resolver {
+					t.Fatal("downgrade")
+				}
+			} else if resolver == custom {
+				if len(servers) != 1 || servers[0] != custom {
+					t.Fatal("custom DNS redirected")
+				}
+			} else if len(servers) != 2 || servers[0] != mobile || servers[1] != resolver || d.Route != "direct" {
+				t.Fatal("mobile resolver not preferred")
+			}
+		}
+	}
+}
+
+// Validate the reply, not just the presence of a UDP datagram.
+func TestMobileDNSResponse(t *testing.T) {
+	q := dnsmessage.Question{Name: dnsmessage.MustNewName("example.com."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
+	m := dnsmessage.Message{Header: dnsmessage.Header{ID: 91, Response: true}, Questions: []dnsmessage.Question{q}}
+	check := func(want bool) {
+		t.Helper()
+		wire, e := m.Pack()
+		if e != nil {
+			t.Fatal(e)
+		}
+		frame := append([]byte{byte(len(wire) >> 8), byte(len(wire))}, wire...)
+		if validDNS(wire, true, 91, q) != want || validDNS(frame, false, 91, q) != want {
+			t.Fatal("wrong DNS response acceptance")
+		}
+	}
+	check(true)
+	m.Header.ID++
+	check(false)
+	m.Header.ID--
+	m.Questions[0].Type = dnsmessage.TypeAAAA
+	check(false)
+	m.Questions[0] = q
+	m.Header.RCode = dnsmessage.RCodeServerFailure
+	check(false)
+	m.Header.RCode = dnsmessage.RCodeNameError
+	check(true)
+	m.Header.Response = false
+	check(false)
+}

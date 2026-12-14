@@ -1,10 +1,33 @@
 import Foundation
 import NetworkExtension
+import Network
 import Engine
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let queue = DispatchQueue(label:"nova.control")
-    private var engine: EngineTunnel?
+    private var monitor: NWPathMonitor?
+    private var previousPath: [Int]?
+    private var engine: EngineTunnel? {
+        didSet {
+            monitor?.cancel()
+            monitor = nil
+            previousPath = nil
+            guard let core = engine else { return }
+            let watcher = NWPathMonitor()
+            watcher.pathUpdateHandler = { [weak self, weak core] path in
+                guard let self, let core, self.engine === core else { return }
+                let physical = path.availableInterfaces.filter {
+                    ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet) && path.usesInterfaceType($0.type)
+                }.map { $0.index }.sorted()
+                if let last = self.previousPath, last != physical {
+                    core.refreshResolvers()
+                }
+                self.previousPath = physical
+            }
+            monitor = watcher
+            watcher.start(queue: queue)
+        }
+    }
     private var routeLease: RouteLease?
     private var sent: UInt64 = 0
     private var received: UInt64 = 0
