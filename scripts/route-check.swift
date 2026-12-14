@@ -22,6 +22,22 @@ import Foundation
             try store.saveOffline(JSONEncoder().encode(model))
             try reopen(model)
         }
+        let shop = "shop.example.net"
+        var covered = model
+        covered.domains = ["example.net"]
+        precondition(covered.seedCabinetOnce(shop) && covered.domains == ["example.net"])
+        model.domains = ["otherexample.net"]
+        precondition(model.seedCabinetOnce(shop))
+        precondition(model.domains == [shop, "otherexample.net"] && !model.enabled && model.ips.isEmpty)
+        model.version += 1
+        try store.saveOffline(JSONEncoder().encode(model))
+        try reopen(model)
+        model.domains.removeFirst()
+        model.version += 1
+        try store.saveOffline(JSONEncoder().encode(model))
+        var reopened = try JSONDecoder().decode(VPNRules.self, from: store.bootstrap { seed })
+        precondition(!reopened.seedCabinetOnce(shop) && reopened.domains == ["otherexample.net"])
+        print("One-time cabinet rule, suffix matching and manual deletion OK")
         let lease = try store.lease()
         defer { withExtendedLifetime(lease) {} }
         var update = model

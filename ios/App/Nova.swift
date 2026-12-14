@@ -14,7 +14,14 @@ import VisionKit
         WindowGroup {
             Root().environmentObject(model).environmentObject(shop).environmentObject(routing)
                 .scrollIndicators(.hidden, axes: .vertical)
-                .task { routing.load(); await model.restore() }
+                .task {
+                    routing.load()
+                    await model.restore()
+                    await routing.includeCabinetOnce(model)
+                }
+                .onChange(of: model.status) { _ in
+                    Task { await routing.includeCabinetOnce(model) }
+                }
                 .alert("Nova VPN",isPresented:Binding(get:{model.message != nil},set:{if !$0 {model.message = nil}})) { Button("OK") {} } message: {Text(model.message ?? "")}
         }
         .backgroundTask(.appRefresh(NovaAlerts.refreshID)) {

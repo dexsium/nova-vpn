@@ -43,7 +43,7 @@ type Tunnel struct {
 	link       *channel.Endpoint
 	stack      *stack.Stack
 	once       sync.Once
-	slots      chan struct{}
+	flows      flowBudget
 }
 
 func Start(config []byte) (*Tunnel, error) {
@@ -87,7 +87,7 @@ func Start(config []byte) (*Tunnel, error) {
 	}
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
 	link := channel.New(256, 1280, "")
-	t := &Tunnel{networkDNS: readNetworkDNS(), ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link, slots: make(chan struct{}, 128)}
+	t := &Tunnel{networkDNS: readNetworkDNS(), ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link}
 	if s.CreateNIC(1, link) != nil || s.SetSpoofing(1, true) != nil || s.SetPromiscuousMode(1, true) != nil {
 		t.Stop()
 		return nil, errors.New("network setup failed")
@@ -124,24 +124,33 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	if datagram {
 		transport = "UDP"
 	}
-	select {
-	case t.slots <- struct{}{}:
-		defer func() { <-t.slots }()
-	default:
-		d := decision{Transport: transport, Route: "blocked", Stage: "capacity", Failed: true}
-		t.begin(&d, id.LocalPort, "")
-		t.record(g, d)
-		return
-	}
-	ctx, cancel := context.WithCancel(g.ctx)
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { local.Close() })
-	defer stop()
 	ip, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
 	if !ok {
 		return
 	}
+	class := streamFlow
 	if g.Enabled && id.LocalPort == 53 {
+		class = resolverFlow
+	} else if datagram {
+		class = datagramFlow
+	}
+	started := time.Now()
+	if !t.flows.acquire(g.ctx, class, g.Enabled) {
+		if g.ctx.Err() == nil {
+			d := decision{Transport: transport, Route: "blocked", Stage: "capacity", Failed: true,
+				Family: addressFamily(ip), Address: ip.String()}
+			t.begin(&d, id.LocalPort, "")
+			d.started = started
+			t.record(g, d)
+		}
+		return
+	}
+	defer t.flows.release(class)
+	ctx, cancel := context.WithCancel(g.ctx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { local.Close() })
+	defer stop()
+	if class == resolverFlow {
 		t.relayDNS(g, local, ip, id.LocalPort, datagram)
 		return
 	}

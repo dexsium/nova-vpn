@@ -1,6 +1,7 @@
 import SwiftUI
 import NetworkExtension
 import Control
+import NovaCore
 
 enum RouteList: String, Identifiable {
     case domains, ips
@@ -66,6 +67,18 @@ struct RouteReport: Decodable, Sendable {
             error = nil
         } catch {
             self.error = "Не удалось открыть правила в общем хранилище. Проверьте доступ приложения и расширения к общей папке."
+        }
+    }
+
+    func includeCabinetOnce(_ model: Model) async {
+        guard !applying, !model.restoring, !model.busy, !model.switching,
+              var next = rules, let host = Cabinet.home.host,
+              next.seedCabinetOnce(host) else { return }
+        switch model.manager?.connection.status ?? model.status {
+        case .connected, .disconnected, .invalid:
+            await save(next, model: model)
+        default:
+            break
         }
     }
 
@@ -137,6 +150,7 @@ struct RouteReport: Decodable, Sendable {
             case .disconnected, .invalid:
                 guard !model.busy, !model.switching else { throw CocoaError(.fileWriteUnknown) }
                 try storage.saveOffline(data)
+                rules = next
                 confirmed = nil
             case .connected:
                 guard let session else { throw CocoaError(.fileWriteUnknown) }
@@ -145,6 +159,7 @@ struct RouteReport: Decodable, Sendable {
                 let reply = await send(Data([4]) + Data(id.uuidString.utf8), to: session)
                 let saved = try storage.cancelAndRead(id)
                 guard saved == data else { throw CocoaError(.fileWriteUnknown) }
+                rules = next
                 // A reply may be lost after the provider has already committed.
                 var ack = reply
                 if ack == nil { ack = await status(model) }
@@ -158,7 +173,6 @@ struct RouteReport: Decodable, Sendable {
                 error = "Дождитесь завершения подключения или отключения VPN."
                 return false
             }
-            rules = next
             return true
         } catch {
             self.error = "Настройки не применены. Проверьте состояние VPN и повторите попытку."

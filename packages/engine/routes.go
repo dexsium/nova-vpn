@@ -298,10 +298,37 @@ func dnsFrame(c net.Conn, udp bool) ([]byte, error) {
 // up every other query on that socket. Keep TCP framing ordered.
 func (t *Tunnel) relayDNS(g *generation, c net.Conn, ip netip.Addr, port uint16, udp bool) {
 	slots := make(chan struct{}, 4)
+	var scratch []byte
+	if udp {
+		// Reuse a single receive buffer across idle polls and hand
+		// each concurrent worker only its compact question.
+		scratch = make([]byte, 65535)
+	}
 	for g.ctx.Err() == nil {
-		c.SetReadDeadline(time.Now().Add(30 * time.Second))
-		b, e := dnsFrame(c, udp)
+		// Many stubs open a fresh source port per DNS question. A UDP
+		// mapping can be recreated on the next datagram. Do not retain it
+		// for TCP's 30s idle interval or close it under an outstanding reply.
+		idle := 30 * time.Second
+		if udp {
+			idle = dnsIdle
+		}
+		c.SetReadDeadline(time.Now().Add(idle))
+		var b []byte
+		var e error
+		if udp {
+			var n int
+			n, e = c.Read(scratch)
+			if e == nil {
+				b = bytes.Clone(scratch[:n])
+			}
+		} else {
+			b, e = dnsFrame(c, false)
+		}
 		if e != nil {
+			var timeout net.Error
+			if udp && len(slots) != 0 && errors.As(e, &timeout) && timeout.Timeout() {
+				continue
+			}
 			return
 		}
 		if !udp {

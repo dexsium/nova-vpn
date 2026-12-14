@@ -6,6 +6,18 @@ struct VPNRules: Codable, Equatable, Sendable {
     var enabled: Bool
     var domains: [String]
     var ips: [String]
+    // Committed with the list so a later manual deletion survives relaunch.
+    var cabinetSeeded: Bool?
+
+    mutating func seedCabinetOnce(_ host: String) -> Bool {
+        guard cabinetSeeded != true, !host.isEmpty else { return false }
+        let name = host.lowercased()
+        if !domains.contains(where: { name == $0 || name.hasSuffix("." + $0) }) {
+            domains.insert(name, at: 0)
+        }
+        cabinetSeeded = true
+        return true
+    }
 }
 
 struct RouteStatus: Decodable, Sendable {
