@@ -122,6 +122,7 @@ func TestTCPPacketBridge(t *testing.T) {
 		{"DirectIPv4NoDNS", tcpip.AddrFrom4([4]byte{192, 0, 2, 2}), v4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			tunnel.SetRouteNetwork(map[string]int{"IPv4": 1, "IPv6": 2, "DirectIPv4NoDNS": 2}[tc.name])
 			if tc.name == "DirectIPv4NoDNS" {
 				if !tunnel.PrepareRules([]byte(`{"version":1,"enabled":true,"domains":["example.com"],"ips":[]}`)) || !tunnel.CommitRules(1) {
 					t.Fatal("setup")
@@ -132,6 +133,10 @@ func TestTCPPacketBridge(t *testing.T) {
 				conn, err := gonet.DialContextTCP(ctx, client, dst, tc.proto)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if i == 0 && tunnel.HasReply() {
+					conn.Close()
+					t.Fatal("local handshake or previous path confirmed the VPN")
 				}
 				conn.SetDeadline(time.Now().Add(3 * time.Second))
 				payload := bytes.Repeat([]byte{byte(i), 0x51, 0x71}, 1200)
@@ -147,6 +152,9 @@ func TestTCPPacketBridge(t *testing.T) {
 				conn.Close()
 				if err != nil || !bytes.Equal(payload, reply) {
 					t.Fatalf("round %d: TCP echo mismatch (%v)", i, err)
+				}
+				if tunnel.HasReply() != (tc.name != "DirectIPv4NoDNS") {
+					t.Fatal("wrong VPN status after TCP response")
 				}
 			}
 		})

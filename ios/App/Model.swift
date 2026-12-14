@@ -49,6 +49,14 @@ struct SourcePrompt:Identifiable {
     @Published var bytes:[UInt64] = [0,0]
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
+    @Published private var vpnReply = false
+    private var statsRequest: UInt64 = 0
+    private var appliedStats: UInt64 = 0
+
+    private func resetReply() {
+        appliedStats = statsRequest
+        vpnReply = false
+    }
     @Published var diagnosticTask:Task<Void,Never>?
     @Published var agentTask:Task<Void,Never>?
     private let pathMonitor = NWPathMonitor()
@@ -78,6 +86,7 @@ struct SourcePrompt:Identifiable {
         let previous = lastNetwork
         lastNetwork = link
         guard previous != link else {return}
+        resetReply()
         if let previous {
             diagnosticTask?.cancel()
             agentTask?.cancel()
@@ -104,6 +113,14 @@ struct SourcePrompt:Identifiable {
         guard !busy,!sessionOnly,SourceAccess.origin(prompt.url) == prompt.origin else {return}
         var updated = access
         updated.authorize(prompt.url)
+        guard persistAccess(updated) else {return}
+        await load(prompt.url.absoluteString,shopKey:prompt.shopKey,reveal:prompt.reveal,restoreDeleted:prompt.restoreDeleted)
+    }
+    private func persistAccess(_ updated:SourceAccess) -> Bool {
+        guard !sessionOnly else {
+            message = "Для сохранения ID устройства разблокируйте iPhone и перезапустите Nova."
+            return false
+        }
         // Persist before the request so a timeout or crash cannot register a second identity.
         let earlier = library.sourceAccess
         library.sourceAccess = updated
@@ -111,9 +128,9 @@ struct SourcePrompt:Identifiable {
         guard !sessionOnly else {
             library.sourceAccess = earlier
             message = "Не удалось сохранить ID. Он не отправлен."
-            return
+            return false
         }
-        await load(prompt.url.absoluteString,shopKey:prompt.shopKey,reveal:prompt.reveal,restoreDeleted:prompt.restoreDeleted)
+        return true
     }
     func revoke(_ origin:String) {
         guard !busy else {return}
@@ -238,13 +255,15 @@ struct SourcePrompt:Identifiable {
         if switching {return "Переключение сервера…"}
         switch status {
         case .connected:
+            if !available {return "Туннель запущен · нет сети"}
             if let node = activeRTC {
                 if checking.contains(node.id) {return "olcRTC · проверяем интернет…"}
                 if case .milliseconds = latency[node.id] {return "olcRTC · выход в интернет подтверждён"}
+                if vpnReply {return "olcRTC · связь подтверждена"}
                 if latency[node.id] != nil {return "olcRTC · выход в интернет не подтверждён"}
                 return "olcRTC · туннель запущен"
             }
-            return "Туннель запущен · связь не подтверждена"
+            return vpnReply ? "Туннель запущен · связь подтверждена" : "Туннель запущен · ждём ответа через VPN"
         case .connecting:return "Подключение"
         case .reasserting:return "Переподключение"
         case .disconnecting:return "Отключение"
@@ -333,6 +352,7 @@ struct SourcePrompt:Identifiable {
         status = manager?.connection.status ?? .invalid
         if idle {runningSnapshot = nil}
         if status != lastState || (status == .connected && since != manager?.connection.connectedDate) {
+            resetReply()
             diagnosticTask?.cancel()
             latency.removeAll()
             if !checking.isEmpty {stopChecking()}
@@ -382,12 +402,21 @@ struct SourcePrompt:Identifiable {
         guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else {
             bytes = [0,0]; speed = [0,0];return
         }
-        try? session.sendProviderMessage(Data([1])) { [weak self] data in
-            guard let data, let values = try? JSONDecoder().decode([UInt64].self,from:data),values.count == 2 else { return }
+        statsRequest += 1
+        let request = statsRequest
+        let started = since
+        try? session.sendProviderMessage(Data([1, 1])) { [weak self] data in
+            guard let data, let values = try? JSONDecoder().decode([UInt64].self,from:data),
+                  values.count == 2 || values.count == 3 else { return }
             Task { @MainActor in
-                guard let self else { return }
-                self.speed = zip(values,self.bytes).map { $0 >= $1 ? $0 - $1 : 0 }
-                self.bytes = values
+                guard let self, request > self.appliedStats,
+                      let connection = self.manager?.connection, connection === session,
+                      connection.status == .connected, connection.connectedDate == started else { return }
+                self.appliedStats = request
+                let counters = Array(values.prefix(2))
+                self.speed = zip(counters,self.bytes).map { $0 >= $1 ? $0 - $1 : 0 }
+                self.bytes = counters
+                self.vpnReply = values.count == 3 && values[2] == 1
             }
         }
     }
@@ -407,6 +436,12 @@ struct SourcePrompt:Identifiable {
             if old != nil && !idle && status != .connected {
                 message = "Дождитесь завершения переключения VPN."
                 return
+            }
+            if let source {
+                var policy = access
+                if try policy.prepareForDownload(source) {
+                    guard persistAccess(policy) else {return}
+                }
             }
             let requestRecord = restoreDeleted ? old?.restoringDeletedServers() : old
             let item = try await Subscription.load(input,previous:requestRecord,access:access)
@@ -438,6 +473,13 @@ struct SourcePrompt:Identifiable {
                 if item.snapshot.nodes.isEmpty {message = "В подписке нет доступных серверов."}
                 else {revealSubscription = item.id}
             }
+        } catch ImportError.deviceLimit {
+            if let source, let old, old.source == source,
+               let index = library.records.firstIndex(where:{$0.id == old.id}) {
+                library.records[index].markDeviceLimitReached()
+            }
+            message = ImportError.deviceLimit.errorDescription
+            log("subscription","Достигнут лимит устройств",start,network:importPath,state:"failed")
         } catch ImportError.deviceRequired {
             log("subscription","Провайдер требует ID установки",start,network:importPath)
             guard let source else {message = ImportError.deviceRequired.errorDescription;return}

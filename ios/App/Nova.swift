@@ -79,7 +79,7 @@ struct Root: View {
                     TabView(selection:$tab) {
                         Home(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("VPN",systemImage:"power") }.tag(0)
                         Servers(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Серверы",systemImage:"server.rack") }.tag(1)
-                        Diagnostics(tab:$tab).toolbar(.hidden,for:.tabBar).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
+                        Diagnostics().toolbar(.hidden,for:.tabBar).tabItem { Label("Диагностика",systemImage:"waveform.path.ecg") }.tag(2)
                         History().toolbar(.hidden,for:.tabBar).tabItem { Label("Журнал",systemImage:"list.bullet.rectangle") }.tag(3)
                         ShopProfile(tab:$tab,phase:phase).toolbar(.hidden,for:.tabBar).tabItem { Label("Профиль",systemImage:"person.crop.circle") }.tag(4)
                     }
@@ -138,7 +138,7 @@ struct Root: View {
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync();shop.checkLogin(m) }
                 .alert(item:$m.sourcePrompt) { prompt in
                     Alert(title:Text("Передать ID установки?"),
-                          message:Text("\(prompt.origin)\n\nДля всех подписок этого источника при загрузке и обновлении будет передаваться один случайный ID. Он позволит провайдеру узнавать установку и может занять место в лимите устройств. UDID и серийный номер не передаются. Разрешение можно отключить в настройках."),
+                          message:Text("\(prompt.origin)\n\nДля всех подписок этого источника при загрузке и обновлении будут передаваться один случайный ID, тип устройства и версия iOS. Он позволит провайдеру узнавать установку и может занять место в лимите устройств. UDID и серийный номер не передаются. Разрешение можно отключить в настройках."),
                           primaryButton:.default(Text("Разрешить")) {
                               m.sourcePrompt = nil
                               Task { await m.approve(prompt) }
@@ -167,6 +167,8 @@ struct Root: View {
     }
 }
 struct Privacy:View {
+    @EnvironmentObject private var m:Model
+    var manageSubscriptions = false
     var body:some View {
         List {
             Section("На устройстве") {
@@ -174,8 +176,22 @@ struct Privacy:View {
             }
             Section("Сеть") {
                 Text("При входе через Telegram магазин получает подтверждение вашего аккаунта. Nova запрашивает профиль и активные подписки. Сеанс хранится в связке ключей iPhone. Оплата открывается у выбранного провайдера.")
+                Text("При добавлении и обновлении HTTPS-подписки Nova передаёт случайный ID установки (X-HWID), тип устройства и версию iOS. Поставщик может учесть iPhone в лимите устройств. Для каждого источника используется отдельный ID. Передачу можно отключить в разделе «Конфиденциальность» настроек профиля.")
                 Text("При обновлении поставщик подписки видит ваш IP, адрес запроса и версию клиента. Выбранный узел передаёт трафик и видит сетевые назначения. Для DNS используется Cloudflare через туннель. Сроки хранения зависят от этих сервисов.")
                 Text("При проверке Xray по вашей команде приложение отправляет запрос HTTPS на cp.cloudflare.com через выбранный узел. Cloudflare видит адрес выхода. Ссылка подписки, ID устройства и данные агента не отправляются.")
+            }
+            if manageSubscriptions, !m.access.allowedOrigins.isEmpty {
+                Section {
+                    ForEach(m.access.allowedOrigins,id:\.self) { origin in
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(origin).font(.subheadline).privacySensitive()
+                            Button("Отключить передачу ID",role:.destructive) {m.revoke(origin)}
+                                .disabled(m.busy)
+                        }
+                    }
+                } header: { Text("ID установки для подписок") } footer: {
+                    Text("Отключение действует для всех подписок указанного источника. ID остаётся в зашифрованном хранилище для повторного включения. Место в лимите освобождается у провайдера.")
+                }
             }
         }.navigationTitle("Конфиденциальность").navigationBarTitleDisplayMode(.inline)
     }
@@ -198,7 +214,7 @@ struct Servers:View {
     @State private var pendingConsent:URL?
     private var newSource:URL? {
         guard let url = URL(string:input.trimmingCharacters(in:.whitespacesAndNewlines)),
-              SourceAccess.origin(url) != nil, !m.access.allowed(url) else {return nil}
+              m.access.disabled(url) else {return nil}
         return url
     }
     func load(_ text:String) { pendingInput = text;add = false }
@@ -237,7 +253,7 @@ struct Servers:View {
                                 Button("Добавить с ID установки…") {pendingConsent = url; add = false}
                             }
                         } header: { Text("Ссылка подписки или узла") } footer: {
-                            Text("Ссылка видна целиком и может содержать ключ доступа. Не показывайте её посторонним.")
+                            Text("Ссылка может содержать ключ доступа. Не показывайте её посторонним. Для учёта устройств Nova передаёт поставщику подписки случайный ID установки, тип устройства и версию iOS, если вы не отключили передачу.")
                         }
                         NavigationLink { LinkImport(onAdd:load) } label:{
                             Label("Nova Link · TURN и QUIC",systemImage:"point.3.connected.trianglepath.dotted")

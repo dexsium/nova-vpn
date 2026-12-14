@@ -169,6 +169,7 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	d := choose(g.Rules, ip, host, transport)
 	t.begin(&d, id.LocalPort, host)
 	d.Request = requestKind(prefix, datagram, host)
+	replyFlag := t.flowReplyFlag(g, d, ip)
 	remote, e := t.connect(ctx, g, ip, id.LocalPort, datagram, &d)
 	if e != nil {
 		return
@@ -205,8 +206,14 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 			if from == local && len(prefix) == 0 {
 				source = &firstRead{Reader: from, note: func(b []byte) { t.observeFirst(g, d, b, false) }}
 			}
-			if from == remote && trackReply {
+			if from == remote && (trackReply || (replyFlag != nil && !replyFlag.Load())) {
 				source = &firstRead{Reader: from, note: func(_ []byte) {
+					if replyFlag != nil {
+						replyFlag.Store(true)
+					}
+					if !trackReply {
+						return
+					}
 					received.Store(true)
 					reply := d
 					reply.Stage = "reply"
@@ -239,6 +246,9 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 				return
 			}
 			if from == remote && n > 0 && !received.Load() {
+				if replyFlag != nil {
+					replyFlag.Store(true)
+				}
 				received.Store(true)
 			}
 			if pending {

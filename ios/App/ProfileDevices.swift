@@ -3,6 +3,7 @@ import NovaCore
 
 struct StoreDevices:View {
     @EnvironmentObject private var shop:Shop
+    @EnvironmentObject private var m:Model
     let item:Cabinet.Membership
     @State private var list:Cabinet.Devices?
     @State private var loading = false
@@ -28,14 +29,16 @@ struct StoreDevices:View {
                 }
                 if let list {
                     if list.devices.isEmpty {
-                        Text("Устройств пока нет. После подключения к VPN обновите список.")
+                        Text("Устройств пока нет. Обновите подписку в разделе «Серверы», затем потяните этот список вниз.")
                             .foregroundStyle(Color.novaMuted).font(.subheadline)
                             .frame(maxWidth:.infinity).multilineTextAlignment(.center)
                             .padding(.horizontal,18).padding(.vertical,24)
                     } else {
                         LazyVStack(spacing:0) {
                             ForEach(list.devices) {device in
-                                SubscriptionDeviceRow(device:device,deleting:deleting == device.id) {
+                                SubscriptionDeviceRow(device:device,
+                                    current:m.access.matchesDevice(device.hwid,for:shop.link(for:item)),
+                                    deleting:deleting == device.id) {
                                     pending = device
                                 }
                                 .disabled(shop.changing || loading || deleting != nil)
@@ -183,6 +186,7 @@ private struct DeviceCountCard:View {
 
 private struct SubscriptionDeviceRow:View {
     let device:Cabinet.Device
+    let current:Bool
     let deleting:Bool
     let onDelete:()->Void
 
@@ -216,6 +220,10 @@ private struct SubscriptionDeviceRow:View {
                 VStack(alignment:.leading,spacing:4) {
                     Text(verbatim:device.displayName).font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal:false,vertical:true)
+                    if current {
+                        Label("Этот iPhone",systemImage:"checkmark.circle.fill")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Color.mint)
+                    }
                     if !details.isEmpty {
                         Text(details).font(.footnote).foregroundStyle(Color.novaMuted)
                             .fixedSize(horizontal:false,vertical:true)

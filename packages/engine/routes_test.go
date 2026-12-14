@@ -183,8 +183,10 @@ func TestRoutingUDP(t *testing.T) {
 	defer tunnel.Stop()
 	for i, want := range []string{"direct", "vpn"} {
 		ips := []string{}
+		target := [4]byte{127, 0, 0, 1}
 		if i == 1 {
-			ips = append(ips, "127.0.0.1")
+			target = [4]byte{192, 0, 2, 1}
+			ips = append(ips, netip.AddrFrom4(target).String())
 		}
 		v := int64(i + 1)
 		data, _ := json.Marshal(policy.Snapshot{Version: v, Enabled: true, Domains: []string{"example.com"}, IPs: ips})
@@ -193,12 +195,12 @@ func TestRoutingUDP(t *testing.T) {
 		}
 		local, peer := net.Pipe()
 		peer.SetDeadline(time.Now().Add(2 * time.Second))
-		go tunnel.relay(local, stack.TransportEndpointID{LocalAddress: tcpip.AddrFrom4([4]byte{127, 0, 0, 1}), LocalPort: uint16(plain.LocalAddr().(*net.UDPAddr).Port)}, true)
+		go tunnel.relay(local, stack.TransportEndpointID{LocalAddress: tcpip.AddrFrom4(target), LocalPort: uint16(plain.LocalAddr().(*net.UDPAddr).Port)}, true)
 		peer.Write([]byte("test"))
 		b := make([]byte, 12)
 		n, err := peer.Read(b)
 		peer.Close()
-		if err != nil || string(b[:n]) != want {
+		if err != nil || string(b[:n]) != want || tunnel.HasReply() != (want == "vpn") {
 			t.Fatalf("udp %s %v %s", b[:n], err, tunnel.RouteStatus())
 		}
 	}

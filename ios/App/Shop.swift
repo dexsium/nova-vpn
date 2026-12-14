@@ -416,7 +416,8 @@ enum ShopFailure:LocalizedError {
             }
             guard authorized, !locked, profile?.id == user.id, !Task.isCancelled else {return}
             if let existing = m.library.records.first(where:{
-                $0.source == url && !$0.revoked && $0.snapshot.serviceError == nil && !$0.snapshot.nodes.isEmpty
+                $0.source == url && !$0.revoked && $0.snapshot.serviceError == nil && !$0.snapshot.nodes.isEmpty &&
+                    !m.access.needsRegistration(url,record:$0)
             }) {
                 m.revealSubscription = existing.id
                 return
@@ -475,7 +476,9 @@ enum ShopFailure:LocalizedError {
                 }
                 guard authorized, !locked, !Task.isCancelled else {return}
                 if !forceImport,let lastImport,Date().timeIntervalSince(lastImport) < 900,
-                   m.library.records.contains(where:{$0.source == url && !$0.revoked}) {continue}
+                   m.library.records.contains(where:{
+                       $0.source == url && !$0.revoked && !m.access.needsRegistration(url,record:$0)
+                   }) {continue}
                 if !m.canRefresh {
                     deferred = true
                     continue

@@ -57,6 +57,7 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 			return r
 		}
 	}
+	replyFlag := t.replyFlag(t.generation())
 	ctx, cancel := context.WithTimeout(t.ctx, 12*time.Second)
 	defer cancel()
 	tracer := &dialTrace{start: time.Now()}
@@ -117,6 +118,9 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 	r.Status = response.StatusCode
 	r.Stage = "http"
 	if r.Status == 204 && dispatched.Load() && verified.Load() && response.TLS != nil && ctx.Err() == nil {
+		if replyFlag != nil {
+			replyFlag.Store(true)
+		}
 		r.Stage = "ok"
 		r.Tag = tag
 		r.HTTPSMS = max(1, elapsed.Round(time.Millisecond).Milliseconds())

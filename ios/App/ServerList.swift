@@ -112,7 +112,7 @@ extension Servers {
             }.padding(.top,3)
             ServerDivider()
             if sub.revoked {
-                Label("Подписка отозвана",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).padding(.top,10)
+                Label(sub.deviceLimitReached == true ? "Достигнут лимит устройств" : "Подписка отозвана",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).padding(.top,10)
             }
             if let issue = sub.snapshot.serviceError {
                 ServiceNotice(sub:sub,issue:issue).padding(.vertical,12)
@@ -171,7 +171,7 @@ extension Servers {
                 Button {work = Task {await m.load(url.absoluteString,replacing:sub)}} label:{
                     Label("Обновить",systemImage:"arrow.clockwise")
                 }.disabled(!m.canRefresh)
-                if !m.access.allowed(url) {
+                if m.access.disabled(url) {
                     Button("Обновить с ID установки…") {m.askForID(url)}.disabled(!m.canRefresh)
                 }
             }
@@ -218,7 +218,16 @@ private struct SubscriptionInfo:View {
                         LabeledContent("Действует до",value:date.formatted(date:.abbreviated,time:.omitted))
                     }
                     if let url = sub.source {
-                        Label(m.access.allowed(url) ? "ID установки разрешён" : "ID установки не передаётся",systemImage:"iphone")
+                        if m.access.disabled(url) {
+                            Label("Передача ID устройства отключена",systemImage:"iphone.slash")
+                        } else if m.access.needsRegistration(url,record:sub) {
+                            Label("Обновите подписку для передачи ID устройства",systemImage:"arrow.clockwise")
+                        } else {
+                            Label("ID устройства передан (X-HWID)",systemImage:"iphone")
+                        }
+                        if sub.hwidLimitActive == true {
+                            Label("На сервере включён лимит устройств",systemImage:"checkmark.shield")
+                        }
                     }
                 }
                 Section("Пинг") {

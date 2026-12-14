@@ -38,63 +38,14 @@ extension Model {
     }
 }
 
-struct Diagnostics:View {
-    @EnvironmentObject var m:Model
-    @Binding var tab:Int
-    @State private var networkTests = false
-    private var path:String {m.path}
-    private var available:Bool {m.available}
-    var body:some View {
+struct Diagnostics: View {
+    var body: some View {
         NavigationStack {
             List {
                 NovaListHeading("Диагностика")
-                Section {
-                    if let (sub,node) = m.current {
-                        VStack(alignment:.leading,spacing:5) {
-                            Text(sub.title).font(.caption).foregroundStyle(.secondary)
-                            Text(node.name).font(.headline)
-                            Text(JournalTarget(sub,node).alias).font(.caption.monospaced())
-                            Text(node.address).font(.subheadline.monospaced()).textSelection(.enabled)
-                            Text(node.transport.uppercased()+" · "+node.security.uppercased()).font(.caption)
-                        }
-                        Button("Сменить сервер") {tab = 1}.disabled(m.busy)
-                        Label(path,systemImage:"network")
-                        Text(m.route).font(.footnote).foregroundStyle(.secondary)
-                        Button {m.fullCheck(network:path,available:available)} label:{
-                            Label(m.diagnosticTask == nil ? "Проверить по этапам" : "Остановить проверку",
-                                  systemImage:m.diagnosticTask == nil ? "waveform.path.ecg" : "stop.circle")
-                        }.disabled(!m.canPing || m.busy || sub.revoked || m.agentTask != nil)
-                    } else {
-                        Button("Выбрать VPN-сервер") {tab = 1}
-                    }
-                } header:{ Text("VPN-сервер") } footer:{
-                    Text("При включённом VPN Nova проверит cp.cloudflare.com через выбранный узел. Сайт видит IP выхода. Агент проверяется отдельно по системному маршруту iOS. Пинг при включённом VPN может измерять только локальный туннель.")
-                }
-                Button {networkTests = true} label:{Label("Тесты адресов, SNI и VPN",systemImage:"network")}
-                    .sheet(isPresented:$networkTests) {NetworkTests().environmentObject(m)}
-                NavigationLink("Сравнить узлы A → B → A") {ComparisonView()}
-                    .disabled(m.busy || m.agentTask != nil || m.diagnosticTask != nil)
-                ProbeSummary()
-                Button {tab = 3} label:{Label("Открыть журнал",systemImage:"list.bullet.rectangle")}
-                Section {
-                    if let a = m.library.agent {
-                        Text(a.title).font(.headline)
-                        Text(a.journal.label).font(.caption.monospaced())
-                        Button(m.agentTask == nil ? "Проверить агента" : "Остановить проверку агента") {m.testAgent(path)}.disabled(m.diagnosticTask != nil)
-                        if let e = m.library.history.first(where:{$0.stage == "agent.http" && $0.target == JournalTarget(agent:a.origin)}) {
-                            EventResult(event:e)
-                        }
-                    } else {
-                        Text("Работает проверка с iPhone. Для подтверждения запроса с VPS привяжите его по QR-коду.")
-                    }
-                    NavigationLink(m.library.agent == nil ? "Привязать агента по QR" : "Выбрать или добавить агента") {AgentSettings()}
-                } header:{Text("Агент диагностики · необязательно")} footer:{
-                    Text("Агент проверяется отдельно по HTTPS. Его ответ не подтверждает работу VPN-сервера.")
-                }
                 RouteDiagnostics()
-                Section("Последние события") {ForEach(m.library.history.prefix(5)) {Row(event:$0)}}
-            }.novaPageNavigation("Диагностика")
-            .onAppear {if available {m.retryPending(manual:true)}}
+            }
+            .novaPageNavigation("Диагностика")
         }
     }
 }
@@ -176,77 +127,5 @@ extension Bundle {
         let name = object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
         let number = object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
         return name + " · b" + (Int(number).map { String(format:"%03d",$0) } ?? "?")
-    }
-}
-
-struct Settings:View {
-    @EnvironmentObject private var shop:Shop
-    @Environment(\.openURL) private var openURL
-    @ObservedObject private var alerts = NovaAlerts.shared
-    @EnvironmentObject var m:Model
-    var body:some View {
-        Form {
-            NovaListHeading("Настройки")
-            Section("VPN") {
-                Toggle("Автоподключение при следующем запуске VPN",isOn:$m.library.onDemand).onChange(of:m.library.onDemand){_ in m.save()}.disabled(m.vpnNotice != nil || m.manualOnly)
-                if m.manualOnly {
-                    Text("Автоподключение недоступно. Запускайте VPN вручную в приложении.").font(.footnote)
-                }
-                if let notice = m.vpnNotice {
-                    Text(m.provider == nil ? "VPN недоступен. Проверьте установку приложения." : notice).font(.footnote)
-                }
-            }
-            Section {
-                Button {
-                    if let url = URL(string:UIApplication.openNotificationSettingsURLString) {openURL(url)}
-                } label:{
-                    HStack {
-                        Label("Уведомления",systemImage:"bell")
-                        Spacer()
-                        if alerts.permission == .denied {Text("Выключены").foregroundStyle(.secondary)}
-                        Image(systemName:"chevron.right").font(.caption)
-                    }
-                }
-                if alerts.permission == .authorized || alerts.permission == .provisional {
-                    if shop.profile == nil || shop.locked {
-                        LabeledContent("Ответы поддержки",value:"Откройте профиль")
-                    } else {
-                        LabeledContent("Ответы поддержки",value:alerts.status.title)
-                        if let detail = alerts.status.detail {
-                            Text(detail).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if !alerts.remoteReady {
-                            Button {
-                                Task {await shop.registerPush(force:true)}
-                            } label:{
-                                Label("Повторить регистрацию push",systemImage:"arrow.clockwise")
-                            }.disabled(alerts.status.busy || shop.changing)
-                        }
-                    }
-                }
-            } footer:{
-                Text("Nova напоминает об окончании подписки за 7, 3 и 1 день. Для push нужен вход в профиль. Если push недоступны, Nova проверяет ответы в приложении и при фоновом обновлении iOS. Защищённый профиль нужно разблокировать для просмотра.")
-            }
-            Section("Установленная версия") {
-                LabeledContent("Nova VPN",value:Bundle.main.novaVersion)
-            }
-            if !m.access.allowedOrigins.isEmpty {
-                Section {
-                    ForEach(m.access.allowedOrigins,id:\.self) { origin in
-                        VStack(alignment:.leading,spacing:6) {
-                            Text(origin).font(.subheadline)
-                            Button("Отключить передачу ID",role:.destructive) {m.revoke(origin)}
-                                .disabled(m.busy)
-                        }
-                    }
-                } header: { Text("ID установки для подписок") } footer: {
-                    Text("Отключение действует для всех подписок указанного источника. ID остаётся в зашифрованном хранилище для повторного включения. Место в лимите освобождается у провайдера.")
-                }
-            }
-            NavigationLink("Агенты диагностики") {AgentSettings()}
-            NavigationLink("Конфиденциальность") {Privacy()}
-            Text("Xray 26.3.27")
-            Text("olcRTC 0.17.0")
-        }.novaPageNavigation("Настройки")
     }
 }

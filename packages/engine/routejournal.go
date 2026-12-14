@@ -29,7 +29,11 @@ func (t *Tunnel) SetRouteNetwork(kind int) {
 	s := &t.routes
 	s.Lock()
 	defer s.Unlock()
-	s.log.link = map[int]string{1: "wifi", 2: "cellular", 3: "ethernet", 4: "offline"}[kind]
+	link := map[int]string{1: "wifi", 2: "cellular", 3: "ethernet", 4: "offline"}[kind]
+	if link != s.log.link {
+		s.log.link = link
+		s.reply = nil
+	}
 }
 
 func (t *Tunnel) begin(d *decision, port uint16, host string) {

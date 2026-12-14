@@ -3,6 +3,71 @@ import XCTest
 
 final class SourceAccessTests:XCTestCase {
     let source = URL(string:"https://first.example.test/sub/a")!
+    func testDefaultDownloadPersistsBeforeRetryAndRespectsRevocation() throws {
+        var access = SourceAccess()
+        let old = Subscription(title:"Subscription",source:source,snapshot:Snapshot())
+        XCTAssertTrue(access.needsRegistration(source,record:old))
+        XCTAssertTrue(try access.prepareForDownload(source))
+        let saved = try JSONEncoder().encode(access)
+        let request = try access.request(for:source,previous:nil)
+        let id = try XCTUnwrap(request.value(forHTTPHeaderField:"X-HWID"))
+        XCTAssertNotNil(id.range(of:"^[a-zA-Z0-9=-]{10,64}$",options:.regularExpression))
+        XCTAssertEqual(request.value(forHTTPHeaderField:"X-Device-OS"),"iOS")
+        XCTAssertEqual(request.value(forHTTPHeaderField:"X-Device-Model"),"iPhone")
+        #if os(iOS)
+        XCTAssertNotNil(request.value(forHTTPHeaderField:"X-Ver-OS"))
+        #endif
+
+        var restored = try JSONDecoder().decode(SourceAccess.self,from:saved)
+        XCTAssertFalse(try restored.prepareForDownload(source))
+        XCTAssertTrue(restored.needsRegistration(source,record:old))
+        var migrated = old
+        migrated.sentHWID = true
+        XCTAssertFalse(restored.needsRegistration(source,record:migrated))
+        let refresh = try restored.request(for:source,previous:migrated)
+        XCTAssertEqual(refresh.value(forHTTPHeaderField:"x-hwid"),id)
+        XCTAssertTrue(restored.matchesDevice(id.lowercased(),for:source))
+        XCTAssertFalse(restored.matchesDevice(id,for:nil))
+        XCTAssertFalse(restored.matchesDevice(id,for:URL(string:"https://other.example.test/")))
+        XCTAssertFalse(restored.matchesDevice(UUID().uuidString,for:source))
+        let rotated = URL(string:"https://first.example.test/sub/rotated")!
+        XCTAssertTrue(restored.needsRegistration(rotated,record:migrated))
+        XCTAssertFalse(try restored.prepareForDownload(rotated))
+        XCTAssertEqual(try restored.request(for:rotated,previous:migrated).value(forHTTPHeaderField:"x-hwid"),id)
+
+        restored.revoke(try XCTUnwrap(SourceAccess.origin(source)))
+        XCTAssertFalse(try restored.prepareForDownload(source))
+        XCTAssertTrue(restored.disabled(source))
+        XCTAssertFalse(restored.needsRegistration(source,record:old))
+        let anonymous = try restored.request(for:source,previous:migrated)
+        for field in ["x-hwid","x-device-os","x-device-model","x-ver-os"] {
+            XCTAssertNil(anonymous.value(forHTTPHeaderField:field))
+        }
+        restored.authorize(source)
+        XCTAssertEqual(try restored.request(for:source,previous:old).value(forHTTPHeaderField:"x-hwid"),id)
+    }
+
+    func testDefaultIdentityScopeAndDeviceLimit() throws {
+        var first = SourceAccess()
+        var second = SourceAccess()
+        XCTAssertThrowsError(try first.prepareForDownload(URL(string:"http://first.example.test/")!))
+        XCTAssertTrue(first.allowedOrigins.isEmpty)
+        XCTAssertTrue(try first.prepareForDownload(source))
+        XCTAssertTrue(try second.prepareForDownload(source))
+        let a = try first.request(for:source,previous:nil)
+        let b = try second.request(for:source,previous:nil)
+        XCTAssertNotEqual(a.value(forHTTPHeaderField:"x-hwid"),b.value(forHTTPHeaderField:"x-hwid"))
+        var record = Subscription(title:"Subscription",source:source,snapshot:Snapshot())
+        record.sentHWID = true
+        record.etag = "old-tag"
+        record.markDeviceLimitReached()
+        XCTAssertTrue(record.revoked)
+        XCTAssertEqual(record.deviceLimitReached,true)
+        let retry = try first.request(for:source,previous:record)
+        XCTAssertNil(retry.value(forHTTPHeaderField:"If-None-Match"))
+        XCTAssertEqual(retry.value(forHTTPHeaderField:"X-HWID"),a.value(forHTTPHeaderField:"X-HWID"))
+    }
+
     func testIdentityBoundaryAndReopen() throws {
         var policy = SourceAccess()
         let other = URL(string:"https://second.example.test/sub/a")!
@@ -103,6 +168,7 @@ final class SourceAccessTests:XCTestCase {
             try Subscription.validate(response(302,"x-hwid-not-supported"))
             XCTFail("Redirect must not trigger consent")
         } catch ImportError.redirect {}
-        try Subscription.validate(response(200,"x-hwid-active"))
+        XCTAssertEqual(try Subscription.validate(response(200,"x-hwid-active")),true)
+        XCTAssertNil(try Subscription.validate(response(200,"other-header")))
     }
 }

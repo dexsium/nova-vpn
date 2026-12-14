@@ -121,7 +121,7 @@ extension Model {
                 return false
             }
             record("network.path",network,available ? "ok" : "unavailable")
-            record("vpn.session",active ? "Туннель запущен. Передача ещё не подтверждена." : "Проверка до подключения VPN",active ? "ok" : "skipped")
+            record("vpn.session",active ? "Туннель запущен. Проверяем HTTPS через выбранный узел." : "Проверка до подключения VPN",active ? "ok" : "skipped")
             guard available else {
                 if rtc {latency[node.id] = .failed}
                 record(xrayOnly ? stage : "agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")

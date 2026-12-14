@@ -188,7 +188,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             return
         }
-        queue.async { completionHandler?(try? JSONEncoder().encode([self.sent,self.received])) }
+        queue.async {
+            var stats = [self.sent, self.received]
+            // Keep the original two-counter response for older callers.
+            if messageData == Data([1, 1]) {
+                stats.append(self.engine?.hasReply() == true ? 1 : 0)
+            }
+            completionHandler?(try? JSONEncoder().encode(stats))
+        }
     }
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         queue.async { self.engine?.stop(); self.engine = nil; self.routeLease = nil; completionHandler() }

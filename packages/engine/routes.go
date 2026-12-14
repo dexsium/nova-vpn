@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
@@ -34,7 +35,39 @@ type routeState struct {
 	current *generation
 	next    *policy.Rules
 	log     routeJournal
+	reply   *atomic.Bool
 }
+
+// Each path gets its own flag. Late replies to flows opened on a previous
+// network or rule set can only update the retired flag.
+func (t *Tunnel) replyFlag(g *generation) *atomic.Bool {
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	if g != s.current || s.log.link == "offline" {
+		return nil
+	}
+	if s.reply == nil {
+		s.reply = new(atomic.Bool)
+	}
+	return s.reply
+}
+
+// HasReply reports data received via the VPN during this path's lifetime.
+func (t *Tunnel) HasReply() bool {
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	return s.reply != nil && s.reply.Load() && t.ctx.Err() == nil
+}
+
+func (t *Tunnel) flowReplyFlag(g *generation, d decision, ip netip.Addr) *atomic.Bool {
+	if d.Route != "vpn" || d.Port == 53 || d.Port == 853 || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return nil
+	}
+	return t.replyFlag(g)
+}
+
 type decision struct {
 	Address string `json:"address,omitempty"`
 	Service string `json:"service,omitempty"`
@@ -99,6 +132,7 @@ func (t *Tunnel) CommitRules(version int64) bool {
 	prev := s.current
 	ctx, cancel := context.WithCancel(t.ctx)
 	s.current = &generation{s.next, ctx, cancel}
+	s.reply = nil
 	s.next = nil
 	// Invalidate existing sockets too, including direct UDP flows.
 	if prev != nil {

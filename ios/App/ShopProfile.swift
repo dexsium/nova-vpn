@@ -115,7 +115,7 @@ struct ShopProfile:View {
         .environment(\.colorScheme,.dark)
         .sheet(isPresented:$showSettings) {
             NavigationStack {
-                Settings().toolbar {Button("Готово") {showSettings = false}}
+                ProfileSettings().toolbar {Button("Готово") {showSettings = false}}
             }
         }
         .onAppear {
@@ -134,7 +134,7 @@ struct ShopProfile:View {
         case .tickets: StoreTickets(routes:$routes)
         case .newTicket: NewTicket(routes:$routes)
         case .ticket(let id): TicketThread(id:id,selected:tab == 4)
-        case .settings: Settings()
+        case .settings: ProfileSettings()
         case .topUp: StoreTopUp()
         case .invoice(let method): InvoiceForm(method:method,routes:$routes,selected:tab == 4)
         case .plans(nil): StorePlans(item:nil)

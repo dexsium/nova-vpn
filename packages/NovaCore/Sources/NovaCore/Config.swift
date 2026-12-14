@@ -95,10 +95,19 @@ public struct Subscription: Codable, Identifiable {
     public var etag, modified, usage: String?
     public var revoked = false
     public var renamed: Bool?
-    var sentHWID: Bool?
+    public internal(set) var sentHWID: Bool?
+    public internal(set) var hwidLimitActive: Bool?
+    public private(set) var deviceLimitReached: Bool?
+
+    public mutating func markDeviceLimitReached() {
+        revoked = true
+        deviceLimitReached = true
+    }
+
     var deletedServers:[Data]?
 
-    static func validate(_ response:HTTPURLResponse) throws {
+    @discardableResult
+    static func validate(_ response:HTTPURLResponse) throws -> Bool? {
         func enabled(_ field:String) -> Bool {
             let value = response.value(forHTTPHeaderField:field)?.trimmingCharacters(in:.whitespaces).lowercased()
             return value == "true" || value == "1"
@@ -108,6 +117,7 @@ public struct Subscription: Codable, Identifiable {
         if enabled("x-hwid-max-devices-reached") { throw ImportError.deviceLimit }
         if enabled("x-hwid-not-supported") { throw ImportError.deviceRequired }
         if enabled("x-hwid-limit") { throw ImportError.deviceLimit }
+        return response.value(forHTTPHeaderField:"x-hwid-active") == nil ? nil : enabled("x-hwid-active")
     }
 
     public static func load(_ input:String, previous:Subscription? = nil, access:SourceAccess = SourceAccess()) async throws -> Subscription {
@@ -126,10 +136,11 @@ public struct Subscription: Codable, Identifiable {
             defer { session.invalidateAndCancel() }
             let (bytes,response) = try await session.bytes(for:req,delegate:NoRedirect())
             guard let http = response as? HTTPURLResponse else { throw ImportError.invalid }
-            try validate(http)
+            let limitActive = try validate(http)
             switch http.statusCode {
-            case 200: break
+            case 200: record.hwidLimitActive = limitActive
             case 304 where req.value(forHTTPHeaderField:"If-None-Match") != nil || req.value(forHTTPHeaderField:"If-Modified-Since") != nil:
+                if let limitActive {record.hwidLimitActive = limitActive}
                 if let info = http.value(forHTTPHeaderField:"subscription-userinfo") {
                     record.usage = info
                 }
@@ -147,7 +158,7 @@ public struct Subscription: Codable, Identifiable {
             }
             body = data
             record.source = url
-            record.sentHWID = access.allowed(url)
+            record.sentHWID = req.value(forHTTPHeaderField:"x-hwid") != nil
             record.etag = http.value(forHTTPHeaderField:"ETag")
             record.modified = http.value(forHTTPHeaderField:"Last-Modified")
             record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
@@ -160,6 +171,7 @@ public struct Subscription: Codable, Identifiable {
         }
         record.replaceServers(with:parsed)
         record.revoked = false
+        record.deviceLimitReached = nil
         return record
     }
 }

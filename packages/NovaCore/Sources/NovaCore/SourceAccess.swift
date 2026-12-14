@@ -25,6 +25,28 @@ public struct SourceAccess: Codable {
         guard let origin = Self.origin(url) else {return false}
         return grants[origin]?.enabled == true
     }
+    public func matchesDevice(_ hwid:String, for source:URL?) -> Bool {
+        guard let source, let origin = Self.origin(source), let id = UUID(uuidString:hwid) else {return false}
+        return grants[origin]?.id == id
+    }
+    public func disabled(_ url:URL) -> Bool {
+        guard let origin = Self.origin(url) else {return false}
+        return grants[origin]?.enabled == false
+    }
+
+    /// The caller must persist a newly allocated ID before making the first request.
+    /// A stored refusal survives both automatic and manual refreshes.
+    public mutating func prepareForDownload(_ url:URL) throws -> Bool {
+        guard let origin = Self.origin(url) else {throw ImportError.invalid}
+        guard grants[origin] == nil else {return false}
+        authorize(url)
+        return true
+    }
+
+    public func needsRegistration(_ url:URL, record:Subscription) -> Bool {
+        !disabled(url) && (!allowed(url) || record.source != url || record.sentHWID != true)
+    }
+
     public mutating func authorize(_ url:URL) {
         guard let origin = Self.origin(url) else {return}
         grants[origin] = Grant(id:grants[origin]?.id ?? UUID(),enabled:true)
@@ -43,6 +65,13 @@ public struct SourceAccess: Codable {
         let grant = grants[origin]
         if let grant,grant.enabled {
             request.setValue(grant.id.uuidString,forHTTPHeaderField:"x-hwid")
+            request.setValue("iOS",forHTTPHeaderField:"x-device-os")
+            request.setValue("iPhone",forHTTPHeaderField:"x-device-model")
+            #if os(iOS)
+            let os = ProcessInfo.processInfo.operatingSystemVersion
+            let version = [os.majorVersion, os.minorVersion, os.patchVersion].map { String($0) }.joined(separator:".")
+            request.setValue(version,forHTTPHeaderField:"x-ver-os")
+            #endif
         }
         // Never reuse validators for another URL or after an identity change.
         if let previous,previous.source == url,previous.snapshot.serviceError == nil,

@@ -16,7 +16,12 @@ func (t *Tunnel) SetPhysicalInterface(index int) {
 	if index < 0 {
 		index = 0
 	}
-	t.physical.Store(int64(index))
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	if t.physical.Swap(int64(index)) != int64(index) {
+		s.reply = nil
+	}
 }
 
 type directDial func(context.Context, string, netip.AddrPort, int) (net.Conn, error)
