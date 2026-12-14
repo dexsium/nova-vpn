@@ -1,0 +1,350 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+
+	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/protocol"
+	xhttp "github.com/xtls/xray-core/common/protocol/http"
+	"github.com/xtls/xray-core/common/protocol/quic"
+	xtls "github.com/xtls/xray-core/common/protocol/tls"
+	"github.com/xtls/xray-core/core"
+	"golang.org/x/net/dns/dnsmessage"
+	"nova.local/engine/internal/policy"
+)
+
+// One immutable snapshot per connection. Never cache DNS answers as IP rules:
+// unrelated origins may share the same CDN address.
+type generation struct {
+	*policy.Rules
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+type routeState struct {
+	sync.Mutex
+	current *generation
+	next    *policy.Rules
+	recent  []decision
+}
+type decision struct {
+	Route     string `json:"route"`
+	Reason    string `json:"reason"`
+	Transport string `json:"transport"`
+	Failed    bool   `json:"failed"`
+}
+
+func (t *Tunnel) generation() *generation {
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	if s.current == nil {
+		ctx, cancel := context.WithCancel(t.ctx)
+		s.current = &generation{&policy.Rules{}, ctx, cancel}
+	}
+	return s.current
+}
+
+// PrepareRules validates the whole candidate before the provider persists it.
+func (t *Tunnel) PrepareRules(data []byte) bool {
+	rules, err := policy.Compile(data)
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	s.next = nil
+	if err != nil || t.ctx.Err() != nil || (s.current != nil && rules.Version <= s.current.Version) {
+		return false
+	}
+	s.next = rules
+	return true
+}
+
+func (t *Tunnel) CommitRules(version int64) bool {
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	if s.next == nil || s.next.Version != version || t.ctx.Err() != nil {
+		return false
+	}
+	prev := s.current
+	ctx, cancel := context.WithCancel(t.ctx)
+	s.current = &generation{s.next, ctx, cancel}
+	s.next = nil
+	s.recent = nil
+	// Invalidate existing sockets too, including direct UDP flows.
+	if prev != nil {
+		prev.cancel()
+	}
+	return true
+}
+
+func (t *Tunnel) RouteStatus() []byte {
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	var status struct {
+		Version int64      `json:"version"`
+		Enabled bool       `json:"enabled"`
+		Events  []decision `json:"events"`
+	}
+	if s.current != nil {
+		status.Version = s.current.Version
+		status.Enabled = s.current.Enabled
+	}
+	status.Events = append([]decision{}, s.recent...)
+	data, _ := json.Marshal(status)
+	return data
+}
+func (t *Tunnel) record(g *generation, d decision) {
+	s := &t.routes
+	s.Lock()
+	defer s.Unlock()
+	if g != s.current {
+		return
+	}
+	s.recent = append([]decision{d}, s.recent...)
+	if len(s.recent) > 8 {
+		s.recent = s.recent[:8]
+	}
+}
+func choose(r *policy.Rules, ip netip.Addr, name, transport string) decision {
+	d := decision{Route: "vpn", Transport: transport}
+	switch {
+	case !r.Enabled:
+		d.Reason = "all"
+	case r.IP(ip):
+		d.Reason = "ip"
+	case r.Domain(name):
+		d.Reason = "domain"
+	default:
+		d.Route = "direct"
+		d.Reason = "default"
+	}
+	return d
+}
+
+// Only ordinary packetFlow traffic passes here. The selected outbound's own
+// sockets and the existing diagnostic connection never re-enter this selector.
+func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port uint16, udp bool, d decision) (net.Conn, error) {
+	network := "tcp"
+	if udp {
+		network = "udp"
+	}
+	var c net.Conn
+	var err error
+	if ip.Is4In6() || !ip.IsValid() || ip.IsUnspecified() || port == 0 {
+		err = errors.New("invalid destination")
+	} else if d.Route == "direct" {
+		// Dial the packet's original IP, never a hostname supplied by the payload.
+		dialer := net.Dialer{Timeout: 12 * time.Second}
+		c, err = dialer.DialContext(ctx, network, netip.AddrPortFrom(ip, port).String())
+	} else {
+		addr := xnet.IPAddress(ip.AsSlice())
+		dst := xnet.TCPDestination(addr, xnet.Port(port))
+		if udp {
+			dst = xnet.UDPDestination(addr, xnet.Port(port))
+		}
+		if t.nova != nil {
+			c, err = t.nova.Dial(ctx, network, dst.NetAddr())
+		} else {
+			c, err = core.Dial(ctx, t.core, dst)
+		}
+	}
+	d.Failed = err != nil
+	t.record(g, d)
+	return c, err
+}
+
+const maxHello = 32768
+
+var ambiguous = errors.New("incomplete destination")
+
+// Buffer a complete header before dialing. Coalesce fragmented TLS records
+// for the parser only. Replay the original bytes, including any body, once.
+func inspectStream(data []byte) (string, bool) {
+	if data[0] == 22 {
+		var hello []byte
+		for len(data) >= 5 {
+			if data[0] != 22 || data[1] != 3 {
+				return "", true
+			}
+			n := int(binary.BigEndian.Uint16(data[3:5]))
+			if len(data) < 5+n {
+				return "", false
+			}
+			hello = append(hello, data[5:5+n]...)
+			data = data[5+n:]
+			if len(hello) >= 4 {
+				if hello[0] != 1 {
+					return "", true
+				}
+				size := 4 + (int(hello[1]) << 16) + (int(hello[2]) << 8) + int(hello[3])
+				if len(hello) >= size {
+					var h xtls.SniffHeader
+					if xtls.ReadClientHello(hello[:size], &h) == nil {
+						return h.Domain(), true
+					}
+					return "", true
+				}
+			}
+		}
+		return "", false
+	}
+	for _, method := range []string{"GET ", "POST ", "PUT ", "HEAD ", "OPTIONS ", "DELETE ", "PATCH ", "TRACE ", "CONNECT "} {
+		if bytes.HasPrefix([]byte(method), data) {
+			return "", false
+		}
+		if !bytes.HasPrefix(data, []byte(method)) {
+			continue
+		}
+		end := bytes.Index(data, []byte("\r\n\r\n"))
+		if end < 0 {
+			return "", false
+		}
+		h, e := xhttp.SniffHTTP(data[:end+4], context.Background())
+		if e == nil {
+			return h.Domain(), true
+		}
+		break
+	}
+	return "", true
+}
+func sniffQUIC(data []byte) (host string, more bool) {
+	defer func() {
+		if recover() != nil {
+			host = ""
+			more = true
+		}
+	}()
+	h, e := quic.SniffQUIC(bytes.Clone(data))
+	if e == nil {
+		return h.Domain(), false
+	}
+	return "", errors.Is(e, protocol.ErrProtoNeedMoreData)
+}
+
+func inspect(c net.Conn, udp bool) (string, [][]byte, error) {
+	defer c.SetReadDeadline(time.Time{})
+	c.SetReadDeadline(time.Now().Add(time.Second))
+	var data []byte
+	var packets [][]byte
+	for len(data) < maxHello && len(packets) < 8 {
+		size := 4096
+		if udp {
+			size = 65535
+		}
+		part := make([]byte, size)
+		n, e := c.Read(part)
+		if n == 0 {
+			if timeout, ok := e.(net.Error); ok && timeout.Timeout() && len(data) == 0 && !udp {
+				return "", nil, nil
+			}
+			return "", nil, ambiguous
+		}
+		if len(data) == 0 {
+			c.SetReadDeadline(time.Now().Add(4 * time.Second))
+		}
+		if udp {
+			packets = append(packets, bytes.Clone(part[:n]))
+			if len(packets) == 1 && (n < 6 || part[0]&0xc0 != 0xc0) {
+				return "", packets, nil
+			}
+			data = append(data, part[:n]...)
+			name, more := sniffQUIC(data)
+			if !more {
+				return name, packets, nil
+			}
+		} else {
+			data = append(data, part[:n]...)
+			name, done := inspectStream(data)
+			if done {
+				return name, [][]byte{data}, nil
+			}
+		}
+	}
+	return "", nil, ambiguous
+}
+
+func dnsFrame(c net.Conn, udp bool) ([]byte, error) {
+	if udp {
+		b := make([]byte, 65535)
+		n, e := c.Read(b)
+		return b[:n], e
+	}
+	var size [2]byte
+	if _, e := io.ReadFull(c, size[:]); e != nil {
+		return nil, e
+	}
+	b := make([]byte, 2+int(binary.BigEndian.Uint16(size[:])))
+	copy(b, size[:])
+	_, e := io.ReadFull(c, b[2:])
+	return b, e
+}
+
+// DNS resolvers reuse a single socket for unrelated names. Select independently
+// for each question rather than pinning the first question's route.
+func (t *Tunnel) relayDNS(g *generation, c net.Conn, ip netip.Addr, port uint16, udp bool) {
+	for g.ctx.Err() == nil {
+		c.SetReadDeadline(time.Now().Add(30 * time.Second))
+		b, e := dnsFrame(c, udp)
+		if e != nil {
+			return
+		}
+		query := b
+		transport := "DNS/UDP"
+		if !udp {
+			query = b[2:]
+			transport = "DNS/TCP"
+		}
+		var parser dnsmessage.Parser
+		header, e := parser.Start(query)
+		if e != nil || header.Response || binary.BigEndian.Uint16(query[4:]) != 1 {
+			continue
+		}
+		q, e := parser.Question()
+		if e != nil {
+			continue
+		}
+		d := choose(g.Rules, ip, q.Name.String(), transport)
+		reply, err := t.exchangeDNS(g, ip, port, udp, b, d)
+		if err != nil {
+			d.Failed = true
+			t.record(g, d)
+			continue
+		}
+		answer := reply
+		if !udp {
+			answer = reply[2:]
+		}
+		h, e := parser.Start(answer)
+		if e != nil || !h.Response || h.ID != header.ID {
+			continue
+		}
+		if _, e = c.Write(reply); e != nil {
+			return
+		}
+	}
+}
+func (t *Tunnel) exchangeDNS(g *generation, ip netip.Addr, port uint16, udp bool, b []byte, d decision) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(g.ctx, 6*time.Second)
+	defer cancel()
+	conn, e := t.connect(ctx, g, ip, port, udp, d)
+	if e != nil {
+		return nil, e
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	if _, e = conn.Write(b); e != nil {
+		return nil, e
+	}
+	return dnsFrame(conn, udp)
+}

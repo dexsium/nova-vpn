@@ -5,6 +5,7 @@ import Engine
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let queue = DispatchQueue(label:"nova.control")
     private var engine: EngineTunnel?
+    private var routeLease: RouteLease?
     private var sent: UInt64 = 0
     private var received: UInt64 = 0
 
@@ -26,6 +27,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 var error:NSError?
                 guard let core = EngineStart(data,&error) else { throw error ?? NSError(domain:"Nova.Core",code:1) }
+                do {
+                    let store = RouteStore(root: try Vault.folder())
+                    let lease = try store.lease()
+                    if let snapshot = try store.current() {
+                        let rules = try JSONDecoder().decode(VPNRules.self, from: snapshot)
+                        guard core.prepareRules(snapshot), core.commitRules(rules.version) else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                    }
+                    self.routeLease = lease
+                } catch Vault.Failure.missingGroup {
+                    // Legacy manual connections have no shared container. Full VPN only.
+                } catch {
+                    core.stop()
+                    throw error
+                }
                 self.engine = core
                 self.sent = 0
                 self.received = 0
@@ -43,7 +60,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.setTunnelNetworkSettings(settings) { failure in
                     self.queue.async {
                         guard self.engine === core else { completionHandler(CancellationError()); return }
-                        if let failure { core.stop(); self.engine = nil; completionHandler(failure); return }
+                        if let failure { core.stop(); self.engine = nil; self.routeLease = nil; completionHandler(failure); return }
                         self.input(core)
                         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                             // gomobile bridges every packet through Objective-C. Drain its
@@ -54,7 +71,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                                         self?.queue.async { [weak self] in
                                             guard let self,self.engine === core else {return}
                                             core.stop()
-                                            self.engine = nil
+                                            self.engine = nil; self.routeLease = nil
                                             self.cancelTunnelWithError(NSError(domain:"Nova.Core",code:2))
                                         }
                                         return false
@@ -91,6 +108,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        if messageData.first == 4 || messageData.first == 5 {
+            queue.async {
+                guard let engine = self.engine else { completionHandler?(nil); return }
+                if messageData.first == 4 {
+                    guard self.routeLease != nil, messageData.count == 37,
+                          let id = UUID(uuidString: String(decoding: messageData.dropFirst(), as: UTF8.self))
+                    else { completionHandler?(nil); return }
+                    do {
+                        try RouteStore(root: Vault.folder()).activate(id,
+                            prepare: { engine.prepareRules($0) },
+                            commit: { engine.commitRules($0) })
+                    } catch { completionHandler?(nil); return }
+                }
+                completionHandler?(engine.routeStatus())
+            }
+            return
+        }
         if messageData.first == 3, messageData.count == 42,
            let tag = String(data:Data(messageData.dropFirst()),encoding:.utf8) {
             queue.async {
@@ -114,6 +148,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         queue.async { completionHandler?(try? JSONEncoder().encode([self.sent,self.received])) }
     }
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
-        queue.async { self.engine?.stop(); self.engine = nil; completionHandler() }
+        queue.async { self.engine?.stop(); self.engine = nil; self.routeLease = nil; completionHandler() }
     }
 }

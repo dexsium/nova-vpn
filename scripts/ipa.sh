@@ -6,6 +6,9 @@ version="$(awk '$1 == "MARKETING_VERSION:" {print $2}' ios/project.yml)"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid MARKETING_VERSION"; exit 1; }
 root="$PWD"
 mkdir -p Builds
+check="$(mktemp -d)"
+swiftc ios/Shared/RouteStore.swift scripts/route-check.swift -o "$check/check-routes"
+"$check/check-routes"
 cd ios
 swift ../scripts/icon.swift
 xcodegen generate
@@ -19,6 +22,7 @@ mkdir "$stage/Payload"
 app="$stage/Payload/NovaVPN.app"
 ditto "$root/.cache/Derived/Build/Products/Release-iphoneos/NovaVPN.app" "$app"
 ext="$app/PlugIns/PacketTunnel.appex"
+cmp App/Jeton.json "$app/Jeton.json"
 python3 - "$app/Info.plist" <<'PY'
 import plistlib
 import sys

@@ -90,6 +90,7 @@ struct Diagnostics:View {
                 } header:{Text("Агент диагностики · необязательно")} footer:{
                     Text("Агент проверяется отдельно по HTTPS. Его ответ не подтверждает работу VPN-сервера.")
                 }
+                RouteDiagnostics()
                 Section("Последние события") {ForEach(m.library.history.prefix(5)) {Row(event:$0)}}
             }.navigationTitle("Диагностика")
             .onAppear {if available {m.retryPending(manual:true)}}

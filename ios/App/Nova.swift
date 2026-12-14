@@ -8,12 +8,13 @@ import VisionKit
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     private let shop = Shop()
     init() {NovaAlerts.shared.start()}
+    @StateObject private var routing = RoutingModel()
     @StateObject private var model = Model()
     var body: some Scene {
         WindowGroup {
-            Root().environmentObject(model).environmentObject(shop)
+            Root().environmentObject(model).environmentObject(shop).environmentObject(routing)
                 .scrollIndicators(.hidden, axes: .vertical)
-                .task { await model.restore() }
+                .task { routing.load(); await model.restore() }
                 .alert("Nova VPN",isPresented:Binding(get:{model.message != nil},set:{if !$0 {model.message = nil}})) { Button("OK") {} } message: {Text(model.message ?? "")}
         }
         .backgroundTask(.appRefresh(NovaAlerts.refreshID)) {

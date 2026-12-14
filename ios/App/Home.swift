@@ -119,6 +119,7 @@ private struct EndpointBadge:View {
 struct Home:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
+    @State private var showSettings = false
     private var phase:VPNControlState {m.controlState}
     private var titleColor:Color {
         switch phase {
@@ -183,6 +184,15 @@ struct Home:View {
         .accessibilityLabel(Text(action)).accessibilityValue(Text(phase.title))
     }
     var body:some View {
+        NavigationStack {
+            dashboard
+                .navigationTitle("VPN")
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(isPresented: $showSettings) { VPNSettings() }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+    private var dashboard: some View {
         GeometryReader { geo in
             let w = min(geo.size.width,440)
             let compact = geo.size.height < 630 || m.activeRTC != nil || m.vpnNotice != nil
@@ -191,7 +201,19 @@ struct Home:View {
                     Circle().fill(titleColor).frame(width:12,height:12).shadow(color:titleColor.opacity(0.48),radius:6)
                     Text(phase.title).font(.system(.title,design:.default,weight:.bold))
                         .lineLimit(1).minimumScaleFactor(0.55).accessibilityAddTraits(.isHeader)
-                }.padding(.horizontal,12)
+                }
+                .padding(.horizontal, 48)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .overlay(alignment: .trailing) {
+                    Menu {
+                        Button { showSettings = true } label: { Label("Настройки", systemImage: "gearshape") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title2)
+                            .foregroundStyle(Color.novaIce).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Меню VPN")
+                    .padding(.trailing, 5)
+                }
                 Text(elapsed).font(.system(.title3,design:.monospaced)).foregroundStyle(Color.novaMuted)
                     .padding(.top,5)
                 controls(compact:compact).padding(.top,compact ? 4:10)

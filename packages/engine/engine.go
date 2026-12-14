@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	_ "github.com/xtls/xray-core/main/distro/all"
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -21,6 +20,7 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 	"io"
 	"net"
+	"net/netip"
 	"nova.local/engine/internal/novalink"
 	"runtime"
 	"runtime/debug"
@@ -29,6 +29,7 @@ import (
 )
 
 type Tunnel struct {
+	routes routeState
 	ctx    context.Context
 	cancel context.CancelFunc
 	core   *core.Instance
@@ -119,33 +120,61 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 	default:
 		return
 	}
-	addr := xnet.IPAddress(id.LocalAddress.AsSlice())
-	dst := xnet.TCPDestination(addr, xnet.Port(id.LocalPort))
-	if datagram {
-		dst = xnet.UDPDestination(addr, xnet.Port(id.LocalPort))
-	}
-	ctx, cancel := context.WithCancel(t.ctx)
+	g := t.generation()
+	ctx, cancel := context.WithCancel(g.ctx)
 	defer cancel()
-	var remote net.Conn
-	var e error
-	if t.nova != nil {
-		network := "tcp"
-		if datagram {
-			network = "udp"
-		}
-		remote, e = t.nova.Dial(ctx, network, dst.NetAddr())
-	} else {
-		remote, e = core.Dial(ctx, t.core, dst)
+	stop := context.AfterFunc(ctx, func() { local.Close() })
+	defer stop()
+	ip, ok := netip.AddrFromSlice(id.LocalAddress.AsSlice())
+	if !ok {
+		return
 	}
+	if g.Enabled && id.LocalPort == 53 && g.HasNames() {
+		t.relayDNS(g, local, ip, id.LocalPort, datagram)
+		return
+	}
+	transport := "TCP"
+	if datagram {
+		transport = "UDP"
+	}
+	var host string
+	var prefix [][]byte
+	var e error
+	if g.Enabled && g.HasNames() && !g.IP(ip) {
+		host, prefix, e = inspect(local, datagram)
+		if e != nil {
+			t.record(g, decision{"blocked", "unknown", transport, true})
+			return
+		}
+	}
+	d := choose(g.Rules, ip, host, transport)
+	remote, e := t.connect(ctx, g, ip, id.LocalPort, datagram, d)
 	if e != nil {
 		return
 	}
 	defer remote.Close()
+	stopRemote := context.AfterFunc(ctx, func() { remote.Close() })
+	defer stopRemote()
+	for _, p := range prefix {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, e = remote.Write(p); e != nil {
+			d.Failed = true
+			t.record(g, d)
+			return
+		}
+	}
 	done := make(chan struct{}, 2)
 	copyStream := func(to, from net.Conn) {
 		defer func() { done <- struct{}{} }()
 		if !datagram {
-			io.Copy(to, from)
+			n, err := io.Copy(to, from)
+			if to == local && n == 0 && ctx.Err() == nil && (err != nil || len(prefix) > 0 || d.Reason == "ip") {
+				failed := d
+				failed.Failed = true
+				t.record(g, failed)
+			}
 			return
 		}
 		b := make([]byte, 65535)
