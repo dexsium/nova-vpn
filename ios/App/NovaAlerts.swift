@@ -43,7 +43,7 @@ struct ReminderPlan:Equatable {
     enum Target:Equatable {case expiry, support(String,Int)}
     @Published var target:Target?
     @Published private(set) var permission:UNAuthorizationStatus = .notDetermined
-    private var requesting = false
+    private var permissionRequest:Task<Void,Never>?
     private var revision = 0
 
     nonisolated static func digest(_ value:String) -> String {
@@ -70,10 +70,14 @@ struct ReminderPlan:Equatable {
         revision += 1
         let token = revision
         var state = await center.notificationSettings().authorizationStatus
-        if state == .notDetermined, !requesting, !plan.dates.isEmpty || plan.hasAccount {
-            requesting = true
-            _ = try? await center.requestAuthorization(options:[.alert,.sound])
-            requesting = false
+        if state == .notDetermined, !plan.dates.isEmpty || plan.hasAccount {
+            if permissionRequest == nil {
+                permissionRequest = Task {
+                    _ = try? await center.requestAuthorization(options:[.alert,.sound])
+                    permissionRequest = nil
+                }
+            }
+            await permissionRequest?.value
             state = await center.notificationSettings().authorizationStatus
         }
         guard token == revision,!Task.isCancelled else {return}

@@ -152,6 +152,9 @@ struct NewTicket:View {
 struct TicketThread:View {
     @EnvironmentObject private var shop:Shop
     let id:Int
+    let selected:Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
     @State private var ticket:Cabinet.Ticket?
     @State private var errorText:String?
     @State private var loading = false
@@ -180,14 +183,17 @@ struct TicketThread:View {
                 Button("Обновить переписку") {Task {await reload()}}.disabled(loading)
             }
         }
-        .task(id:id) {await reload()}
+        .onAppear {visible = true}
+        .onDisappear {visible = false}
+        .task(id:active) {if active {await reload()}}
         .onChange(of:shop.inbox.unread[id]) { events in
-            if events != nil {Task {await reload()}}
+            if active,events != nil {Task {await reload()}}
         }
         .refreshable {await reload()}
     }
+    private var active:Bool {selected && visible && phase == .active}
     private func reload() async {
-        guard !loading else {return}
+        guard !loading,active else {return}
         loading = true
         errorText = nil
         defer {loading = false}
@@ -198,7 +204,7 @@ struct TicketThread:View {
             guard detail.id == id else {throw ShopFailure.invalid}
             ticket = detail
             sent = false
-            await shop.acknowledge(ticket:id,events:events)
+            if active {await shop.acknowledge(ticket:id,events:events)}
         } catch {if !Task.isCancelled {errorText = Shop.message(error)}}
     }
 }

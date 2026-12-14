@@ -565,7 +565,7 @@ enum ShopFailure:LocalizedError {
     }
 
     func pollSupport(background:Bool = false) async {
-        guard !pollingSupport,!locked,!waiting,!changing else {return}
+        guard !pollingSupport,reading.isEmpty,!locked,!waiting,!changing else {return}
         pollingSupport = true
         defer {pollingSupport = false}
         let gen = generation
@@ -586,7 +586,7 @@ enum ShopFailure:LocalizedError {
                 events.append(contentsOf:page.items)
                 if page.items.isEmpty || events.count >= page.unreadCount {break}
             } while events.count < 1000 && !Task.isCancelled
-            guard gen == generation,!locked,!Task.isCancelled,background || foreground else {return}
+            guard gen == generation,!locked,!Task.isCancelled,reading.isEmpty,background || foreground else {return}
             selectInbox(owner)
             let previous = Set(inbox.unread.keys)
             var next = inbox

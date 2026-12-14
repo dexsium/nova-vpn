@@ -114,7 +114,7 @@ struct ShopProfile:View {
         case .invite: StoreInvite()
         case .tickets: StoreTickets(routes:$routes)
         case .newTicket: NewTicket(routes:$routes)
-        case .ticket(let id): TicketThread(id:id)
+        case .ticket(let id): TicketThread(id:id,selected:tab == 4)
         case .settings: Settings()
         case .topUp: StoreTopUp()
         case .plans(nil): StorePlans(item:nil)
@@ -186,7 +186,7 @@ struct ShopProfile:View {
             Divider().padding(.leading,44)
             NavigationLink(value:ProfileRoute.invite) {ProfileLine(title:"Пригласить друзей",icon:"person.2")}
             Divider().padding(.leading,44)
-            NavigationLink(value:ProfileRoute.tickets) {ProfileLine(title:shop.inbox.unread.isEmpty ? "Поддержка" : "Поддержка · Новые ответы (\(shop.inbox.unread.count))",icon:"bubble.left.and.bubble.right")}
+            NavigationLink(value:ProfileRoute.tickets) {ProfileLine(title:shop.inbox.unread.isEmpty ? "Поддержка" : "Поддержка · Непрочитанные (\(shop.inbox.unread.count))",icon:"bubble.left.and.bubble.right")}
         }.padding(.horizontal,12)
     }
 

@@ -43,7 +43,7 @@ struct Root: View {
                 } label:{
                     HStack {
                         Image(systemName:"bubble.left.fill")
-                        Text("Поддержка · Новое сообщение").font(.subheadline.bold())
+                        Text("Поддержка · Есть обновления").font(.subheadline.bold())
                         Spacer()
                         Image(systemName:"chevron.right")
                     }
@@ -112,8 +112,8 @@ struct Root: View {
                         Task {if tab == 4 {await shop.unlockIfNeeded(m)}}
                     }
                 }
-                .onChange(of:m.canRefresh) { ready in
-                    if ready && shop.importNote != nil && !shop.loading {Task {await shop.reload(m,forceImport:true)}}
+                .onChange(of:m.canPing) { ready in
+                    if ready && m.canRefresh && shop.importNote != nil && !shop.loading {Task {await shop.reload(m,forceImport:true)}}
                 }
                 .onReceive(NotificationCenter.default.publisher(for:.NEVPNStatusDidChange)) { _ in m.sync() }
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync();shop.checkLogin(m) }

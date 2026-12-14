@@ -34,3 +34,14 @@ jobs:
             -target arm64-apple-ios16.0 -sdk "$sdk" -module-name NovaVPN \
             -I "$out/Modules" -I packages/NovaCore/.build/checkouts/Yams/Sources/CYaml/include -F ios/Control.xcframework/ios-arm64 \
             ios/App/*.swift ios/Shared/*.swift
+      - name: Validate notification settings in the generated plist
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd ios
+          swift ../scripts/icon.swift
+          xcodegen generate
+          plutil -lint NovaVPN-Info.plist
+          test "$(plutil -extract UIBackgroundModes.0 raw NovaVPN-Info.plist)" = fetch
+          test "$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw NovaVPN-Info.plist)" = io.github.dexsium.novavpn.support
+          test "$(plutil -extract UISupportedInterfaceOrientations.0 raw NovaVPN-Info.plist)" = UIInterfaceOrientationPortrait
