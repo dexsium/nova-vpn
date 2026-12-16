@@ -6,7 +6,8 @@ import NovaCore
 
 /// Keep the carrier estimate separate from the active VPN's reachability and traffic counters.
 @MainActor final class CellularIndicator: ObservableObject {
-    @Published private(set) var status: CellularListStatus?
+    @Published private(set) var report: CellularListReport?
+    @Published var showsDetails = false
 
     private let local = CellularProbe(queue: .main)
     private var path: Network.NWPath?
@@ -29,7 +30,7 @@ import NovaCore
         provider = nil
         connectedAt = nil
         pendingAt = nil
-        if status != nil { status = nil }
+        apply(nil)
     }
 
     func poll(phase: VPNControlState, session: NETunnelProviderSession?) {
@@ -83,7 +84,8 @@ import NovaCore
     }
 
     private func apply(_ results: [String: Bool]?) {
-        let value = results.map { CellularListStatus(results: $0) }
-        if status != value { status = value }
+        let value = results.map { CellularListReport(results: $0) }
+        if value == nil && showsDetails { showsDetails = false }
+        if report != value { report = value }
     }
 }

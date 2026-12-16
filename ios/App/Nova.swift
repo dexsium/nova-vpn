@@ -87,6 +87,7 @@ struct Root: View {
                     NovaDock(tab:$tab).fixedSize(horizontal:false,vertical:true)
                 }
                 .background(Color.novaInk.ignoresSafeArea())
+                .modifier(CellularDetailsOverlay(indicator: m.cellularIndicator))
                 .task(id:reminderPlan) {
                     if let reminderPlan {await alerts.sync(reminderPlan)}
                 }
