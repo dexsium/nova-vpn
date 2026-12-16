@@ -51,6 +51,7 @@ struct SourcePrompt:Identifiable {
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
     @Published private(set) var internetStatus = VPNInternetStatus.checking
+    let cellularIndicator = CellularIndicator()
     private var dashboardVisible = false
     private var refreshInternet = true
     private var internetSampleAt = ProcessInfo.processInfo.systemUptime
@@ -61,7 +62,7 @@ struct SourcePrompt:Identifiable {
         guard visible != dashboardVisible else { return }
         dashboardVisible = visible
         resetInternetStatus()
-        if visible && status == .connected { sync() }
+        if visible { sync() } else { cellularIndicator.stop() }
     }
 
     func retryInternet() {
@@ -84,6 +85,7 @@ struct SourcePrompt:Identifiable {
     private var lastNetwork:JournalNetwork?
 
     private func updateNetwork(_ p:Network.NWPath) {
+        cellularIndicator.updatePath(p)
         let online = p.status == .satisfied
         let link = JournalNetwork(online:online,wifi:p.usesInterfaceType(.wifi),
                                   cellular:p.usesInterfaceType(.cellular),wired:p.usesInterfaceType(.wiredEthernet))
@@ -453,6 +455,9 @@ struct SourcePrompt:Identifiable {
             }
             lastState = status
         }
+        if dashboardVisible {
+            cellularIndicator.poll(phase: controlState, session: manager?.connection as? NETunnelProviderSession)
+        }
         guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else {
             bytes = [0,0]; speed = [0,0];return
         }
@@ -581,6 +586,7 @@ struct SourcePrompt:Identifiable {
         stopChecking()
         diagnosticTask?.cancel()
         startingVPN = idle
+        cellularIndicator.stop()
         busy = true;defer { busy = false; switching = false; startingVPN = false }
         do {
             if let next {

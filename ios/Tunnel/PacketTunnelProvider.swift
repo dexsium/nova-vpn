@@ -5,6 +5,7 @@ import Engine
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let queue = DispatchQueue(label:"nova.control")
+    private lazy var cellularProbe = CellularProbe(queue: queue)
     private var monitor: NWPathMonitor?
     private var previousPath: [Int]?
     private var engine: EngineTunnel? {
@@ -12,10 +13,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             monitor?.cancel()
             monitor = nil
             previousPath = nil
+            cellularProbe.updatePath(nil)
             guard let core = engine else { return }
             let watcher = NWPathMonitor()
             watcher.pathUpdateHandler = { [weak self, weak core] path in
                 guard let self, let core, self.engine === core else { return }
+                self.cellularProbe.updatePath(path)
                 let interfaces = path.availableInterfaces.filter {
                     ($0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet) && path.usesInterfaceType($0.type)
                 }
@@ -143,6 +146,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        if messageData.first == 9 {
+            queue.async {
+                if messageData == CellularProbe.stopMessage { self.cellularProbe.stop() }
+                guard messageData == CellularProbe.pollMessage, self.engine != nil,
+                      let results = self.cellularProbe.poll() else { completionHandler?(nil); return }
+                completionHandler?(try? JSONEncoder().encode(results))
+            }
+            return
+        }
         if messageData.first == 7 || messageData.first == 8 {
             guard messageData.count >= 37, messageData.count <= 8229,
                   let id = String(data: messageData[1..<37], encoding: .utf8), UUID(uuidString: id) != nil

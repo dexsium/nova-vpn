@@ -110,6 +110,47 @@ private struct EndpointBadge:View {
     }
 }
 
+private struct CellularListBadge: View {
+    @ObservedObject var indicator: CellularIndicator
+    @EnvironmentObject private var model: Model
+    let width: CGFloat
+
+    private func tint(_ status: CellularListStatus) -> Color {
+        switch status {
+        case .restricted: return Color(red: 1, green: 0.79, blue: 0.43)
+        case .unrestricted: return .novaMint
+        case .checking, .unavailable: return .novaMuted
+        }
+    }
+
+    var body: some View {
+        if let status = indicator.status {
+            let color = tint(status)
+            Button {
+                model.message = "Белый список оператора\n\n" + status.explanation
+                    + "\n\nПроверка идёт напрямую через сотовую сеть. Настройки маршрутизации VPN не меняются."
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(status.label).font(.system(.caption, design: .rounded, weight: .bold))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .foregroundStyle(color)
+                .padding(.horizontal, 7)
+                .frame(width: width, height: 25)
+                .background(color.opacity(0.11), in: Capsule())
+                .overlay(Capsule().strokeBorder(color.opacity(0.32), lineWidth: 0.75))
+                .frame(height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Белый список оператора")
+            .accessibilityValue(Text(status.explanation))
+            .accessibilityHint("Подробнее о проверке")
+        }
+    }
+}
+
 struct Home:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
@@ -212,6 +253,13 @@ struct Home:View {
                     .padding(.trailing, 5)
                 }
                 Text(elapsed).font(.system(.title3,design:.monospaced)).foregroundStyle(Color.novaMuted)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.horizontal, min(112, w * 0.32))
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) {
+                        CellularListBadge(indicator: m.cellularIndicator, width: min(88, w * 0.25))
+                            .padding(.leading, 16)
+                    }
                     .padding(.top,5)
                 controls(compact:compact).padding(.top,compact ? 4:10)
                 VStack(spacing:compact ? 6:13) {
