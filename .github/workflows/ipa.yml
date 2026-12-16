@@ -23,11 +23,13 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
       - run: swift test --package-path packages/NovaCore
       - name: Package Release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ipa.yml/runs?status=success&per_page=1" --jq .total_count)
-          bash scripts/ipa.sh "$((count+1))"
+          # Run 45 repeated b035 because the successful-run filter omitted run 44.
+          # Preserve the existing series. Each new workflow run reserves its own number.
+          last_run=45
+          last_build=35
+          (( GITHUB_RUN_NUMBER > last_run )) || exit 1
+          bash scripts/ipa.sh "$((last_build + GITHUB_RUN_NUMBER - last_run))"
       - uses: actions/upload-artifact@v6
         with:
           name: NovaVPN
