@@ -36,6 +36,7 @@ type routeState struct {
 	next    *policy.Rules
 	log     routeJournal
 	reply   *atomic.Bool
+	health  *internetCheck
 }
 
 // Each path gets its own flag. Late replies to flows opened on a previous
@@ -53,7 +54,7 @@ func (t *Tunnel) replyFlag(g *generation) *atomic.Bool {
 	return s.reply
 }
 
-// HasReply reports data received via the VPN during this path's lifetime.
+// HasReply is passive first-byte telemetry only. It cannot confirm internet access.
 func (t *Tunnel) HasReply() bool {
 	s := &t.routes
 	s.Lock()
@@ -132,7 +133,7 @@ func (t *Tunnel) CommitRules(version int64) bool {
 	prev := s.current
 	ctx, cancel := context.WithCancel(t.ctx)
 	s.current = &generation{s.next, ctx, cancel}
-	s.reply = nil
+	s.invalidatePath()
 	s.next = nil
 	// Invalidate existing sockets too, including direct UDP flows.
 	if prev != nil {

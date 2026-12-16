@@ -114,10 +114,12 @@ struct Home:View {
     @EnvironmentObject var m:Model
     @Binding var tab:Int
     @State private var showSettings = false
+    @Environment(\.scenePhase) private var scene
+    private var watching: Bool { tab == 0 && !showSettings && scene == .active }
     private var phase:VPNControlState {m.controlState}
     private var titleColor:Color {
         switch phase {
-        case .on: return .novaMint
+        case .on: return m.available && m.internetStatus == .verified ? .novaMint : .orange
         case .off,.choose: return Color(red:1,green:0.52,blue:0.45)
         default: return .orange
         }
@@ -185,6 +187,9 @@ struct Home:View {
                 .navigationDestination(isPresented: $showSettings) { VPNSettings() }
         }
         .environment(\.colorScheme, .dark)
+        .onAppear { m.watchInternet(watching) }
+        .onChange(of: watching) { m.watchInternet($0) }
+        .onDisappear { m.watchInternet(false) }
     }
     private var dashboard: some View {
         GeometryReader { geo in
@@ -211,8 +216,17 @@ struct Home:View {
                 controls(compact:compact).padding(.top,compact ? 4:10)
                 VStack(spacing:compact ? 6:13) {
                     if phase == .on {
-                        Text(m.state).font(.footnote).foregroundStyle(Color.novaMuted)
-                            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+                        Button { m.retryInternet() } label: {
+                            HStack(spacing: 5) {
+                                Text(m.state).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+                                if m.available && m.internetStatus != .checking {
+                                    Image(systemName: "arrow.clockwise").accessibilityHidden(true)
+                                }
+                            }.font(.footnote).foregroundStyle(m.available && m.internetStatus == .verified ? Color.novaMint : Color.novaMuted)
+                                .padding(.vertical, 4).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .disabled(!m.available || m.internetStatus == .checking)
+                            .accessibilityHint("Повторить проверку интернета через VPN")
                     }
                     if let notice = m.vpnNotice {
                         Button {m.message = notice} label:{

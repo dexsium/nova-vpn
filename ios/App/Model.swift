@@ -50,13 +50,31 @@ struct SourcePrompt:Identifiable {
     @Published var bytes:[UInt64] = [0,0]
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
-    @Published private var vpnReply = false
+    @Published private(set) var internetStatus = VPNInternetStatus.checking
+    private var dashboardVisible = false
+    private var refreshInternet = true
+    private var internetSampleAt = ProcessInfo.processInfo.systemUptime
     private var statsRequest: UInt64 = 0
     private var appliedStats: UInt64 = 0
 
-    private func resetReply() {
+    func watchInternet(_ visible: Bool) {
+        guard visible != dashboardVisible else { return }
+        dashboardVisible = visible
+        resetInternetStatus()
+        if visible && status == .connected { sync() }
+    }
+
+    func retryInternet() {
+        guard dashboardVisible, status == .connected, available, internetStatus != .checking else { return }
+        resetInternetStatus()
+        sync()
+    }
+
+    private func resetInternetStatus() {
         appliedStats = statsRequest
-        vpnReply = false
+        internetStatus = .checking
+        internetSampleAt = ProcessInfo.processInfo.systemUptime
+        refreshInternet = true
     }
     @Published var diagnosticTask:Task<Void,Never>?
     @Published var agentTask:Task<Void,Never>?
@@ -82,12 +100,12 @@ struct SourcePrompt:Identifiable {
             diagnosticTask?.cancel()
             latency[node.id] = nil
         }
+        if path != next { resetInternetStatus() }
         path = next
         available = online
         let previous = lastNetwork
         lastNetwork = link
         guard previous != link else {return}
-        resetReply()
         if let previous {
             diagnosticTask?.cancel()
             agentTask?.cancel()
@@ -298,14 +316,8 @@ struct SourcePrompt:Identifiable {
         switch status {
         case .connected:
             if !available {return "Туннель запущен · нет сети"}
-            if let node = activeRTC {
-                if checking.contains(node.id) {return "olcRTC · проверяем интернет…"}
-                if case .milliseconds = latency[node.id] {return "olcRTC · выход в интернет подтверждён"}
-                if vpnReply {return "olcRTC · связь подтверждена"}
-                if latency[node.id] != nil {return "olcRTC · выход в интернет не подтверждён"}
-                return "olcRTC · туннель запущен"
-            }
-            return vpnReply ? "Туннель запущен · связь подтверждена" : "Туннель запущен · ждём ответа через VPN"
+            let tunnelName = activeRTC == nil ? "Туннель запущен" : "olcRTC"
+            return tunnelName + " · " + internetStatus.title
         case .connecting:return "Подключение"
         case .reasserting:return "Переподключение"
         case .disconnecting:return "Отключение"
@@ -394,7 +406,7 @@ struct SourcePrompt:Identifiable {
         status = manager?.connection.status ?? .invalid
         if idle {runningSnapshot = nil}
         if status != lastState || (status == .connected && since != manager?.connection.connectedDate) {
-            resetReply()
+            resetInternetStatus()
             diagnosticTask?.cancel()
             latency.removeAll()
             if !checking.isEmpty {stopChecking()}
@@ -447,7 +459,20 @@ struct SourcePrompt:Identifiable {
         statsRequest += 1
         let request = statsRequest
         let started = since
-        try? session.sendProviderMessage(Data([1, 1])) { [weak self] data in
+        let sent = ProcessInfo.processInfo.systemUptime
+        let tag = dashboardVisible && available && !switching ? current?.1.outboundTag : nil
+        var command = Data([1])
+        if let tag {
+            if sent - internetSampleAt > VPNInternetStatus.maxSampleAge {
+                internetStatus = .unconfirmed
+            }
+            command.append(refreshInternet ? 3 : 2)
+            command.append(contentsOf: tag.utf8)
+            refreshInternet = false
+        } else if dashboardVisible && available {
+            internetStatus = .unconfirmed
+        }
+        try? session.sendProviderMessage(command) { [weak self] data in
             guard let data, let values = try? JSONDecoder().decode([UInt64].self,from:data),
                   values.count == 2 || values.count == 3 else { return }
             Task { @MainActor in
@@ -458,7 +483,9 @@ struct SourcePrompt:Identifiable {
                 let counters = Array(values.prefix(2))
                 self.speed = zip(counters,self.bytes).map { $0 >= $1 ? $0 - $1 : 0 }
                 self.bytes = counters
-                self.vpnReply = values.count == 3 && values[2] == 1
+                guard let tag, self.dashboardVisible, self.available, self.current?.1.outboundTag == tag else { return }
+                self.internetSampleAt = sent
+                self.internetStatus = VPNInternetStatus(stats: values, age: ProcessInfo.processInfo.systemUptime - sent)
             }
         }
     }

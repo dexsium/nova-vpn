@@ -54,13 +54,21 @@ func (t *Tunnel) hasOutbound(tag string) bool {
 }
 
 func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResult) {
-	r.Stage = "selection"
 	if !t.hasOutbound(tag) {
-		return r
+		return outboundResult{Stage: "selection"}
 	}
 	replyFlag := t.replyFlag(t.generation())
 	ctx, cancel := context.WithTimeout(t.ctx, 12*time.Second)
 	defer cancel()
+	r = t.checkSite(ctx, tag, controlHost, roots)
+	if r.Stage == "ok" && replyFlag != nil {
+		replyFlag.Store(true)
+	}
+	return r
+}
+
+func (t *Tunnel) checkSite(ctx context.Context, tag, host string, roots *x509.CertPool) (r outboundResult) {
+	r.Stage = "selection"
 	tracer := &dialTrace{start: time.Now()}
 	ctx = context.WithValue(ctx, struct{ NovaXrayTrace int }{1}, tracer.observe)
 	defer func() { tracer.finish(&r) }()
@@ -70,9 +78,10 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 		TLSHandshakeDone:  func(s tls.ConnectionState, e error) { verified.Store(e == nil && len(s.VerifiedChains) > 0) },
 	}
 	tr := &http.Transport{DisableCompression: true, DisableKeepAlives: true, MaxResponseHeaderBytes: 16384,
-		TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, ServerName: controlHost},
+		TLSClientConfig:     &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, ServerName: host},
+		TLSHandshakeTimeout: 12 * time.Second,
 		DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
-			if address != controlHost+":443" || network != "tcp" {
+			if address != host+":443" || network != "tcp" {
 				return nil, errors.New("invalid control destination")
 			}
 			// net/http cancels its dial context as soon as the connection is assigned.
@@ -83,7 +92,7 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 				c, err = t.nova.Dial(ctx, network, address)
 			} else {
 				forced := session.SetForcedOutboundTagToContext(ctx, tag)
-				c, err = core.Dial(forced, t.core, xnet.TCPDestination(xnet.DomainAddress(controlHost), 443))
+				c, err = core.Dial(forced, t.core, xnet.TCPDestination(xnet.DomainAddress(host), 443))
 			}
 			if err == nil {
 				dispatched.Store(true)
@@ -92,7 +101,7 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 		}}
 	defer tr.CloseIdleConnections()
 	client := http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), "GET", "https://"+controlHost+"/generate_204", nil)
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), "GET", "https://"+host+"/generate_204", nil)
 	if err != nil {
 		return r
 	}
@@ -119,9 +128,6 @@ func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResu
 	r.Status = response.StatusCode
 	r.Stage = "http"
 	if r.Status == 204 && dispatched.Load() && verified.Load() && response.TLS != nil && ctx.Err() == nil {
-		if replyFlag != nil {
-			replyFlag.Store(true)
-		}
 		r.Stage = "ok"
 		r.Tag = tag
 		r.HTTPSMS = max(1, elapsed.Round(time.Millisecond).Milliseconds())

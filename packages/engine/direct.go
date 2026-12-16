@@ -20,7 +20,7 @@ func (t *Tunnel) SetPhysicalInterface(index int) {
 	s.Lock()
 	defer s.Unlock()
 	if t.physical.Swap(int64(index)) != int64(index) {
-		s.reply = nil
+		s.invalidatePath()
 	}
 }
 

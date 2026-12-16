@@ -32,7 +32,7 @@ func (t *Tunnel) SetRouteNetwork(kind int) {
 	link := map[int]string{1: "wifi", 2: "cellular", 3: "ethernet", 4: "offline"}[kind]
 	if link != s.log.link {
 		s.log.link = link
-		s.reply = nil
+		s.invalidatePath()
 	}
 }
 

@@ -208,9 +208,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         queue.async {
             var stats = [self.sent, self.received]
-            // Keep the original two-counter response for older callers.
-            if messageData == Data([1, 1]) {
-                stats.append(self.engine?.hasReply() == true ? 1 : 0)
+            // Only a tagged foreground request may trigger a reachability check.
+            if messageData.count == 43, messageData.first == 1,
+               messageData[1] == 2 || messageData[1] == 3,
+               let tag = String(data: messageData.dropFirst(2), encoding: .utf8) {
+                let state = self.engine?.internetStatus(tag, refresh: messageData[1] == 3) ?? 1
+                stats.append(UInt64(state))
             }
             completionHandler?(try? JSONEncoder().encode(stats))
         }
