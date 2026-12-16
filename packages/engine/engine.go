@@ -30,6 +30,7 @@ import (
 )
 
 type Tunnel struct {
+	pings      activePing
 	physical   atomic.Int64
 	dialDirect directDial
 	dnsMu      sync.RWMutex

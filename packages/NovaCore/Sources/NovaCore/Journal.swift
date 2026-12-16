@@ -126,6 +126,8 @@ public struct Entry:Codable,Identifiable {
         case "stop":return "Проверка остановлена"
         case "tcp":return "TCP · VPN-сервер"
         case "ping":return "Пинг TCP"
+        case "ping.icmp":return "Пинг ICMP"
+        case "ping.proxy":return "Пинг через прокси"
         case "agent.http":return "Агент · HTTPS"
         case "agent.pair":return "Привязка агента"
         case "vpn.session":return "Подключение VPN"

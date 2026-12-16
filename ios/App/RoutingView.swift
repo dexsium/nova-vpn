@@ -19,6 +19,11 @@ struct VPNSettings: View {
             } label: {
                 Label("Маршрутизация", systemImage: "arrow.triangle.branch")
             }.listRowBackground(Color.white.opacity(0.08))
+            NavigationLink {
+                PingSettingsView()
+            } label: {
+                Label("Настройка пинга", systemImage: "waveform.path.ecg")
+            }.listRowBackground(Color.white.opacity(0.08))
         }.routingPage().novaPageNavigation("Настройки VPN")
     }
 }

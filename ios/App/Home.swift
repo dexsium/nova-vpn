@@ -60,6 +60,7 @@ private struct PowerDial: View {
 private struct EndpointBadge:View {
     let node:Endpoint?
     let latency:Latency?
+    let display:PingSettings.Display
     private var flag:String? {
         guard let name = node?.name else {return nil}
         if let c = name.first(where: { $0.unicodeScalars.count == 2 && $0.unicodeScalars.allSatisfy{ (0x1F1E6...0x1F1FF).contains($0.value) } }) {
@@ -96,17 +97,10 @@ private struct EndpointBadge:View {
             }
             Spacer(minLength:0)
             if let latency {
-                VStack(spacing:3) {
-                    if case .milliseconds(let t) = latency {
-                        let count = t < 100 ? 4 : t < 200 ? 3 : t < 400 ? 2 : 1
-                        HStack(alignment:.bottom,spacing:3) {
-                            ForEach(0..<4,id:\.self) { n in
-                                Capsule().fill(n < count ? Color.novaMint:Color.white.opacity(0.19))
-                                    .frame(width:3,height:CGFloat(5+n*4))
-                            }
-                        }.accessibilityHidden(true)
-                    }
-                    Text(latency.label).font(.caption2.monospacedDigit()).foregroundStyle(Color.novaMuted)
+                if display == .icon {
+                    PingIndicator(latency: latency)
+                } else {
+                    Text(latency.label).font(.caption.monospacedDigit()).foregroundStyle(Color.novaMuted)
                 }
             }
             Image(systemName:"chevron.right").font(.subheadline.bold()).foregroundStyle(Color.novaMuted)
@@ -227,13 +221,13 @@ struct Home:View {
                         }.buttonStyle(.plain).accessibilityHint("Показать полностью")
                     }
                     Button {tab = 1} label:{
-                        EndpointBadge(node:m.current?.1,latency:m.current.flatMap {m.latency[$0.1.id]})
+                        EndpointBadge(node:m.current?.1,latency:m.current.flatMap {m.latency[$0.1.id]},display:m.pingSettings.display)
                     }.buttonStyle(.plain)
-                    if let node = m.activeRTC {
+                    if let node = m.activeRTC, m.supportsPing(node) {
                         HStack {
                             Text("Пинг интернета").font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
                             Spacer()
-                            InternetPing(node:node)
+                            PingButton(node:node)
                         }.padding(.horizontal,10)
                     }
                     HStack(spacing:0) {

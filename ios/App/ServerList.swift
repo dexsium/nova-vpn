@@ -231,11 +231,16 @@ private struct SubscriptionInfo:View {
                     }
                 }
                 Section("Пинг") {
-                    if sub.snapshot.nodes.contains(where:{$0.supportsTCPProbe}) {
+                    switch m.pingSettings.method {
+                    case .get, .head:
+                        Text("\(m.pingSettings.method.title) · \(m.pingSettings.mode.rawValue) · до \(m.pingSettings.timeout) с. Лучшее время получения полного ответа через выбранный сервер.")
+                    case .tcp:
                         Text("Время подключения TCP с учётом DNS. \(m.route).")
+                    case .icmp:
+                        Text(m.pingUnavailable ?? "Время эхо-ответа ICMP. Сервер может не отвечать на ICMP и при этом работать.")
                     }
                     if sub.snapshot.nodes.contains(where:{$0.isRTC}) {
-                        Text("olcRTC · пинг интернета доступен после подключения. Измеряется время HTTPS-запроса через выбранный туннель до cp.cloudflare.com.")
+                        Text("Для olcRTC подключитесь к серверу и выберите пинг через прокси.")
                     }
                     Text("Смахните сервер влево, чтобы удалить его, или вправо, чтобы изменить избранное.")
                     if sub.source != nil {

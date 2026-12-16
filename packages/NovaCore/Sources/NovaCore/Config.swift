@@ -73,13 +73,15 @@ extension Snapshot {
         case "tcp","raw": break
         default: throw ImportError.unsupported
         }
-        let outbound:Map = ["tag":node.outboundTag,"protocol":kind,"settings":settings,"streamSettings":stream]
+        var outbound:Map = ["tag":node.outboundTag,"protocol":kind,"settings":settings,"streamSettings":stream]
+        if node.usesMux { outbound["mux"] = ["enabled":true] }
         return try JSONSerialization.data(withJSONObject:["log":["loglevel":"none"],"outbounds":[outbound]] as Map)
     }
 }
 
 extension Endpoint {
     public var outboundTag:String { "nova-" + id.uuidString }
+    public var usesMux:Bool { options["mux"] == "1" }
 }
 
 public final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

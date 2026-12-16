@@ -101,6 +101,15 @@ public enum SubscriptionParser {
             let secure = str("security").isEmpty ? ((tls?["enabled"] as? Bool == true || ["1","true","tls"].contains(str("tls"))) ? "tls" : "none") : str("security")
             var reason: String?
             if m["blocked"] != nil { reason = "Неизвестные параметры профиля" }
+            if ["vless", "vmess", "trojan"].contains(kind), m["mux"] != nil {
+                switch str("mux").lowercased() {
+                case "true", "1":
+                    if str("flow").isEmpty { opts["mux"] = "1" }
+                    else { reason = "Mux несовместим с заданным flow" }
+                case "false", "0": break
+                default: reason = "Неизвестные параметры Mux"
+                }
+            }
             if kind == "vless" && reason == nil {
                 do {
                     let encryption = try checkedEncryption(opts["encryption"] ?? "none",network:net,security:secure)
@@ -237,6 +246,7 @@ public enum SubscriptionParser {
             }
         }
         var allowed = Set(["type","security","sni","alpn","fp","pbk","sid","flow","path","host","serviceName","encryption","spx","mode","allowInsecure","headerType"])
+        if kind == "vless" || kind == "trojan" { allowed.insert("mux") }
         if kind == "vless",m["type"] as? String == "xhttp",let raw = m["extra"] as? String,
            (try? xhttpExtra(raw)) != nil {allowed.insert("extra")}
         if !Set(m.keys).isSubset(of:allowed) || (m["headerType"] as? String ?? "none") != "none" { m["blocked"] = true }

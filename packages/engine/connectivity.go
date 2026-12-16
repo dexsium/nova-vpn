@@ -38,24 +38,25 @@ func (t *Tunnel) CheckOutbound(tag string) []byte {
 	return data
 }
 
-func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResult) {
-	r.Stage = "selection"
+func (t *Tunnel) hasOutbound(tag string) bool {
 	if !tagFormat.MatchString(tag) || t.ctx.Err() != nil {
-		return r
+		return false
 	}
 	if t.nova != nil {
-		if tag != t.tag {
-			return r
-		}
-	} else {
-		manager, ok := t.core.GetFeature(outbound.ManagerType()).(outbound.Manager)
-		if !ok {
-			return r
-		}
-		handler := manager.GetHandler(tag)
-		if handler == nil || handler.Tag() != tag {
-			return r
-		}
+		return tag == t.tag
+	}
+	manager, ok := t.core.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	if !ok {
+		return false
+	}
+	handler := manager.GetHandler(tag)
+	return handler != nil && handler.Tag() == tag
+}
+
+func (t *Tunnel) checkOutbound(tag string, roots *x509.CertPool) (r outboundResult) {
+	r.Stage = "selection"
+	if !t.hasOutbound(tag) {
+		return r
 	}
 	replyFlag := t.replyFlag(t.generation())
 	ctx, cancel := context.WithTimeout(t.ctx, 12*time.Second)

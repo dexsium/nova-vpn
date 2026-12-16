@@ -26,6 +26,7 @@ struct Library: Codable {
         otherAgents = Array(rest.dropFirst())
     }
     var onDemand = false
+    var pingOptions: PingSettings?
     // Optional for compatibility with encrypted libraries from builds 001–003.
     var sourceAccess:SourceAccess?
     // Only records created by the store are removed on sign-out.
@@ -138,6 +139,35 @@ struct SourcePrompt:Identifiable {
         save()
         if sessionOnly { message = "Передача отключена для этой сессии. Не удалось сохранить изменение." }
     }
+    var pingSettings: PingSettings {
+        get { library.pingOptions ?? PingSettings() }
+        set {
+            guard newValue != pingSettings else { return }
+            if !newValue.sameMeasurement(as: pingSettings) {
+                stopChecking()
+                latency.removeAll()
+            }
+            library.pingOptions = newValue
+            save()
+        }
+    }
+
+    var pingUnavailable: String? {
+        if pingSettings.method == .icmp && !idle {
+            return "Для ICMP отключите Nova VPN или выберите пинг через прокси в настройках VPN."
+        }
+        return nil
+    }
+
+    func supportsPing(_ node: Endpoint) -> Bool {
+        switch pingSettings.method {
+        case .tcp: return node.supportsTCPProbe
+        case .icmp: return !node.isRTC
+        case .get, .head:
+            return node.restriction == nil && (!node.isRTC || activeRTC?.id == node.id)
+        }
+    }
+
     @Published var latency:[UUID:Latency] = [:]
     var activeRTC:Endpoint? {
         guard status == .connected,!switching,let (sub,node) = current,node.isRTC,!sub.revoked else {return nil}
@@ -155,52 +185,64 @@ struct SourcePrompt:Identifiable {
         checkTask = nil
         checking.removeAll()
     }
-    func measure(_ endpoints:[Endpoint]) {
-        let nodes = endpoints.filter {$0.supportsTCPProbe}
-        let rtc = activeRTC.flatMap {node in endpoints.contains(node) ? node : nil}
-        guard canPing,!busy,diagnosticTask == nil,!nodes.isEmpty || rtc != nil else {return}
-        stopChecking()
-        measurementStatus = status
+    func measure(_ endpoints: [Endpoint]) {
+        guard canPing, !busy, !switching, diagnosticTask == nil else { return }
+        if let pingUnavailable { message = pingUnavailable; return }
+        let settings = pingSettings
+        let requested = Set(endpoints.filter { supportsPing($0) }.map(\.id))
         let active = status == .connected
+        let activeID = active ? current?.1.id : nil
+        let session = manager?.connection as? NETunnelProviderSession
         let testRoute = path + " · " + route
-        let ports = Dictionary(nodes.map { ($0.id,$0.port) },uniquingKeysWith:{a,_ in a})
-        let selected = Set(nodes.map(\.id))
-        var targets:[UUID:JournalTarget] = [:]
-        for sub in library.records {
-            for node in sub.snapshot.nodes where selected.contains(node.id) {
-                targets[node.id] = JournalTarget(sub,node)
+        var sources: [UUID: Snapshot] = [:]
+        var targets: [UUID: JournalTarget] = [:]
+        for sub in library.records where !sub.revoked {
+            for node in sub.snapshot.nodes where requested.contains(node.id) {
+                sources[node.id] = sub.snapshot
+                targets[node.id] = JournalTarget(sub, node)
             }
         }
+        let nodes = endpoints.filter { sources[$0.id] != nil }
+        guard !nodes.isEmpty else { return }
+        stopChecking()
+        measurementStatus = status
         let run = checkID
         checking = Set(nodes.map(\.id))
-        if let rtc {checking.insert(rtc.id)}
         for id in checking { latency[id] = nil }
         checkTask = Task {
-            if let rtc {
-                await pingInternet(rtc)
-                guard run == checkID,!Task.isCancelled else {return}
-                checking.remove(rtc.id)
-            }
             let deadline = ProcessInfo.processInfo.systemUptime + 45
-            await withTaskGroup(of:(UUID,Latency,Int).self) { group in
+            await withTaskGroup(of: ServerPing.Reading.self) { group in
                 var iterator = nodes.makeIterator()
-                for _ in 0..<2 {
-                    if let node = iterator.next() {
-                        group.addTask { await Latency.timed(node) }
+                func nextJob() -> ServerPing? {
+                    guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline,
+                          let node = iterator.next() else { return nil }
+                    // Reuse the active tunnel, especially RTC. Only construct a
+                    // temporary outbound for other nodes as a slot opens.
+                    let useTunnel = settings.method.isProxy && node.id == activeID &&
+                        !(node.usesMux && settings.disableMux)
+                    let tunnel = useTunnel ? session : nil
+                    var profile: Data?
+                    if settings.method.isProxy && !useTunnel {
+                        profile = try? sources[node.id]?.configuration(for: node)
                     }
+                    return ServerPing(node: node, settings: settings, tunnel: tunnel, profile: profile)
                 }
-                while let (id,result,elapsed) = await group.next() {
-                    guard run == checkID, status == measurementStatus, !Task.isCancelled else {group.cancelAll();break}
-                    latency[id] = result
-                    if let target = targets[id] {
-                        let detail = result.detail(active:active,port:ports[id] ?? 0)
-                        library.history.insert(Entry(stage:"ping",result:detail,milliseconds:elapsed,
-                                                     target:target,network:testRoute,state:result.outcome),at:0)
+                for _ in 0..<2 {
+                    if let job = nextJob() { group.addTask { await job.run(active: active) } }
+                }
+                while let reading = await group.next() {
+                    guard run == checkID, status == measurementStatus, !Task.isCancelled else {
+                        group.cancelAll()
+                        break
                     }
-                    checking.remove(id)
-                    if ProcessInfo.processInfo.systemUptime < deadline,let node = iterator.next() {
-                        group.addTask { await Latency.timed(node) }
+                    latency[reading.id] = reading.latency
+                    if let target = targets[reading.id] {
+                        let stage = settings.method.isProxy ? "ping.proxy" : (settings.method == .icmp ? "ping.icmp" : "ping")
+                        library.history.insert(Entry(stage: stage, result: reading.detail, milliseconds: reading.elapsed,
+                                                     target: target, network: testRoute, state: reading.latency.outcome), at: 0)
                     }
+                    checking.remove(reading.id)
+                    if let job = nextJob() { group.addTask { await job.run(active: active) } }
                 }
             }
             if run == checkID {

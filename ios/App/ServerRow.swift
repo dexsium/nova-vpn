@@ -71,8 +71,7 @@ struct SubscriptionSummary: View {
 
     private var checkButton:some View {
         let running = sub.snapshot.nodes.contains {m.checking.contains($0.id)}
-        let rtcID = m.activeRTC?.id
-        let eligible = sub.snapshot.nodes.contains { $0.supportsTCPProbe || $0.id == rtcID }
+        let eligible = sub.snapshot.nodes.contains { m.supportsPing($0) }
         return Button {
             if running {m.stopChecking()} else {m.measure(sub.snapshot.nodes)}
         } label:{
@@ -120,33 +119,65 @@ private struct TrafficMeter:View {
     }
 }
 
-struct InternetPing:View {
-    @EnvironmentObject private var m:Model
-    let node:Endpoint
-    private var running:Bool {m.checking.contains(node.id)}
-    private var value:String {
-        switch m.latency[node.id] {
-        case .milliseconds(let ms):return "\(ms) мс"
-        case .timeout:return "Таймаут"
-        case .failed:return "Ошибка"
-        default:return "Интернет"
+struct PingIndicator: View {
+    let latency: Latency
+
+    var body: some View {
+        Group {
+            if case .milliseconds(let t) = latency {
+                let count = t < 100 ? 4 : t < 200 ? 3 : t < 400 ? 2 : 1
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(0..<4, id: \.self) { i in
+                        Capsule().fill(i < count ? (count >= 3 ? Color.novaMint : Color.orange) : Color.white.opacity(0.19))
+                            .frame(width: 3, height: CGFloat(5 + i * 4))
+                    }
+                }
+            } else {
+                Image(systemName: latency == .timeout ? "clock.badge.exclamationmark" : "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }.accessibilityElement(children: .ignore).accessibilityLabel(latency.label)
+    }
+}
+
+struct PingButton: View {
+    @EnvironmentObject private var m: Model
+    let node: Endpoint
+
+    private var running: Bool { m.checking.contains(node.id) }
+    private var result: Latency? { m.latency[node.id] }
+    private var color: Color {
+        switch result {
+        case .milliseconds(let t): return t < 150 ? .novaMint : .orange
+        case nil, .cancelled: return .novaViolet
+        default: return .red
         }
     }
-    var body:some View {
+
+    var body: some View {
         Button {
-            if running {m.stopChecking()} else {m.measure([node])}
-        } label:{
-            HStack(spacing:5) {
-                if running {ProgressView().controlSize(.small)}
-                Label(running ? "Стоп" : value,systemImage:running ? "stop.fill" : "globe")
-            }.font(.subheadline.monospacedDigit().weight(.medium))
-                .padding(.horizontal,10).padding(.vertical,8)
-                .background(Color.indigo.opacity(0.13),in:Capsule())
-                .frame(minHeight:44)
+            if running { m.stopChecking() } else { m.measure([node]) }
+        } label: {
+            Group {
+                if running {
+                    ProgressView().controlSize(.small)
+                } else if let result, m.pingSettings.display == .icon {
+                    PingIndicator(latency: result)
+                } else if m.pingSettings.display == .icon {
+                    Image(systemName: "waveform.path.ecg").foregroundStyle(Color.novaViolet)
+                } else {
+                    let prefix = m.idle || m.pingSettings.method != .tcp ? "" : "VPN · "
+                    Text(prefix + (result?.label ?? (node.isRTC ? "Интернет" : "Пинг")))
+                        .font(.footnote.monospacedDigit().weight(.medium))
+                        .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(color)
+                }
+            }.padding(.horizontal, 9).frame(minWidth: 50, minHeight: 28)
+                .background(Color(red: 0.13, green: 0.22, blue: 0.46).opacity(0.55), in: Capsule())
+                .frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.borderless)
-            .disabled(!running && (!m.checking.isEmpty || m.busy || m.diagnosticTask != nil || m.activeRTC?.id != node.id))
-            .accessibilityLabel(running ? "Остановить проверку" : "Пинг интернета через " + node.name)
-            .accessibilityValue(value)
+            .disabled(!running && (!m.checking.isEmpty || m.busy || m.switching || m.diagnosticTask != nil))
+            .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + node.name + ", " + m.pingSettings.method.title)
+            .accessibilityValue(result?.label ?? "Не измерен")
     }
 }
 
@@ -155,13 +186,6 @@ struct ServerRow: View {
     @State private var confirmSwitch = false
     let node:Endpoint
     @Binding var tab:Int
-    var color:Color {
-        switch m.latency[node.id] {
-        case .milliseconds(let t): return t < 150 ? .green : .orange
-        case .failed, .timeout: return .red
-        default:return Color(red:0.69,green:0.69,blue:1)
-        }
-    }
     var body:some View {
         HStack(spacing:8) {
             Button {
@@ -197,29 +221,12 @@ struct ServerRow: View {
                     }
                     Button("Отмена",role:.cancel){}
                 } message:{Text("Во время переподключения трафик может идти вне VPN. Если новый сервер не ответит, VPN останется отключён.")}
-            if node.isRTC {
-                if m.activeRTC?.id == node.id {InternetPing(node:node)}
-                else {Label("RTC",systemImage:"video").font(.caption).foregroundStyle(.secondary)}
+            if m.supportsPing(node) {
+                PingButton(node: node)
+            } else if node.isRTC {
+                Label("RTC", systemImage: "video").font(.caption).foregroundStyle(.secondary)
             } else if node.kind == "hysteria2" {
                 Text("UDP").font(.caption).foregroundStyle(.secondary)
-            } else {
-                let running = m.checking.contains(node.id)
-                Button {
-                    if running {m.stopChecking()} else {m.measure([node])}
-                } label:{
-                    ZStack {
-                        if running { ProgressView().controlSize(.small) }
-                        else {
-                            Text((m.idle ? "" : "VPN · ") + (m.latency[node.id]?.label ?? "Пинг"))
-                                .font(.footnote.monospacedDigit().weight(.medium))
-                                .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(color)
-                        }
-                    }.padding(.horizontal,9).frame(minWidth:50,minHeight:28)
-                        .background(Color(red:0.13,green:0.22,blue:0.46).opacity(0.55),in:Capsule())
-                        .frame(minHeight:44).contentShape(Rectangle())
-                }.buttonStyle(.borderless).disabled(!running && (!m.checking.isEmpty || m.diagnosticTask != nil))
-                    .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + node.name)
-                    .accessibilityValue(m.latency[node.id]?.label ?? "Не измерен")
             }
         }.padding(.vertical,8)
     }

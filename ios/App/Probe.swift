@@ -57,29 +57,6 @@ private func outboundCheck(_ tunnel:NETunnelProviderSession,tag:String) async ->
 }
 
 extension Model {
-    // Both the quick button and the diagnostic flow use the extension's clock.
-    // Never use the duration of a failed request or a local TCP connect as a ping.
-    func pingInternet(_ node:Endpoint) async {
-        guard !Task.isCancelled,activeRTC?.id == node.id,let target = currentTarget else {return}
-        let network = path
-        let sessionDate = since
-        let result:XrayResult?
-        if available,let tunnel = manager?.connection as? NETunnelProviderSession {
-            result = await outboundCheck(tunnel,tag:node.outboundTag)
-        } else {result = nil}
-        guard !Task.isCancelled,activeRTC?.id == node.id,currentTarget == target,
-              network == path,sessionDate == manager?.connection.connectedDate,
-              manager?.connection.status == .connected else {return}
-        let reading = result?.internetLatency(expected:node.outboundTag) ?? .failed
-        latency[node.id] = reading
-        let summary = result?.summary(expected:node.outboundTag).0 ??
-            (available ? "Нет ответа от расширения VPN" : "Нет сетевого пути")
-        let ms:Int
-        if case .milliseconds(let value) = reading {ms = value} else {ms = 0}
-        log("ping.https",summary,target:target,network:network + " · olcRTC",attempt:UUID(),
-            state:reading.outcome,duration:ms)
-    }
-
     func scheduleWindow(agent:Agent,attempt:UUID,started:Date,path:String,target:JournalTarget,error:Error) -> Bool {
         guard agent.certificate != nil,let failure = error as? AgentReply,
               ["connect","tls","response"].contains(failure.Stage),
@@ -106,7 +83,6 @@ extension Model {
         let rtc = active && node.isRTC
         let stage = node.isNovaLink ? "nova.https" : "xray"
         let sessionDate = since
-        if rtc {latency[node.id] = nil}
         let agent = xrayOnly ? nil : library.agent
         let tunnel = manager?.connection as? NETunnelProviderSession
         let snapshot = agent?.journal
@@ -123,7 +99,6 @@ extension Model {
             record("network.path",network,available ? "ok" : "unavailable")
             record("vpn.session",active ? "Туннель запущен. Проверяем HTTPS через выбранный узел." : "Проверка до подключения VPN",active ? "ok" : "skipped")
             guard available else {
-                if rtc {latency[node.id] = .failed}
                 record(xrayOnly ? stage : "agent.http","На iPhone нет сетевого пути. Запрос не отправлен.","skipped")
                 return
             }
@@ -137,7 +112,6 @@ extension Model {
                 if rtc {
                     guard activeRTC?.id == node.id,network == self.path,sessionDate == tunnel.connectedDate,
                           tunnel.status == .connected else {record("stop","Маршрут изменился","cancelled");return}
-                    latency[node.id] = result?.internetLatency(expected:node.outboundTag) ?? .failed
                 }
                 for step in (result?.Steps ?? []).prefix(97) {
                     let when = wallStart.addingTimeInterval(Double(step.OffsetMS)/1000)
@@ -149,7 +123,6 @@ extension Model {
                 let detail = node.isNovaLink ? text.replacingOccurrences(of:"Xray",with:"Nova Link") : text
                 record(stage,detail,state,sent,state == "ok" ? result?.HTTPSMS : nil)
             } else {
-                if rtc {latency[node.id] = .failed}
                 record(stage,active ? "Расширение VPN недоступно" : "Для проверки подключите VPN",active ? "unavailable" : "skipped")
             }
             if xrayOnly {return}
@@ -167,7 +140,7 @@ extension Model {
                 record(tcpStage,"Открытие соединения","started")
                 let (_,value,ms) = await Latency.timed(node)
                 if stopped() {return}
-                latency[node.id] = value
+                if pingSettings.method == .tcp {latency[node.id] = value}
                 record(tcpStage,value.detail(active:active,port:node.port),value.outcome,nil,ms)
             } else {record(tcpStage,"Нет адреса для TCP","skipped")}
             guard let agent else {
