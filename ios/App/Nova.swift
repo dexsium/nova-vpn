@@ -242,25 +242,8 @@ struct Servers:View {
             }
             .sheet(isPresented:$add,onDismiss:finishAdding) {
                 NavigationStack {
-                    Form {
-                        Section {
-                            TextField("https://… или olcrtc://…",text:$input,axis:.vertical)
-                                .lineLimit(2...5).textInputAutocapitalization(.never)
-                                .keyboardType(.URL).autocorrectionDisabled().privacySensitive()
-                            PasteButton(payloadType:String.self) { strings in
-                                input = strings.joined(separator:"\n")
-                            }
-                            Button("Добавить подписку") {load(input)}.disabled(input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                        } header: { Text("Ссылка подписки или узла") } footer: {
-                            Text("Ссылка может содержать ключ доступа. Не показывайте её посторонним. Для учёта устройств Nova передаёт поставщику подписки случайный ID установки, тип устройства и версию iOS.")
-                        }
-                        NavigationLink { RTCImport(onAdd:load) } label:{
-                            Label("Подключение olcRTC",systemImage:"video")
-                        }
-                        Button("Открыть файл") {file = true}
-                        Button("Сканировать QR") {scan = true}.disabled(!DataScannerViewController.isSupported || !DataScannerViewController.isAvailable)
-                    }.navigationTitle("Новая подписка").navigationBarTitleDisplayMode(.inline)
-                    .toolbar {Button("Закрыть"){add = false}}
+                    NewSubscriptionForm(input: $input, onAdd: load, close: { add = false },
+                                        openFile: { file = true }, scanQR: { scan = true })
                     .sheet(isPresented:$scan) { Scanner { text in scan = false;input = text } }
                     .fileImporter(isPresented:$file,allowedContentTypes:[.data]) { v in
                         do {
@@ -275,6 +258,8 @@ struct Servers:View {
                         } catch {add = false;m.message = "Файл недоступен или слишком большой."}
                     }
                 }
+                .presentationDragIndicator(.hidden)
+                .preferredColorScheme(.dark)
             }
         }
     }
