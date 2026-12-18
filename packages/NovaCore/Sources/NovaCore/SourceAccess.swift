@@ -86,7 +86,11 @@ extension Snapshot {
     /// Some Remnawave deployments send HTTP 200 and a service message as a single endpoint.
     public var serviceError:ImportError? {
         guard nodes.count == 1,let node = nodes.first else {return nil}
-        let label = node.name.lowercased().replacingOccurrences(of:"+",with:" ")
+        let label = node.name.lowercased()
+            .split(whereSeparator: { $0.isWhitespace || $0 == "+" })
+            .joined(separator:" ")
+        // This provider notice alone does not establish that a device ID is missing.
+        if label.contains("приложение не поддерживается") {return .appNotSupported}
         if label.contains("app not supported") {return .deviceRequired}
         if label.contains("device limit reached") || label.contains("max devices exceeded") ||
            label.contains("device limit exceeded") || label.contains("too many devices") {return .deviceLimit}

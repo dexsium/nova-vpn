@@ -639,6 +639,9 @@ struct SourcePrompt:Identifiable {
             }
             message = ImportError.deviceLimit.errorDescription
             log("subscription","Достигнут лимит устройств",start,network:importPath,state:"failed")
+        } catch ImportError.appNotSupported {
+            message = ImportError.appNotSupported.errorDescription
+            log("subscription","Провайдер сообщил, что приложение не поддерживается",start,network:importPath,state:"failed")
         } catch ImportError.deviceRequired {
             log("subscription","Провайдер требует ID установки",start,network:importPath)
             guard let source else {message = ImportError.deviceRequired.errorDescription;return}

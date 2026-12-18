@@ -2,7 +2,7 @@ import Foundation
 import Yams
 
 public enum ImportError: LocalizedError {
-    case invalid, limit, html, denied, expired, redirect, http(Int), unsupported, deviceRequired, deviceLimit
+    case invalid, limit, html, denied, expired, redirect, http(Int), unsupported, appNotSupported, deviceRequired, deviceLimit
     public var errorDescription: String? {
         switch self {
         case .invalid: return "Список пуст или повреждён."
@@ -13,6 +13,7 @@ public enum ImportError: LocalizedError {
         case .redirect: return "Перенаправление остановлено. Проверьте новый адрес."
         case .http(let code): return "Ошибка HTTP \(code)"
         case .unsupported: return "Формат или параметры не поддерживаются."
+        case .appNotSupported: return "Провайдер не выдал серверы для Nova VPN. Запросите у него универсальную ссылку на список серверов VLESS."
         case .deviceRequired: return "Провайдер требует ID установки (HWID). Для получения серверов обновите подписку по исходной HTTPS-ссылке."
         case .deviceLimit: return "Достигнут лимит устройств подписки. Управление устройствами доступно у провайдера."
         }

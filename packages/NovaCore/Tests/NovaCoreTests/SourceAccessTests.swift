@@ -96,6 +96,28 @@ final class SourceAccessTests:XCTestCase {
         XCTAssertEqual(try policy.request(for:source,previous:nil).value(forHTTPHeaderField:"x-hwid"),value)
     }
 
+    func testProviderAppNoticeDoesNotBecomeAServer() async throws {
+        let name = try XCTUnwrap("⚠️ Ваше ПРИЛОЖЕНИЕ не поддерживается".addingPercentEncoding(withAllowed:.alphanumerics))
+        let link = "vless://\(UUID())@127.0.0.1:1?security=none#" + name
+        let snapshot = try SubscriptionParser.parse(Data(link.utf8))
+        let node = try XCTUnwrap(snapshot.nodes.first)
+        guard case .appNotSupported? = snapshot.serviceError else {return XCTFail("Expected provider notice")}
+        let cached = Subscription(title:"Subscription",source:source,snapshot:snapshot)
+        let listing = SubscriptionListing(cached,favorites:[node.id])
+        XCTAssertTrue(listing.all.isEmpty)
+        XCTAssertTrue(listing.favorites.isEmpty)
+        XCTAssertThrowsError(try snapshot.configuration(for:node))
+
+        let good = try await Subscription.load("vless://\(UUID())@node.test:443#One")
+        let encoded = Data(link.replacingOccurrences(of:"%20",with:"+").utf8).base64EncodedString()
+        for body in [link,encoded] {
+            do {
+                _ = try await Subscription.load(body,previous:good)
+                XCTFail("A provider notice must not replace a working subscription")
+            } catch ImportError.appNotSupported {}
+        }
+    }
+
     func testLegacySubscriptionAndValidators() async throws {
         let marker = "vless://\(UUID())@127.0.0.1:1?security=none#App%20not%20supported"
         let snapshot = try SubscriptionParser.parse(Data(marker.utf8))
