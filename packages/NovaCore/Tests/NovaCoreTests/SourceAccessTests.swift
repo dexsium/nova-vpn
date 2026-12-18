@@ -97,7 +97,7 @@ final class SourceAccessTests:XCTestCase {
     }
 
     func testProviderAppNoticeDoesNotBecomeAServer() async throws {
-        let name = try XCTUnwrap("⚠️ Ваше ПРИЛОЖЕНИЕ не поддерживается".addingPercentEncoding(withAllowed:.alphanumerics))
+        let name = try XCTUnwrap("⚠️ Ваше ПРИЛОЖЕНИЕ не поддерживается".addingPercentEncoding(withAllowedCharacters:.alphanumerics))
         let link = "vless://\(UUID())@127.0.0.1:1?security=none#" + name
         let snapshot = try SubscriptionParser.parse(Data(link.utf8))
         let node = try XCTUnwrap(snapshot.nodes.first)
