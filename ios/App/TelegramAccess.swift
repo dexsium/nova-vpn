@@ -37,14 +37,6 @@ struct TelegramCard: View {
                             .foregroundStyle(.white).frame(width: 40, height: 40)
                             .background(LinearGradient(colors: [.cyan, .blue], startPoint: .topLeading,
                                                        endPoint: .bottomTrailing), in: Circle())
-                            .overlay(alignment: .bottomTrailing) {
-                                if selected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(Color.novaMint, Color.novaInk)
-                                        .offset(x: 2, y: 2)
-                                }
-                            }
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(node.name).font(.headline).foregroundStyle(.white)

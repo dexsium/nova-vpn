@@ -3,6 +3,8 @@ package ping
 import (
 	"context"
 	"crypto/x509"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,38 @@ import (
 	"testing"
 	"time"
 )
+
+func TestRetryPingDial(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want int
+		err  error
+	}{
+		{"success", 1, nil},
+		{"transient", 2, nil},
+		{"cancel", 1, context.Canceled},
+		{"persistent", 2, io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var count int
+			err := retryPingDial(ctx, func() error {
+				count++
+				if tc.name == "success" || (tc.name == "transient" && count == 2) {
+					return nil
+				}
+				if tc.name == "cancel" {
+					cancel()
+				}
+				return io.ErrUnexpectedEOF
+			})
+			if !errors.Is(err, tc.err) || count != tc.want {
+				t.Fatalf("dials=%d err=%v", count, err)
+			}
+		})
+	}
+}
 
 func TestSamples(t *testing.T) {
 	for _, method := range []string{"GET", "HEAD"} {

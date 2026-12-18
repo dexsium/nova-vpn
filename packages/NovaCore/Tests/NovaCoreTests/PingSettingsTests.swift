@@ -7,7 +7,10 @@ final class PingSettingsTests: XCTestCase {
         XCTAssertEqual(p.method, .get)
         XCTAssertEqual(p.mode, .standard)
         XCTAssertTrue(p.disableMux)
-        XCTAssertEqual(p.timeout, 7)
+        XCTAssertEqual(p.timeout, 5)
+        p.timeout = 7
+        let saved = try JSONEncoder().encode(p)
+        XCTAssertEqual(try JSONDecoder().decode(PingSettings.self, from: saved).timeout, 7)
         XCTAssertEqual(p.url, "https://www.gstatic.com/generate_204")
         XCTAssertEqual(p.display, .time)
 

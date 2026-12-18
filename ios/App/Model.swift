@@ -236,8 +236,7 @@ struct SourcePrompt:Identifiable {
     }
     private struct PingSource {
         let node: Endpoint
-        let snapshot: Snapshot
-        let target: JournalTarget
+        let subscription: Subscription
     }
     private var pings = PingQueue<PingSource>()
     private var pingTasks: [UUID: Task<Void, Never>] = [:]
@@ -268,7 +267,7 @@ struct SourcePrompt:Identifiable {
         var sources: [UUID: PingSource] = [:]
         for sub in records where !sub.revoked {
             for node in sub.snapshot.nodes where requested.contains(node.id) {
-                sources[node.id] = PingSource(node: node, snapshot: sub.snapshot, target: JournalTarget(sub, node))
+                sources[node.id] = PingSource(node: node, subscription: sub)
             }
         }
         guard !sources.isEmpty else { return }
@@ -285,24 +284,18 @@ struct SourcePrompt:Identifiable {
         let settings = pingSettings
         let active = status == .connected
         let testRoute = path + " · " + route
+        if pings.dropExpired(at: ProcessInfo.processInfo.systemUptime) {
+            message = "Проверка завершена по лимиту времени. Оставшиеся узлы можно проверить отдельно."
+        }
         while let job = pings.take() {
-            if let deadline = job.deadline, ProcessInfo.processInfo.systemUptime >= deadline {
-                _ = pings.finish(job)
-                message = "Проверка завершена по лимиту времени. Оставшиеся узлы можно проверить отдельно."
-                continue
-            }
             let node = job.value.node
             // Build temporary outbounds only when a slot is available.
             let useTunnel = !node.isTelegram && active && node.id == current?.1.id &&
                 settings.method.isProxy && !(node.usesMux && settings.disableMux)
             let tunnel = useTunnel ? manager?.connection as? NETunnelProviderSession : nil
-            var profile: Data?
-            if node.isTelegram {
-                profile = try? telegramConfiguration()
-            } else if settings.method.isProxy && !useTunnel {
-                profile = try? job.value.snapshot.configuration(for: node)
-            }
-            let ping = ServerPing(node: node, settings: settings, tunnel: tunnel, profile: profile)
+            let snapshot = settings.method.isProxy && !useTunnel && !node.isTelegram ? job.value.subscription.snapshot : nil
+            let ping = ServerPing(node: node, settings: settings, tunnel: tunnel, snapshot: snapshot,
+                                  telegramProfile: node.isTelegram ? (try? telegramConfiguration()) : nil)
             pingTasks[node.id] = Task { [weak self] in
                 let reading = await ping.run(active: active)
                 guard let self, self.pings.finish(job) else { return }
@@ -311,7 +304,8 @@ struct SourcePrompt:Identifiable {
                 let stage = node.isTelegram || settings.method.isProxy ? "ping.proxy" :
                     (settings.method == .icmp ? "ping.icmp" : "ping")
                 self.library.history.insert(Entry(stage: stage, result: reading.detail, milliseconds: reading.elapsed,
-                                                  target: job.value.target, network: testRoute, state: reading.latency.outcome), at: 0)
+                                                  target: JournalTarget(job.value.subscription, node), network: testRoute,
+                                                  state: reading.latency.outcome), at: 0)
                 self.startPendingPings()
             }
         }

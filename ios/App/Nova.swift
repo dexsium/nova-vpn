@@ -247,9 +247,6 @@ struct Servers:View {
                         } header: { Text("Ссылка подписки или узла") } footer: {
                             Text("Ссылка может содержать ключ доступа. Не показывайте её посторонним. Для учёта устройств Nova передаёт поставщику подписки случайный ID установки, тип устройства и версию iOS.")
                         }
-                        NavigationLink { LinkImport(onAdd:load) } label:{
-                            Label("Nova Link · TURN и QUIC",systemImage:"point.3.connected.trianglepath.dotted")
-                        }
                         NavigationLink { RTCImport(onAdd:load) } label:{
                             Label("Подключение olcRTC",systemImage:"video")
                         }

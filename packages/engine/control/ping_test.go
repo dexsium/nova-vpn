@@ -88,21 +88,22 @@ func TestPingThroughSelectedProfile(t *testing.T) {
 
 	// Exercise the full concurrency limit, including an individual check.
 	plain := bytes.Replace(profile, []byte(`"enabled":"invalid"`), []byte(`"enabled":false`), 1)
-	results := make(chan []byte, 4)
-	for range 4 {
+	const parallel = 6
+	results := make(chan []byte, parallel)
+	for range parallel {
 		go func() { results <- NewPingRun().Measure(request, plain) }()
 	}
-	for range 4 {
+	for range parallel {
 		if json.Unmarshal(<-results, &r) != nil || r.Code != "ok" {
 			t.Errorf("concurrent VLESS ping failed: %+v", r)
 		}
 	}
-	if hits.Load() != 10 {
+	if hits.Load() != 2+2*parallel {
 		t.Fatal("missing parallel requests")
 	}
 	multiplexed := bytes.Replace(profile, []byte(`"enabled":"invalid"`), []byte(`"enabled":true`), 1)
 	useProfile := bytes.Replace(request, []byte(`"disableMux":true`), []byte(`"disableMux":false`), 1)
-	if json.Unmarshal(NewPingRun().Measure(useProfile, multiplexed), &r) != nil || r.Code != "ok" || hits.Load() != 12 {
+	if json.Unmarshal(NewPingRun().Measure(useProfile, multiplexed), &r) != nil || r.Code != "ok" || hits.Load() != 4+2*parallel {
 		t.Fatalf("multiplexed ping failed: %+v", r)
 	}
 	// Both requests must reach the peer before either one completes.

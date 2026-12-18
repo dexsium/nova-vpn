@@ -166,7 +166,7 @@ public struct Subscription: Codable, Identifiable {
             record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
             titleHeader = SubscriptionParser.title(http.value(forHTTPHeaderField:"profile-title"))
         } else { body = Data(text.utf8) }
-        let parsed = try SubscriptionParser.parse(body)
+        let parsed = try SubscriptionParser.parse(body, previous: previous?.snapshot)
         if let serviceError = parsed.serviceError { throw serviceError }
         if record.renamed != true {
             record.title = titleHeader ?? parsed.profileTitle ?? previous?.title ?? record.source?.host ?? parsed.nodes.first?.name ?? "Подписка"

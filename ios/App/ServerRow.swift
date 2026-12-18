@@ -222,10 +222,6 @@ struct ServerRow: View {
                         HStack(spacing:7) {
                             Text(row.title).font(.system(size:14,weight:.semibold))
                                 .lineLimit(2).minimumScaleFactor(0.88)
-                            if selected {
-                                Image(systemName:"checkmark").font(.system(size:12,weight:.bold))
-                                    .foregroundStyle(Color.serverMint)
-                            }
                             if m.library.favorites.contains(node.id) {
                                 Image(systemName:"star.fill").font(.caption2).foregroundStyle(.orange)
                             }

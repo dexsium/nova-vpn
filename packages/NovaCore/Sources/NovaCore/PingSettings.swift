@@ -16,7 +16,7 @@ public struct PingSettings: Codable, Equatable, Sendable {
     public var method = Method.get
     public var mode = Mode.standard
     public var disableMux = true
-    public var timeout = 7
+    public var timeout = 5
     public var url = PingSettings.defaultURL
     public var display = Display.time
 

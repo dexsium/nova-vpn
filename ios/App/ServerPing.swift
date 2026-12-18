@@ -7,7 +7,8 @@ struct ServerPing {
     let node: Endpoint
     let settings: PingSettings
     let tunnel: NETunnelProviderSession?
-    let profile: Data?
+    let snapshot: Snapshot?
+    let telegramProfile: Data?
 
     struct Reading {
         let id: UUID
@@ -76,10 +77,13 @@ struct ServerPing {
             let data: Data?
             if let tunnel {
                 data = await self.send(request, via: tunnel)
-            } else if let handle = ControlNewPingRun(), !proxy || profile != nil {
+            } else if let handle = ControlNewPingRun() {
                 data = await withTaskCancellationHandler(operation: {
-                    await Task.detached(priority: .utility) {
-                        handle.measure(request, profile: profile)
+                    await Task.detached(priority: .userInitiated) { () -> Data? in
+                        // Build only the selected outbound, off the UI thread.
+                        let profile = node.isTelegram ? telegramProfile : (try? snapshot?.configuration(for: node))
+                        guard !proxy || profile != nil else { return nil }
+                        return handle.measure(request, profile: profile)
                     }.value
                 }, onCancel: { handle.stop() })
             } else {
@@ -100,8 +104,12 @@ struct ServerPing {
         let id = Data(UUID().uuidString.utf8)
         let stream = AsyncStream<Data> { replies in
             let timer = Task {
-                try? await Task.sleep(nanoseconds: UInt64(settings.timeout + 2) * 1_000_000_000)
-                if !Task.isCancelled { replies.finish() }
+                // Allow a short delivery margin after the provider's own deadline.
+                try? await Task.sleep(nanoseconds: UInt64(settings.timeout) * 1_000_000_000 + 300_000_000)
+                if !Task.isCancelled {
+                    try? session.sendProviderMessage(Data([8]) + id, responseHandler: nil)
+                    replies.finish()
+                }
             }
             replies.onTermination = { reason in
                 timer.cancel()

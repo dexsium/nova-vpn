@@ -26,7 +26,7 @@ final class PingQueueTests: XCTestCase {
         var queue = PingQueue<Int>()
         let batch = (0..<6).map { _ in UUID() }
         for id in batch { queue.enqueue(id, 1, deadline: 45) }
-        for _ in 0..<3 { XCTAssertNotNil(queue.take()) }
+        for _ in 0..<5 { XCTAssertNotNil(queue.take()) }
         XCTAssertNil(queue.take())
         let manual = UUID(), another = UUID()
         queue.enqueue(manual, 2)
@@ -44,5 +44,22 @@ final class PingQueueTests: XCTestCase {
         XCTAssertTrue(queue.finish(second))
         XCTAssertTrue(queue.ids.isEmpty)
         XCTAssertNil(queue.take())
+    }
+
+    func testBatchExpiresWithoutCancellingActiveOrManualChecks() throws {
+        var queue = PingQueue<Int>()
+        let active = UUID(), expired = UUID(), later = UUID(), manual = UUID()
+        queue.enqueue(active, 1, deadline: 45)
+        let first = try XCTUnwrap(queue.take())
+        queue.enqueue(expired, 2, deadline: 45)
+        queue.enqueue(later, 3, deadline: 55)
+        queue.enqueue(manual, 4)
+        XCTAssertFalse(queue.dropExpired(at: 44))
+        XCTAssertTrue(queue.dropExpired(at: 45))
+        XCTAssertEqual(queue.ids, [active, later, manual])
+        XCTAssertEqual(queue.batchIDs, [active, later])
+        XCTAssertEqual(queue.take()?.id, manual)
+        XCTAssertEqual(queue.take()?.id, later)
+        XCTAssertTrue(queue.finish(first))
     }
 }

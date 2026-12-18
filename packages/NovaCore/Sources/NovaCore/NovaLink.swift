@@ -1,17 +1,18 @@
 import Foundation
 import Network
 
-public enum NovaLink {
+// Kept for connecting to profiles saved before Nova Link import was retired.
+enum NovaLink {
     private struct Profile: Codable {
         let Gateway:String
         let Certificate:Data
         let Key:Data
-        var Relay:String
-        var Username:String
-        var Password:String
+        let Relay:String
+        let Username:String
+        let Password:String
         var Tag:String?
     }
-    private static let prefix = "novalink://"
+    static let prefix = "novalink://"
     private static func unpack(_ link:String) throws -> Profile {
         guard link.hasPrefix(prefix), link.utf8.count < 12288 else {throw ImportError.invalid}
         var blob = link.dropFirst(prefix.count).replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/")
@@ -33,24 +34,6 @@ public enum NovaLink {
         guard let endpoint = address(p.Relay), (1...512).contains(p.Username.utf8.count),
               (1...512).contains(p.Password.utf8.count) else {throw ImportError.invalid}
         return endpoint
-    }
-    public static func enroll(_ gateway:String,relay:String,user:String,password:String) throws -> String {
-        var p = try unpack(gateway.trimmingCharacters(in:.whitespacesAndNewlines))
-        p.Relay = relay.trimmingCharacters(in:.whitespacesAndNewlines)
-        p.Username = user
-        p.Password = password
-        p.Tag = nil
-        _ = try verify(p)
-        let data = try JSONEncoder().encode(p)
-        return prefix + data.base64EncodedString().replacingOccurrences(of:"+",with:"-")
-            .replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
-    }
-    static func parse(_ link:String) throws -> (Endpoint,String) {
-        let p = try unpack(link)
-        let (host,port) = try verify(p)
-        let node = Endpoint(name:"Nova Link · "+host,host:host,kind:"novalink",transport:"TURN / QUIC",
-                            security:"TLS 1.3",port:port,options:[:],authRef:UUID(),restriction:nil)
-        return (node,link)
     }
     static func configuration(_ node:Endpoint,secret:String) throws -> Data {
         var p = try unpack(secret)

@@ -59,12 +59,34 @@ func (o Options) Valid() bool {
 
 type Dial func(context.Context, string, string) (net.Conn, error)
 
+// The pinned Xray copy calls this only while opening a server connection
+// for this ping. Retry one transient failure without repeating the GET or
+// sleeping after the last attempt. Both dials share the probe deadline.
+func retryPingDial(ctx context.Context, dial func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := dial(); err == nil {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return dial()
+}
+
 func Xray(instance *core.Instance, tag string) Dial {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		dest, err := xnet.ParseDestination("tcp:" + address)
 		if err != nil || network != "tcp" || tag == "" {
 			return nil, errors.New("invalid ping destination")
 		}
+		ctx = context.WithValue(ctx, struct{ NovaPingRetry int }{1}, retryPingDial)
 		return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), instance, dest)
 	}
 }

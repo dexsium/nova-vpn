@@ -68,6 +68,10 @@ public enum SubscriptionParser {
         }
     }
     public static func parse(_ data: Data) throws -> Snapshot {
+        try parse(data, previous: nil)
+    }
+
+    static func parse(_ data: Data, previous: Snapshot?) throws -> Snapshot {
         guard data.count <= limit else { throw ImportError.limit }
         guard let raw = String(data:data, encoding:.utf8) else { throw ImportError.invalid }
         var result = Snapshot()
@@ -78,11 +82,17 @@ public enum SubscriptionParser {
         }
         if s.hasPrefix("<") { throw ImportError.html }
         var count = 0
+        var skippedNovaLink = false
         func add(_ m: Map, complex: Bool = false) throws {
             count += 1
             guard count <= 2000 else { throw ImportError.limit }
             func str(_ key:String) -> String { (m[key] as? String) ?? (m[key] as? NSNumber)?.stringValue ?? "" }
             let kind = str("type").lowercased()
+            guard kind != "novalink" else {
+                skippedNovaLink = true
+                result.skipped += 1
+                return
+            }
             let host = str("server").trimmingCharacters(in:CharacterSet(charactersIn:"[]"))
             guard !kind.isEmpty, !host.isEmpty, host.count <= 255,
                   host.rangeOfCharacter(from: .whitespacesAndNewlines.union(.init(charactersIn:"/@?#"))) == nil,
@@ -167,6 +177,16 @@ public enum SubscriptionParser {
             guard let root = try Yams.load(yaml:s) as? Map, let nodes = root["proxies"] as? [Map] else { throw ImportError.invalid }
             for node in nodes { try add(node, complex:true) }
         } else {
+            // A refresh may keep an existing Nova Link entry once for each
+            // saved copy. Never create a new endpoint from a pairing link.
+            var savedLinks: [String: [Endpoint]] = [:]
+            if let previous {
+                for node in previous.nodes.reversed() where node.isNovaLink {
+                    if let secret = previous.credentials[node.id] {
+                        savedLinks[secret, default: []].append(node)
+                    }
+                }
+            }
             for rawLine in s.split(whereSeparator:\.isNewline) {
                 let line = String(rawLine).trimmingCharacters(in:trim)
                 if line.hasPrefix("#") {
@@ -177,10 +197,14 @@ public enum SubscriptionParser {
                     continue
                 }
                 do {
-                    if line.hasPrefix("novalink://") {
-                        let (node,secret) = try NovaLink.parse(line)
-                        result.nodes.append(node)
-                        result.credentials[node.id] = secret
+                    if line.prefix(NovaLink.prefix.count).lowercased() == NovaLink.prefix {
+                        if let node = savedLinks[line]?.popLast() {
+                            result.nodes.append(node)
+                            result.credentials[node.id] = line
+                        } else {
+                            skippedNovaLink = true
+                            result.skipped += 1
+                        }
                     } else if line.hasPrefix("olcrtc://") {
                         let (node,key) = try RTCService.parse(line)
                         result.nodes.append(node)
@@ -192,6 +216,7 @@ public enum SubscriptionParser {
                 guard result.nodes.count + result.skipped <= 2000 else { throw ImportError.limit }
             }
         }
+        if result.nodes.isEmpty && skippedNovaLink { throw ImportError.unsupported }
         guard !result.nodes.isEmpty else { throw ImportError.invalid }
         return result
     }

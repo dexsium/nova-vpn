@@ -24,7 +24,7 @@ novalink -listen 192.0.2.1:18443
 
 The service reads identity.json on startup. The enrollment link carries the public certificate and a secret shared by devices enrolled to this identity. Never distribute identity.json. To revoke access or renew before the one-year certificate expiry, generate a fresh identity in another private directory, restart with the new identity and re-enroll devices. No online credential service is involved.
 
-In Nova VPN open Подписки → + → Nova Link. Enter the TURN hostname and port to test TCP/TLS and STUN without a password. Enter the gateway enrollment link and TURN login to test allocation, QUIC and gateway authentication. Then save, connect and use Проверка → Проверить по этапам. A verified HTTPS 204 confirms delivery through the active profile to the test site. Retest on the intended SIM without Wi-Fi.
+Nova VPN supports previously saved Nova Link profiles only. New imports skip Nova Link entries. A subscription refresh can retain an unchanged entry that is already in that subscription. Deleting a saved Nova Link profile removes access to it in this app.
 
 After the QUIC session closes, a new flow requests a new allocation and session. Existing TCP streams do not migrate. A failed rejoin has a four-second cooldown. No automatic credential renewal. Short-lived TURN credentials must be replaced when they expire.
 

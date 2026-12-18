@@ -25,7 +25,7 @@ def change(path, old, new):
     path.write_text(src.replace(old,new), encoding="utf-8")
 
 # Only the explicit HTTPS probe supplies this per-context callback. No global
-# observer, endpoint arguments, raw error logs or changes to retry behavior.
+# observer, endpoint arguments or raw error logs.
 change("dialer.go", "return dialer(ctx, dest, streamSettings)", '''
         done := NovaObserve(ctx, "transport")
         conn, err := dialer(ctx, dest, streamSettings)
@@ -67,6 +67,30 @@ for path, ctx, call in [
 ]:
     change(path, "if err := "+call+"; err != nil {",
            'done := internet.NovaObserve('+ctx+', "tls")\nhandshakeErr := '+call+'\ndone(handshakeErr)\nif err := handshakeErr; err != nil {')
+
+# Bound retries for manual ping connections only. Ordinary traffic and
+# health checks retain Xray's original strategy and delay for each protocol.
+retry = work / "xray/common/retry/novaping.go"
+retry.write_text("""package retry
+
+import "context"
+
+func NovaDial(ctx context.Context, delay uint32, dial func() error) error {
+    if run, ok := ctx.Value(struct{ NovaPingRetry int }{1}).(func(context.Context, func() error) error); ok {
+        return run(ctx, dial)
+    }
+    return ExponentialBackoff(5, delay).On(dial)
+}
+""", encoding="utf-8")
+for client, delay in [
+    ("vless/outbound/outbound.go", 200),
+    ("vmess/outbound/outbound.go", 200),
+    ("trojan/client.go", 100),
+    ("shadowsocks/client.go", 100),
+]:
+    change(work / "xray/proxy" / client,
+           f"retry.ExponentialBackoff(5, {delay}).On(func() error {{",
+           f"retry.NovaDial(ctx, {delay}, func() error {{")
 
 subprocess.run(["go","mod","edit","-replace="+module+"=../xray"],cwd=work/"engine",check=True)
 print((work/"engine").as_posix())
