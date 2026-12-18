@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -71,6 +72,9 @@ for path, ctx, call in [
 # Bound retries for manual ping connections only. Ordinary traffic and
 # health checks retain Xray's original strategy and delay for each protocol.
 retry = work / "xray/common/retry/novaping.go"
+# copytree preserves the read-only directory modes of the Go module cache
+# on macOS. Only the private work copy needs to accept a new source file.
+retry.parent.chmod(retry.parent.stat().st_mode | stat.S_IWUSR)
 retry.write_text("""package retry
 
 import "context"
