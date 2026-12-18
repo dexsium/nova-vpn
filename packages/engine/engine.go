@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/netip"
 	"nova.local/engine/internal/novalink"
+	"nova.local/engine/internal/telegram"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -40,6 +41,7 @@ type Tunnel struct {
 	cancel     context.CancelFunc
 	core       *core.Instance
 	nova       *novalink.Client
+	telegram   *telegram.Client
 	tag        string
 	link       *channel.Endpoint
 	stack      *stack.Stack
@@ -54,7 +56,7 @@ func Start(config []byte) (*Tunnel, error) {
 		debug.SetGCPercent(40)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	var envelope struct{ NovaLink json.RawMessage }
+	var envelope struct{ NovaLink, Telegram json.RawMessage }
 	if json.Unmarshal(config, &envelope) != nil {
 		cancel()
 		return nil, errors.New("bad engine configuration")
@@ -62,7 +64,26 @@ func Start(config []byte) (*Tunnel, error) {
 	var instance *core.Instance
 	var nova *novalink.Client
 	var profile novalink.Config
-	if envelope.NovaLink != nil {
+	var free *telegram.Client
+	if envelope.Telegram != nil {
+		var fields map[string]json.RawMessage
+		var cfg struct {
+			Endpoint string
+			Seed     []byte
+			Tag      string
+		}
+		if json.Unmarshal(config, &fields) != nil || len(fields) != 1 || json.Unmarshal(envelope.Telegram, &cfg) != nil || !tagFormat.MatchString(cfg.Tag) {
+			cancel()
+			return nil, errors.New("invalid Telegram profile")
+		}
+		var err error
+		free, err = telegram.NewClient(cfg.Endpoint, cfg.Seed)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		profile.Tag = cfg.Tag
+	} else if envelope.NovaLink != nil {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(config, &fields) != nil || len(fields) != 1 || json.Unmarshal(envelope.NovaLink, &profile) != nil || !tagFormat.MatchString(profile.Tag) {
 			cancel()
@@ -89,6 +110,7 @@ func Start(config []byte) (*Tunnel, error) {
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
 	link := channel.New(256, 1280, "")
 	t := &Tunnel{networkDNS: readNetworkDNS(), ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link}
+	t.telegram = free
 	if s.CreateNIC(1, link) != nil || s.SetSpoofing(1, true) != nil || s.SetPromiscuousMode(1, true) != nil {
 		t.Stop()
 		return nil, errors.New("network setup failed")
@@ -308,7 +330,7 @@ func (t *Tunnel) Stop() {
 		t.link.Close()
 		if t.nova != nil {
 			t.nova.Close()
-		} else {
+		} else if t.core != nil {
 			t.core.Close()
 		}
 	})

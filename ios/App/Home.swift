@@ -80,7 +80,8 @@ private struct EndpointBadge:View {
         return name.isEmpty ? node.name : name
     }
     private var detail:String {
-        guard let node else {return "Добавьте подписку или откройте список"}
+        guard let node else {return "Telegram бесплатно или сервер подписки"}
+        if node.isTelegram {return "Без подписки · только Telegram · 50 МБ в сутки"}
         if node.isRTC {return (node.options["provider"]?.uppercased() ?? "RTC")+" · olcRTC"}
         if node.isNovaLink {return "Nova Link"}
         return node.kind.uppercased()+" · "+node.transport.uppercased()
@@ -88,7 +89,8 @@ private struct EndpointBadge:View {
     var body:some View {
         HStack(spacing:13) {
             Group {
-                if let flag {Text(flag).font(.system(size:44)).offset(y:-1)}
+                if node?.isTelegram == true {Image(systemName:"paperplane.circle.fill").font(.largeTitle).foregroundStyle(.cyan)}
+                else if let flag {Text(flag).font(.system(size:44)).offset(y:-1)}
                 else {Image(systemName:"globe").font(.title).foregroundStyle(Color.novaViolet)}
             }.frame(width:33,height:33).clipShape(Circle())
             VStack(alignment:.leading,spacing:4) {
@@ -229,7 +231,7 @@ struct Home:View {
                                 .padding(.vertical, 4).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .disabled(!m.available || m.internetStatus == .checking)
-                            .accessibilityHint("Повторить проверку интернета через VPN")
+                            .accessibilityHint(m.current?.1.isTelegram == true ? "Обновить остаток трафика Telegram" : "Повторить проверку интернета через VPN")
                     }
                     if let notice = m.vpnNotice {
                         Button {m.message = notice} label:{

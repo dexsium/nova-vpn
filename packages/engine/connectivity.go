@@ -39,6 +39,9 @@ func (t *Tunnel) CheckOutbound(tag string) []byte {
 }
 
 func (t *Tunnel) hasOutbound(tag string) bool {
+	if t.telegram != nil {
+		return false
+	}
 	if !tagFormat.MatchString(tag) || t.ctx.Err() != nil {
 		return false
 	}

@@ -11,6 +11,9 @@ import (
 
 // Probe uses this instance's configured outbound. Never fall back to a direct connection.
 func (t *Tunnel) Probe(data []byte) []byte {
+	if t.telegram != nil {
+		return nil
+	}
 	return agentlink.Do(t.ctx, data, func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, e := net.SplitHostPort(address)
 		if e != nil || port != "17892" || net.ParseIP(host) == nil {

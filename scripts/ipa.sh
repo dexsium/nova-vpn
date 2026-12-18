@@ -24,11 +24,29 @@ ditto "$root/.cache/Derived/Build/Products/Release-iphoneos/NovaVPN.app" "$app"
 ext="$app/PlugIns/PacketTunnel.appex"
 cmp App/Jeton.json "$app/Jeton.json"
 python3 - "$app/Info.plist" <<'PY'
+import os
 import plistlib
+import re
 import sys
 
 with open(sys.argv[1], "rb") as source:
     info = plistlib.load(source)
+# A public connection address only. No embedded entitlement or shared access key.
+cdn = os.environ.get("NOVA_TELEGRAM_CDN", "").strip()
+parts = cdn.split("|")
+def hostname(value):
+    return (1 <= len(value) <= 253 and "." in value
+            and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                    for label in value.split(".")))
+if len(parts) != 2 or not all(map(hostname, parts)):
+    sys.exit("NOVA_TELEGRAM_CDN is missing or invalid")
+info["NovaTelegramCDN"] = cdn
+with open(sys.argv[1], "wb") as output:
+    plistlib.dump(info, output, fmt=plistlib.FMT_BINARY)
+with open(sys.argv[1], "rb") as source:
+    info = plistlib.load(source)
+if info.get("NovaTelegramCDN") != cdn:
+    sys.exit("Telegram address missing from packaged app")
 key = "UISupportedInterfaceOrientations"
 for field in [key] + [name for name in info if name.startswith(key + "~")]:
     if info.get(field) != ["UIInterfaceOrientationPortrait"]:

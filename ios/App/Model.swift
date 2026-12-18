@@ -3,6 +3,7 @@ import Network
 import NetworkExtension
 import NovaCore
 import SwiftUI
+import UIKit
 
 struct Library: Codable {
     var records:[Subscription] = []
@@ -51,6 +52,42 @@ struct SourcePrompt:Identifiable {
     @Published var speed:[UInt64] = [0,0]
     @Published var since:Date?
     @Published private(set) var internetStatus = VPNInternetStatus.checking
+    @Published private(set) var telegramUsed: UInt64?
+    @Published private(set) var telegramServer: TelegramServer?
+    @Published private var telegramLoadFailed = false
+    var telegramLoadingText: String {
+        if !available { return "Сервер Telegram появится при подключении к интернету." }
+        return telegramLoadFailed ? "Сервер Telegram не ответил. Повторим загрузку автоматически." : "Загружаем бесплатный сервер Telegram…"
+    }
+
+    func updateTelegramServer() async {
+        guard let url = TelegramDirectory.address else { return }
+        telegramLoadFailed = false
+        var delay: UInt64 = 5
+        while !Task.isCancelled && available {
+            do {
+                let (next, data) = try await TelegramDirectory.fetch(from:url, previous:telegramServer)
+                try Task.checkCancellation()
+                if next != telegramServer {
+                    if !idle, runningSnapshot == nil, current?.1.isTelegram == true { runningSnapshot = current }
+                    telegramServer = next
+                }
+                if TelegramDirectory.cached() != next { try? TelegramDirectory.cache(data) }
+                telegramLoadFailed = false
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                telegramLoadFailed = true
+                do { try await Task.sleep(nanoseconds:delay * 1_000_000_000) } catch { return }
+                delay = min(300, delay * 4)
+            }
+        }
+    }
+
+    private func telegramConfiguration() throws -> Data {
+        guard let server = telegramServer else { throw ImportError.invalid }
+        return try server.configuration()
+    }
     let cellularIndicator = CellularIndicator()
     private var dashboardVisible = false
     private var refreshInternet = true
@@ -180,6 +217,7 @@ struct SourcePrompt:Identifiable {
     }
 
     func supportsPing(_ node: Endpoint) -> Bool {
+        guard !node.isTelegram else { return false }
         switch pingSettings.method {
         case .tcp: return node.supportsTCPProbe
         case .icmp: return !node.isRTC
@@ -194,7 +232,10 @@ struct SourcePrompt:Identifiable {
         return node
     }
     var canPing:Bool { idle || status == .connected }
-    var route:String { idle ? "Nova VPN отключён" : "VPN включён · маршрут неизвестен" }
+    var route:String {
+        if idle { return "Nova VPN отключён" }
+        return current?.1.isTelegram == true ? "VPN включён · только сети Telegram" : "VPN включён · маршрут неизвестен"
+    }
     private var measurementStatus:NEVPNStatus?
     @Published var checking:Set<UUID> = []
     private var checkTask:Task<Void,Never>?
@@ -300,6 +341,9 @@ struct SourcePrompt:Identifiable {
     }
     var current:(Subscription,Endpoint)? {
         if !idle,let runningSnapshot {return runningSnapshot}
+        if let server = telegramServer, library.selected == server.node.id {
+            return (server.subscription,server.node)
+        }
         for sub in library.records {
             if sub.snapshot.serviceError == nil, let node = sub.snapshot.nodes.first(where:{$0.id == library.selected}) { return (sub,node) }
         }
@@ -318,6 +362,12 @@ struct SourcePrompt:Identifiable {
         switch status {
         case .connected:
             if !available {return "Туннель запущен · нет сети"}
+            if current?.1.isTelegram == true {
+                if internetStatus == .unconfirmed {return "Telegram · сервер не ответил"}
+                guard let used = telegramUsed else {return "Telegram · проверяем лимит…"}
+                if used >= TelegramQuota.limit {return "Лимит исчерпан до 00:00 по Омску"}
+                return "Только Telegram · осталось " + TelegramQuota.remaining(used)
+            }
             let tunnelName = activeRTC == nil ? "Туннель запущен" : "olcRTC"
             return tunnelName + " · " + internetStatus.title
         case .connecting:return "Подключение"
@@ -347,6 +397,7 @@ struct SourcePrompt:Identifiable {
     }
     func restore() async {
         guard restoring else { return }
+        telegramServer = TelegramDirectory.cached()
         do {
             var shared:URL?
             do { shared = try Vault.folder(.shared).appendingPathComponent("library") }
@@ -409,6 +460,7 @@ struct SourcePrompt:Identifiable {
         if idle {runningSnapshot = nil}
         if status != lastState || (status == .connected && since != manager?.connection.connectedDate) {
             resetInternetStatus()
+            telegramUsed = nil
             diagnosticTask?.cancel()
             latency.removeAll()
             if !checking.isEmpty {stopChecking()}
@@ -465,7 +517,8 @@ struct SourcePrompt:Identifiable {
         let request = statsRequest
         let started = since
         let sent = ProcessInfo.processInfo.systemUptime
-        let tag = dashboardVisible && available && !switching ? current?.1.outboundTag : nil
+        let watchingTelegram = current?.1.isTelegram == true && UIApplication.shared.applicationState == .active
+        let tag = (dashboardVisible || watchingTelegram) && available && !switching ? current?.1.outboundTag : nil
         var command = Data([1])
         if let tag {
             if sent - internetSampleAt > VPNInternetStatus.maxSampleAge {
@@ -479,7 +532,7 @@ struct SourcePrompt:Identifiable {
         }
         try? session.sendProviderMessage(command) { [weak self] data in
             guard let data, let values = try? JSONDecoder().decode([UInt64].self,from:data),
-                  values.count == 2 || values.count == 3 else { return }
+                  (2...4).contains(values.count) else { return }
             Task { @MainActor in
                 guard let self, request > self.appliedStats,
                       let connection = self.manager?.connection, connection === session,
@@ -488,7 +541,24 @@ struct SourcePrompt:Identifiable {
                 let counters = Array(values.prefix(2))
                 self.speed = zip(counters,self.bytes).map { $0 >= $1 ? $0 - $1 : 0 }
                 self.bytes = counters
-                guard let tag, self.dashboardVisible, self.available, self.current?.1.outboundTag == tag else { return }
+                guard let tag, self.available, self.current?.1.outboundTag == tag else { return }
+                if self.current?.1.isTelegram == true {
+                    self.internetSampleAt = sent
+                    guard values.count == 4, values[3] <= TelegramQuota.limit,
+                          ProcessInfo.processInfo.systemUptime - sent <= VPNInternetStatus.maxSampleAge else {
+                        self.telegramUsed = nil
+                        self.internetStatus = .unconfirmed
+                        return
+                    }
+                    self.telegramUsed = values[2] == 3 ? values[3] : nil
+                    if values[2] == 3 {
+                        self.internetStatus = values[3] >= TelegramQuota.limit ? .partial : .verified
+                    } else {
+                        self.internetStatus = values[2] == 0 ? .checking : .unconfirmed
+                    }
+                    return
+                }
+                guard self.dashboardVisible else { return }
                 self.internetSampleAt = sent
                 self.internetStatus = VPNInternetStatus(stats: values, age: ProcessInfo.processInfo.systemUptime - sent)
             }
@@ -590,8 +660,13 @@ struct SourcePrompt:Identifiable {
         busy = true;defer { busy = false; switching = false; startingVPN = false }
         do {
             if let next {
-                guard status == .connected,let sub = library.records.first(where: { !$0.revoked && $0.snapshot.nodes.contains(next) }) else {return}
-                _ = try sub.snapshot.configuration(for:next)
+                guard status == .connected else {return}
+                if next.isTelegram {
+                    _ = try telegramConfiguration()
+                } else {
+                    guard let sub = library.records.first(where: { !$0.revoked && $0.snapshot.nodes.contains(next) }) else {return}
+                    _ = try sub.snapshot.configuration(for:next)
+                }
                 switching = true
                 log("vpn.session","Начато переключение сервера")
             }
@@ -623,7 +698,12 @@ struct SourcePrompt:Identifiable {
             if let vpnNotice { message = vpnNotice; return }
             guard preferencesLoaded, let provider else { message = "Загружаются настройки VPN. Повторите попытку.";return }
             guard let (record,node) = current,!record.revoked else { message = "Сначала выберите доступный узел.";return }
-            let data = try record.snapshot.configuration(for:node)
+            let data: Data
+            if node.isTelegram {
+                data = try telegramConfiguration()
+            } else {
+                data = try record.snapshot.configuration(for:node)
+            }
             let m = manager ?? NETunnelProviderManager()
             let former = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String
             let id = UUID().uuidString
@@ -635,11 +715,11 @@ struct SourcePrompt:Identifiable {
             proto.providerBundleIdentifier = provider
             proto.serverAddress = "Nova VPN"
             proto.providerConfiguration = ["id":id]
-            proto.includeAllNetworks = true
+            proto.includeAllNetworks = !node.isTelegram
             m.protocolConfiguration = proto
             m.localizedDescription = "Nova VPN"
             m.isEnabled = true
-            let automatic = library.onDemand && !manualOnly
+            let automatic = library.onDemand && !manualOnly && !node.isTelegram
             m.onDemandRules = automatic ? [NEOnDemandRuleConnect()] : []
             m.isOnDemandEnabled = automatic
             try await m.saveToPreferences()

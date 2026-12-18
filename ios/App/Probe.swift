@@ -76,6 +76,10 @@ extension Model {
     func fullCheck(network:String,available:Bool,attempt:UUID = UUID(),xrayOnly:Bool = false) {
         if let task = diagnosticTask {task.cancel();return}
         guard let (sub,node) = current,canPing,!busy,!sub.revoked,agentTask == nil else {return}
+        guard !node.isTelegram else {
+            message = "Этот сервер работает только для Telegram. Остаток трафика можно проверить на экране VPN."
+            return
+        }
         stopChecking()
         let target = JournalTarget(sub,node)
         let path = network + " · " + route

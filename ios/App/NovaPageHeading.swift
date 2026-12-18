@@ -11,11 +11,12 @@ private struct CollapsedHeading: PreferenceKey {
 
 struct NovaPageHeading: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    let font: Font
+    init(_ title: String, font: Font = .largeTitle.bold()) { self.title = title; self.font = font }
 
     var body: some View {
         Text(verbatim: title)
-            .font(.largeTitle.bold())
+            .font(font)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

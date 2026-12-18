@@ -159,12 +159,26 @@ struct Root: View {
                                 shop.login(m)
                             }
                                 .buttonStyle(.borderedProminent).controlSize(.large)
+                            if let server = m.telegramServer {
+                                Button("Telegram без подписки · 50 МБ в сутки") {
+                                    m.library.selected = server.node.id
+                                    m.library.accepted = true
+                                    m.save()
+                                    tab = 0
+                                }
+                            } else if TelegramDirectory.address != nil {
+                                Text(m.telegramLoadingText).font(.footnote).foregroundStyle(.secondary)
+                            }
                             Button("Добавить подписку вручную") { tab = 1;m.library.accepted = true;m.save() }
                         }.padding().background(.regularMaterial)
                     }
                 }
             }
         }.tint(.indigo)
+            .task(id: phase == .active && !m.restoring && m.available ? m.path : nil) {
+                guard phase == .active, !m.restoring, m.available else { return }
+                await m.updateTelegramServer()
+            }
     }
 }
 struct Privacy:View {
@@ -176,6 +190,10 @@ struct Privacy:View {
                 Text("Ссылки, ключи и профили хранятся зашифрованными до удаления. Локальная история проверок хранится до 7 дней. Экспорт запускаете только вы.")
             }
             Section("Сеть") {
+                if TelegramDirectory.address != nil {
+                    Text("При открытии Nova автоматически получает подписанные настройки бесплатного сервера через Яндекс CDN. Для этого не нужен вход. Данные аккаунта и ключ устройства с этим запросом не передаются.")
+                    Text("Бесплатный сервер направляет через VPN только сети Telegram. Остальные подключения и DNS идут напрямую. Сервер считает отправленные и полученные данные по отдельному ключу устройства. Лимит 50 МБ обновляется ежедневно в 00:00 по Омску.")
+                }
                 Text("При входе через Telegram магазин получает подтверждение вашего аккаунта. Nova запрашивает профиль и активные подписки. Сеанс хранится в связке ключей iPhone. Оплата открывается у выбранного провайдера.")
                 Text("При добавлении и обновлении HTTPS-подписки Nova передаёт случайный ID установки (X-HWID), тип устройства и версию iOS. Поставщик может учесть iPhone в лимите устройств. Для каждого источника используется отдельный ID. Передачу можно отключить в разделе «Конфиденциальность» настроек профиля.")
                 Text("При обновлении поставщик подписки видит ваш IP, адрес запроса и версию клиента. Выбранный узел передаёт трафик и видит сетевые назначения. Для DNS используется Cloudflare через туннель. Сроки хранения зависят от этих сервисов.")
@@ -234,7 +252,7 @@ struct Servers:View {
     var body:some View {
         NavigationStack {
             subscriptionList
-                .novaPageNavigation("Подписки")
+                .novaPageNavigation("Серверы")
             .alert("Название",isPresented:Binding(get:{rename != nil},set:{_ in})) {
                 TextField("Название",text:$title)
                 Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.library.records[i].renamed = true;m.save()};rename = nil }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)

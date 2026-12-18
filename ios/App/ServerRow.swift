@@ -23,12 +23,61 @@ struct ServiceNotice:View {
     }
 }
 
-struct SubscriptionSummary: View {
+struct SubscriptionControls: View {
+    @EnvironmentObject var m:Model
+    let sub:Subscription
+    let nodes:[Endpoint]
+    @Binding var work:Task<Void,Never>?
+    @State private var refreshing = false
+
+    var body: some View {
+        HStack(spacing:1) {
+            ServerVerticalRule().padding(.trailing,7)
+            if let url = sub.source {
+                Button {
+                    refreshing = true
+                    work = Task {
+                        defer {refreshing = false}
+                        await m.load(url.absoluteString,replacing:sub)
+                    }
+                } label:{
+                    ZStack {
+                        if refreshing {ProgressView().controlSize(.small)}
+                        else {Image(systemName:"arrow.clockwise")}
+                    }.serverControl()
+                }.disabled(!m.canRefresh)
+                    .accessibilityLabel("Обновить подписку")
+            }
+            checkButton
+        }.buttonStyle(.plain)
+    }
+
+    private var checkButton:some View {
+        let running = nodes.contains {m.checking.contains($0.id)}
+        let eligible = nodes.contains {m.supportsPing($0)}
+        return Button {
+            if running {m.stopChecking()} else {m.measure(nodes)}
+        } label:{
+            Image(systemName:running ? "stop.fill":"waveform.path.ecg").serverControl()
+        }.disabled(!running && (!m.canPing || m.busy || sub.revoked || !eligible || m.diagnosticTask != nil || !m.checking.isEmpty))
+            .accessibilityLabel(running ? "Остановить проверку":"Проверить пинг серверов")
+    }
+}
+
+private extension View {
+    func serverControl() -> some View {
+        font(.system(size:17,weight:.regular)).foregroundStyle(Color.serverLilac)
+            .frame(width:34,height:32)
+            .background(.white.opacity(0.035), in:RoundedRectangle(cornerRadius:7))
+            .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(Color.serverLilac.opacity(0.68),lineWidth:0.75))
+            .frame(width:44,height:44).contentShape(Rectangle())
+    }
+}
+
+struct SubscriptionMeter: View {
     @EnvironmentObject var m:Model
     @EnvironmentObject private var shop:Shop
     let sub:Subscription
-    @Binding var work:Task<Void,Never>?
-    @State private var refreshing = false
 
     private var membership:Cabinet.Membership? {
         guard shop.authorized, !shop.locked, let user = shop.profile else {return nil}
@@ -39,83 +88,38 @@ struct SubscriptionSummary: View {
     }
 
     var body:some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack(spacing:4) {
-                Image(systemName:"server.rack").font(.title3).foregroundStyle(Color.novaViolet)
-                Text("Серверы · \(sub.snapshot.nodes.count)").font(.subheadline)
-                    .padding(.leading,8).minimumScaleFactor(0.8)
-                Spacer(minLength:0)
-                if let url = sub.source {
-                    Button {
-                        refreshing = true
-                        work = Task {
-                            defer {refreshing = false}
-                            await m.load(url.absoluteString,replacing:sub)
+        let usage = SubscriptionTraffic(header:sub.usage,membership:membership)
+        if let caption = usage.caption {
+            VStack(alignment:.leading,spacing:9) {
+                Text("Расход трафика").font(.caption).foregroundStyle(.white).padding(.leading,3)
+                HStack(spacing:6) {
+                    if usage.limitGB == 0 {
+                        if let used = usage.usedCaption {
+                            Text(used).fontWeight(.semibold)
+                            Text("·")
                         }
-                    } label:{
-                        ZStack {
-                            if refreshing {ProgressView().controlSize(.small)}
-                            else {Image(systemName:"arrow.clockwise")}
-                        }.serverControl()
-                    }.disabled(!m.canRefresh)
-                        .accessibilityLabel("Обновить подписку")
-                }
-                checkButton
-            }.buttonStyle(.borderless)
-            let usage = SubscriptionTraffic(header:sub.usage,membership:membership)
-            if let caption = usage.caption {
-                TrafficMeter(caption:caption,fraction:usage.fraction)
-            }
-        }.padding(.top,8).padding(.bottom,9)
-    }
-
-    private var checkButton:some View {
-        let running = sub.snapshot.nodes.contains {m.checking.contains($0.id)}
-        let eligible = sub.snapshot.nodes.contains { m.supportsPing($0) }
-        return Button {
-            if running {m.stopChecking()} else {m.measure(sub.snapshot.nodes)}
-        } label:{
-            Image(systemName:running ? "stop.fill":"waveform.path.ecg").serverControl()
-        }.disabled(!running && (!m.canPing || m.busy || sub.revoked || !eligible || m.diagnosticTask != nil || !m.checking.isEmpty))
-            .accessibilityLabel(running ? "Остановить проверку":"Проверить пинг серверов")
-    }
-}
-
-private extension View {
-    func serverControl() -> some View {
-        font(.body.weight(.medium)).foregroundStyle(Color(red:0.68,green:0.69,blue:1))
-            .frame(width:37,height:37)
-            .background(Color(red:0.14,green:0.24,blue:0.52).opacity(0.58),in:Circle())
-            .frame(width:44,height:44).contentShape(Rectangle())
-    }
-}
-
-private struct TrafficMeter:View {
-    let caption:String
-    let fraction:Double?
-    @ScaledMetric(relativeTo:.caption) private var trackHeight:CGFloat = 16
-
-    var body:some View {
-        VStack(alignment:.leading,spacing:5) {
-            Text("Расход трафика").font(.caption)
-            if let fraction {
-                Text(caption).font(.caption.monospacedDigit().weight(.medium))
-                    .foregroundStyle(.white).shadow(color:.black,radius:1.6,y:1)
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                    .padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:trackHeight,alignment:.center)
-                    .background {
-                        GeometryReader { geo in
-                            Capsule().fill(LinearGradient(colors:[Color(red:0.29,green:0.55,blue:1),.novaViolet],
-                                                          startPoint:.leading,endPoint:.trailing))
-                                .frame(width:geo.size.width * CGFloat(fraction))
-                        }.background(Color.novaInk.opacity(0.56))
+                        Text("Безлимит").foregroundStyle(Color.serverMint)
+                    } else {
+                        Text(caption).fontWeight(.semibold)
                     }
-                    .clipShape(Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.68),lineWidth:0.55))
-            } else {
-                Text(caption).font(.subheadline.monospacedDigit()).foregroundStyle(Color.novaIce)
-            }
-        }.accessibilityElement(children:.combine)
+                }
+                .font(.subheadline.monospacedDigit()).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal,8).frame(maxWidth:.infinity,minHeight:30)
+                .background {
+                    GeometryReader { geo in
+                        ZStack(alignment:.leading) {
+                            LinearGradient(colors:[Color(red:0.17,green:0.24,blue:0.45),Color(red:0.24,green:0.26,blue:0.52)],
+                                           startPoint:.leading,endPoint:.trailing)
+                            if let fraction = usage.fraction {
+                                LinearGradient(colors:[.blue,.novaViolet],startPoint:.leading,endPoint:.trailing)
+                                    .frame(width:geo.size.width*CGFloat(fraction))
+                            }
+                        }
+                    }
+                }.clipShape(Capsule())
+            }.padding(.top,16).accessibilityElement(children:.combine)
+        }
     }
 }
 
@@ -158,23 +162,28 @@ struct PingButton: View {
         Button {
             if running { m.stopChecking() } else { m.measure([node]) }
         } label: {
-            Group {
+            HStack(spacing:7) {
                 if running {
                     ProgressView().controlSize(.small)
                 } else if let result, m.pingSettings.display == .icon {
-                    PingIndicator(latency: result)
-                } else if m.pingSettings.display == .icon {
-                    Image(systemName: "waveform.path.ecg").foregroundStyle(Color.novaViolet)
-                } else {
+                    PingIndicator(latency:result)
+                } else if let result {
                     let prefix = m.idle || m.pingSettings.method != .tcp ? "" : "VPN · "
-                    Text(prefix + (result?.label ?? (node.isRTC ? "Интернет" : "Пинг")))
-                        .font(.footnote.monospacedDigit().weight(.medium))
-                        .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(color)
+                    Text(prefix + result.label)
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(color)
+                } else {
+                    Image(systemName:"waveform.path.ecg")
+                        .font(.system(size:15)).foregroundStyle(Color.serverLilac)
+                    Text(node.isRTC ? "Интернет" : "Пинг")
+                        .font(.caption).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                 }
-            }.padding(.horizontal, 9).frame(minWidth: 50, minHeight: 28)
-                .background(Color(red: 0.13, green: 0.22, blue: 0.46).opacity(0.55), in: Capsule())
-                .frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.borderless)
+            }
+            .padding(.horizontal,5).frame(width:node.isRTC ? 86 : 72,height:29)
+            .background(Color.novaInk.opacity(0.16),in:RoundedRectangle(cornerRadius:6))
+            .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.serverLilac.opacity(0.82),lineWidth:0.7))
+            .frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
             .disabled(!running && (!m.checking.isEmpty || m.busy || m.switching || m.diagnosticTask != nil))
             .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + node.name + ", " + m.pingSettings.method.title)
             .accessibilityValue(result?.label ?? "Не измерен")
@@ -184,8 +193,10 @@ struct PingButton: View {
 struct ServerRow: View {
     @EnvironmentObject var m:Model
     @State private var confirmSwitch = false
-    let node:Endpoint
+    let row:ServerListing
     @Binding var tab:Int
+    private var node:Endpoint { row.node }
+    private var selected:Bool { m.library.selected == row.id }
     var body:some View {
         HStack(spacing:8) {
             Button {
@@ -199,21 +210,32 @@ struct ServerRow: View {
                 m.save()
                 tab = 0
             } label:{
-                HStack(spacing:10) {
-                    Image(systemName:m.library.selected == node.id ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(m.library.selected == node.id ? Color.novaViolet : Color.white.opacity(0.9))
-                    VStack(alignment:.leading,spacing:3) {
-                        HStack(spacing:4) {
-                            Text(node.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                            if m.library.favorites.contains(node.id) {Image(systemName:"star.fill").foregroundStyle(.orange)}
-                        }
-                        Text(node.address).font(.caption).foregroundStyle(.white.opacity(0.86)).privacySensitive()
-                        Text([node.kind.uppercased(),node.transport,node.security].filter { !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(.white.opacity(0.82))
+                HStack(spacing:17) {
+                    ServerFlag(flag:row.flag)
+                    VStack(alignment:.leading,spacing:1) {
+                        HStack(spacing:7) {
+                            Text(row.title).font(.system(size:14,weight:.semibold))
+                                .lineLimit(2).minimumScaleFactor(0.88)
+                            if selected {
+                                Image(systemName:"checkmark").font(.system(size:12,weight:.bold))
+                                    .foregroundStyle(Color.serverMint)
+                            }
+                            if m.library.favorites.contains(node.id) {
+                                Image(systemName:"star.fill").font(.caption2).foregroundStyle(.orange)
+                            }
+                        }.foregroundStyle(.white).padding(.bottom,1)
+                        Text(node.address).font(.caption).foregroundStyle(Color.serverSecondary)
+                            .lineLimit(2).minimumScaleFactor(0.86).privacySensitive()
+                        Text([node.kind.uppercased(),node.transport,node.security].filter { !$0.isEmpty }.joined(separator:" · "))
+                            .font(.caption).foregroundStyle(Color.serverSecondary).lineLimit(2)
                         if let reason = node.restriction {Text(reason).font(.caption).foregroundStyle(.orange)}
                     }
-                    Spacer(minLength:0)
-                }.contentShape(Rectangle())
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical,7).padding(.leading,19)
+                .frame(maxWidth:.infinity,minHeight:64,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 .confirmationDialog("Переключиться на \(node.name)?",isPresented:$confirmSwitch,titleVisibility:.visible) {
                     Button("Переключить сервер") {
                         tab = 0
@@ -228,6 +250,17 @@ struct ServerRow: View {
             } else if node.kind == "hysteria2" {
                 Text("UDP").font(.caption).foregroundStyle(.secondary)
             }
-        }.padding(.vertical,8)
+        }
+        .padding(.trailing,7)
+        .background {
+            if selected {
+                LinearGradient(colors:[.white.opacity(0.085),Color(red:0.15,green:0.22,blue:0.48).opacity(0.68),.white.opacity(0.085)],
+                               startPoint:.leading,endPoint:.trailing)
+                    .overlay(alignment:.leading) {
+                        Rectangle().fill(Color.serverMint).frame(width:3)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+            }
+        }
     }
 }

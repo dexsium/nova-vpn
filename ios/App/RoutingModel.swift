@@ -153,6 +153,10 @@ struct RouteReport: Decodable, Sendable {
                 rules = next
                 confirmed = nil
             case .connected:
+                guard model.current?.1.isTelegram != true else {
+                    error = "Бесплатный сервер работает только для Telegram. Отключите его, чтобы изменить правила других серверов."
+                    return false
+                }
                 guard let session else { throw CocoaError(.fileWriteUnknown) }
                 let id = UUID()
                 try storage.stage(data, id: id)

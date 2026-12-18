@@ -7,6 +7,7 @@ final class SubscriptionTrafficTests: XCTestCase {
         let header = "Download= 57541824348; UPLOAD = 1073741824 ; total=107374182400; expire=1800000000"
         let usage = SubscriptionTraffic(header:header)
         XCTAssertEqual(usage.caption, "54,59 из 100 ГБ")
+        XCTAssertEqual(usage.usedCaption, "54,59 ГБ")
         XCTAssertEqual(try XCTUnwrap(usage.fraction),0.5459,accuracy:0.0001)
         XCTAssertEqual(usage.expiry?.timeIntervalSince1970,1800000000)
     }

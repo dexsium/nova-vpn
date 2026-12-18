@@ -29,9 +29,12 @@ enum Vault {
         try url.setResourceValues(v)
         return url
     }
-    private static func key(_ scope:Scope, create:Bool) throws -> SymmetricKey {
+    static func telegramSeed() throws -> Data {
+        try key(.local, create:true, accountName:"telegram.device.v1").withUnsafeBytes { Data($0) }
+    }
+    private static func key(_ scope:Scope, create:Bool, accountName:String? = nil) throws -> SymmetricKey {
         // A missing decryption key must never be replaced while opening an existing archive.
-        let account = scope == .shared ? "archive.v1" : "local.library.v1"
+        let account = accountName ?? (scope == .shared ? "archive.v1" : "local.library.v1")
         let query: [String:Any] = [kSecClass as String:kSecClassGenericPassword,
             kSecAttrService as String:group,kSecAttrAccount as String:account]
         var result: CFTypeRef?
@@ -45,7 +48,7 @@ enum Vault {
         add[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let added = SecItemAdd(add as CFDictionary,nil)
-        if added == errSecDuplicateItem { return try self.key(scope,create:false) }
+        if added == errSecDuplicateItem { return try self.key(scope,create:false,accountName:accountName) }
         guard added == errSecSuccess else { throw Failure.keychain(added) }
         return key
     }

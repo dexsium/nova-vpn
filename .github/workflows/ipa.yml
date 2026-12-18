@@ -23,6 +23,8 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
       - run: swift test --package-path packages/NovaCore
       - name: Package Release
+        env:
+          NOVA_TELEGRAM_CDN: ${{ secrets.NOVA_TELEGRAM_CDN }}
         run: |
           # Run 45 repeated b035 because the successful-run filter omitted run 44.
           # Preserve the existing series. Each new workflow run reserves its own number.

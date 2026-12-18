@@ -67,7 +67,7 @@ struct ConfigurationTest:View {
                             titleVisibility:.visible,presenting:pending) {node in
             Button("Переключить") {Task {await m.toggle(switchTo:node)}}
         } message:{_ in Text("Во время переключения трафик может идти вне VPN. Если подключение не удастся, VPN останется отключён.")}
-        if let (sub,node) = m.current {
+        if let (sub,node) = m.current, !node.isTelegram {
             Section {
                 Text(node.name).font(.headline)
                 Text(node.address).font(.subheadline.monospaced())

@@ -43,6 +43,39 @@ struct NovaDock: View {
     private let names = ["VPN","Серверы","Диагностика","Журнал","Профиль"]
     private let symbols = ["power","server.rack","waveform.path.ecg","list.bullet.rectangle","person"]
     var body:some View {
+        if tab == 1 {
+            serverDock
+        } else {
+            standardDock
+        }
+    }
+
+    private var serverDock: some View {
+        HStack(spacing:0) {
+            ForEach(names.indices,id:\.self) { i in
+                Button {tab = i} label:{
+                    VStack(spacing:5) {
+                        Image(systemName:symbols[i]).font(.system(size:18,weight:.regular)).frame(height:20)
+                        Text(names[i]).font(.system(size:10.5,weight:i == tab ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(i == tab ? Color.serverMint : Color.white.opacity(0.8))
+                    .frame(maxWidth:.infinity,minHeight:54)
+                    .padding(.top,3).contentShape(Rectangle())
+                    .overlay(alignment:.top) {
+                        if i == tab {
+                            Capsule().fill(Color.serverMint).frame(width:32,height:2.5)
+                        }
+                    }
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(i == tab ? .isSelected : [])
+            }
+        }
+        .background(Color(red:0.038,green:0.075,blue:0.17).ignoresSafeArea(edges:.bottom))
+        .overlay(alignment:.top) { Rectangle().fill(Color.serverRule).frame(height:0.5) }
+    }
+
+    private var standardDock:some View {
         HStack(spacing:0) {
             ForEach(0..<5,id:\.self) { i in
                 Button {tab = i} label:{

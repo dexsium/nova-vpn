@@ -33,11 +33,14 @@ public struct SubscriptionTraffic {
         return min(1, max(0, usedGB / limitGB))
     }
 
+    private func number(_ gb: Double) -> String {
+        if gb > 0 && gb < 0.01 {return "< 0,01"}
+        return gb.formatted(.number.locale(Locale(identifier:"ru_RU")).precision(.fractionLength(0...2)))
+    }
+
+    public var usedCaption: String? { usedGB.map { number($0) + " ГБ" } }
+
     public var caption: String? {
-        func number(_ gb: Double) -> String {
-            if gb > 0 && gb < 0.01 {return "< 0,01"}
-            return gb.formatted(.number.locale(Locale(identifier:"ru_RU")).precision(.fractionLength(0...2)))
-        }
         if let limitGB, limitGB == 0 {
             return usedGB.map { number($0) + " ГБ · без лимита" } ?? "Без лимита"
         }

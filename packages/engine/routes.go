@@ -111,6 +111,9 @@ func (t *Tunnel) generation() *generation {
 
 // PrepareRules validates the whole candidate before the provider persists it.
 func (t *Tunnel) PrepareRules(data []byte) bool {
+	if t.telegram != nil {
+		return false
+	}
 	rules, err := policy.Compile(data)
 	s := &t.routes
 	s.Lock()
@@ -171,6 +174,12 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 	var err error
 	if ip.Is4In6() || !ip.IsValid() || ip.IsUnspecified() || port == 0 {
 		err = errors.New("invalid destination")
+	} else if t.telegram != nil {
+		if udp {
+			err = errors.New("Telegram only supports TCP")
+		} else {
+			c, err = t.telegram.Dial(ctx, netip.AddrPortFrom(ip, port))
+		}
 	} else if d.Route == "direct" {
 		// Dial the packet's original IP, never a hostname supplied by the payload.
 		dial := t.dialDirect

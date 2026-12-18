@@ -65,16 +65,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 var error:NSError?
                 guard let core = EngineStart(data,&error) else { throw error ?? NSError(domain:"Nova.Core",code:1) }
+                let routes: String = core.telegramRoutes()
+                let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress:"192.0.2.1")
+                settings.mtu = 1280
+                let v4 = NEIPv4Settings(addresses:["198.18.0.2"], subnetMasks:["255.255.255.0"])
+                let v6 = NEIPv6Settings(addresses:["fd72:6e6f:7661::2"], networkPrefixLengths:[64])
                 do {
-                    let store = RouteStore(root: try Vault.folder())
-                    let lease = try store.lease()
-                    if let snapshot = try store.current() {
-                        let rules = try JSONDecoder().decode(VPNRules.self, from: snapshot)
-                        guard core.prepareRules(snapshot), core.commitRules(rules.version) else {
+                    if routes.isEmpty {
+                        v4.includedRoutes = [.default()]
+                        v6.includedRoutes = [.default()]
+                        let dns = NEDNSSettings(servers:["1.1.1.1","2606:4700:4700::1111"])
+                        dns.matchDomains = [""]
+                        settings.dnsSettings = dns
+                        let store = RouteStore(root: try Vault.folder())
+                        let lease = try store.lease()
+                        if let snapshot = try store.current() {
+                            let rules = try JSONDecoder().decode(VPNRules.self, from: snapshot)
+                            guard core.prepareRules(snapshot), core.commitRules(rules.version) else {
+                                throw CocoaError(.fileReadCorruptFile)
+                            }
+                        }
+                        self.routeLease = lease
+                    } else {
+                        guard !configuration.includeAllNetworks else {
                             throw CocoaError(.fileReadCorruptFile)
                         }
+                        try TelegramRoutes.apply(routes, ipv4: v4, ipv6: v6)
+                        self.routeLease = nil
                     }
-                    self.routeLease = lease
                 } catch Vault.Failure.missingGroup {
                     // Legacy manual connections have no shared container. Full VPN only.
                 } catch {
@@ -84,17 +102,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.engine = core
                 self.sent = 0
                 self.received = 0
-                let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress:"192.0.2.1")
-                settings.mtu = 1280
-                let v4 = NEIPv4Settings(addresses:["198.18.0.2"], subnetMasks:["255.255.255.0"])
-                v4.includedRoutes = [.default()]
                 settings.ipv4Settings = v4
-                let v6 = NEIPv6Settings(addresses:["fd72:6e6f:7661::2"], networkPrefixLengths:[64])
-                v6.includedRoutes = [.default()]
                 settings.ipv6Settings = v6
-                let dns = NEDNSSettings(servers:["1.1.1.1","2606:4700:4700::1111"])
-                dns.matchDomains = [""]
-                settings.dnsSettings = dns
                 self.setTunnelNetworkSettings(settings) { failure in
                     self.queue.async {
                         guard self.engine === core else { completionHandler(CancellationError()); return }
@@ -224,8 +233,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if messageData.count == 43, messageData.first == 1,
                messageData[1] == 2 || messageData[1] == 3,
                let tag = String(data: messageData.dropFirst(2), encoding: .utf8) {
-                let state = self.engine?.internetStatus(tag, refresh: messageData[1] == 3) ?? 1
-                stats.append(UInt64(state))
+                if let core = self.engine, !core.telegramRoutes().isEmpty {
+                    let used = core.telegramUsed(messageData[1] == 3)
+                    // A quota reply confirms the gateway, never general Internet access.
+                    stats.append(used == -1 ? 0 : used < 0 ? 1 : 3)
+                    stats.append(UInt64(max(0, used)))
+                } else {
+                    let state = self.engine?.internetStatus(tag, refresh: messageData[1] == 3) ?? 1
+                    stats.append(UInt64(state))
+                }
             }
             completionHandler?(try? JSONEncoder().encode(stats))
         }
