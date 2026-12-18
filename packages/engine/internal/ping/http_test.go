@@ -35,11 +35,14 @@ func TestSamples(t *testing.T) {
 					dials.Add(1)
 					return new(net.Dialer).DialContext(ctx, n, a)
 				}, roots)
-				want := int32(2)
+				requests, want := int32(2), int32(2)
+				if mode == "Default" {
+					requests, want = 1, 1
+				}
 				if mode == "Keepalive" {
 					want = 1
 				}
-				if r.Code != "ok" || r.Status != 204 || r.Milliseconds < 1 || hits.Load() != 2 || dials.Load() != want {
+				if r.Code != "ok" || r.Status != 204 || r.Milliseconds < 1 || hits.Load() != requests || dials.Load() != want {
 					t.Fatalf("reply=%+v requests=%d dials=%d", r, hits.Load(), dials.Load())
 				}
 			})

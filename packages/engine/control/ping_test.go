@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/outbound"
@@ -19,7 +20,20 @@ import (
 // cannot resolve, so a direct client cannot satisfy the assertion.
 func TestPingThroughSelectedProfile(t *testing.T) {
 	var hits atomic.Int32
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI == "/hold" {
+			arrived <- struct{}{}
+			select {
+			case <-r.Context().Done():
+			case <-release:
+				w.WriteHeader(204)
+			case <-time.After(5 * time.Second):
+				w.WriteHeader(504)
+			}
+			return
+		}
 		hits.Add(1)
 		if r.Host != "ping.invalid" || r.Method != "GET" || r.RequestURI != "/generate_204" {
 			t.Error("wrong request")
@@ -72,24 +86,49 @@ func TestPingThroughSelectedProfile(t *testing.T) {
 		t.Fatal("cancelled run or invalid input reached the server")
 	}
 
-	// Match the two simultaneous tasks used for a subscription.
+	// Exercise the full concurrency limit, including an individual check.
 	plain := bytes.Replace(profile, []byte(`"enabled":"invalid"`), []byte(`"enabled":false`), 1)
-	results := make(chan []byte, 2)
-	for range 2 {
+	results := make(chan []byte, 4)
+	for range 4 {
 		go func() { results <- NewPingRun().Measure(request, plain) }()
 	}
-	for range 2 {
+	for range 4 {
 		if json.Unmarshal(<-results, &r) != nil || r.Code != "ok" {
 			t.Errorf("concurrent VLESS ping failed: %+v", r)
 		}
 	}
-	if hits.Load() != 6 {
+	if hits.Load() != 10 {
 		t.Fatal("missing parallel requests")
 	}
 	multiplexed := bytes.Replace(profile, []byte(`"enabled":"invalid"`), []byte(`"enabled":true`), 1)
 	useProfile := bytes.Replace(request, []byte(`"disableMux":true`), []byte(`"disableMux":false`), 1)
-	if json.Unmarshal(NewPingRun().Measure(useProfile, multiplexed), &r) != nil || r.Code != "ok" || hits.Load() != 8 {
+	if json.Unmarshal(NewPingRun().Measure(useProfile, multiplexed), &r) != nil || r.Code != "ok" || hits.Load() != 12 {
 		t.Fatalf("multiplexed ping failed: %+v", r)
+	}
+	// Both requests must reach the peer before either one completes.
+	// Stopping one row must leave the other outbound alive.
+	held := bytes.Replace(request, []byte("Keepalive"), []byte("Default"), 1)
+	held = bytes.Replace(held, []byte("/generate_204"), []byte("/hold"), 1)
+	first, second := NewPingRun(), NewPingRun()
+	defer first.Stop()
+	defer second.Stop()
+	cancelled, completed := make(chan []byte, 1), make(chan []byte, 1)
+	go func() { cancelled <- first.Measure(held, plain) }()
+	go func() { completed <- second.Measure(held, plain) }()
+	for range 2 {
+		select {
+		case <-arrived:
+		case <-time.After(4 * time.Second):
+			t.Fatal("parallel pings blocked one another")
+		}
+	}
+	first.Stop()
+	if json.Unmarshal(<-cancelled, &r) != nil || r.Code != "cancelled" {
+		t.Fatal("could not cancel just the first row")
+	}
+	close(release)
+	if json.Unmarshal(<-completed, &r) != nil || r.Code != "ok" || r.Status != 204 {
+		t.Fatal("other row lost its outbound")
 	}
 	instance, err := pingCore()
 	if err != nil {

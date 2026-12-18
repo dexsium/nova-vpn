@@ -54,12 +54,12 @@ func TestGatewayReconnectAndLimit(t *testing.T) {
 }
 
 func TestCounters(t *testing.T) {
-	now := time.Date(2026, 12, 18, 17, 59, 59, 0, time.UTC)
+	now := time.Date(2026, 12, 18, 20, 59, 59, 0, time.UTC)
 	l := ledger{dir: t.TempDir(), now: func() time.Time { return now }}
 	key := [32]byte{1}
 	s, n, err := l.take(key, tg.Limit-43)
 	if n != tg.Limit-43 || err != nil || s.Reset != now.Unix()+1 {
-		t.Fatal("wrong Omsk reset", s, n, err)
+		t.Fatal("wrong Moscow reset", s, n, err)
 	}
 	var w sync.WaitGroup
 	var sum atomic.Int64
@@ -90,6 +90,24 @@ func TestCounters(t *testing.T) {
 	restarted.clean()
 	if s, _, _ := restarted.take(key, 0); s.Used != 9 {
 		t.Fatal("cleanup removed today")
+	}
+}
+func TestNoResetAtOmskMidnight(t *testing.T) {
+	now := time.Date(2026, 12, 31, 17, 59, 59, 0, time.UTC)
+	l := ledger{dir: t.TempDir(), now: func() time.Time { return now }}
+	key := [32]byte{42}
+	reset := time.Date(2026, 12, 31, 21, 0, 0, 0, time.UTC)
+	if s, _, err := l.take(key, 123); err != nil || s.Reset != reset.Unix() {
+		t.Fatal(s, err)
+	}
+	now = now.Add(time.Second)
+	l.clean()
+	if s, _, err := l.take(key, 1); err != nil || s.Used != 124 || s.Reset != reset.Unix() {
+		t.Fatal(s, err)
+	}
+	now = reset
+	if s, _, err := l.take(key, 1); err != nil || s.Used != 1 || s.Reset != reset.Add(24*time.Hour).Unix() {
+		t.Fatal(s, err)
 	}
 }
 func TestServerFilter(t *testing.T) {

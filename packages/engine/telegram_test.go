@@ -1,12 +1,9 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
-	"io"
 	"net/netip"
 	"os"
 	"strings"
@@ -50,30 +47,10 @@ func TestCDNTelegramRoundTrip(t *testing.T) {
 		t.Fatal("DC connection failed")
 	}
 	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	req := make([]byte, 42)
-	req[0], req[1] = 0xef, 10
-	now := time.Now()
-	id := uint64(now.Unix())<<32 | ((uint64(now.Nanosecond()) << 32) / 1e9 &^ 3)
-	binary.LittleEndian.PutUint64(req[10:], id)
-	binary.LittleEndian.PutUint32(req[18:], 20)
-	binary.LittleEndian.PutUint32(req[22:], 0xbe7e8ef1)
-	rand.Read(req[26:])
-	if n, e := conn.Write(req); e != nil || n != len(req) {
-		t.Fatal("incomplete request")
+	charged, err := telegram.CheckDC(ctx, conn)
+	if err != nil {
+		t.Fatal("no matching MTProto response")
 	}
-	var header [1]byte
-	if _, err = io.ReadFull(conn, header[:]); err != nil || header[0] < 16 || header[0] > 126 {
-		t.Fatal("invalid reply frame")
-	}
-	response := make([]byte, int(header[0])*4)
-	if _, err = io.ReadFull(conn, response); err != nil || binary.LittleEndian.Uint64(response) != 0 ||
-		int(binary.LittleEndian.Uint32(response[16:])) != len(response)-20 ||
-		binary.LittleEndian.Uint32(response[20:]) != 0x05162463 || !bytes.Equal(req[26:], response[24:40]) {
-		t.Fatal("incomplete resPQ or nonce mismatch")
-	}
-	t.Log("MTProto resPQ, matching nonce; sent", len(req), "received", 1+len(response))
 	conn.Close()
 	tun.Stop()
 	again, err := Start(cfg)
@@ -84,7 +61,7 @@ func TestCDNTelegramRoundTrip(t *testing.T) {
 	check, done := context.WithTimeout(again.ctx, 20*time.Second)
 	defer done()
 	status, err := again.telegram.Query(check)
-	if err != nil || status.Used != uint64(len(req)+1+len(response)) {
+	if err != nil || status.Used != charged {
 		t.Fatal("reconnect charge mismatch")
 	}
 	t.Log("same device, new tunnel; quota charged", status.Used)

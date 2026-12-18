@@ -53,13 +53,15 @@ struct SubscriptionControls: View {
     }
 
     private var checkButton:some View {
-        let running = nodes.contains {m.checking.contains($0.id)}
-        let eligible = nodes.contains {m.supportsPing($0)}
+        let ids = Set(nodes.map(\.id))
+        let batch = ids.intersection(nodes.count == 1 ? m.checking : m.batchChecks)
+        let running = !batch.isEmpty
+        let eligible = nodes.contains { !m.checking.contains($0.id) && m.supportsPing($0) }
         return Button {
-            if running {m.stopChecking()} else {m.measure(nodes)}
+            if running {m.stopChecking(batch)} else {m.measure(nodes)}
         } label:{
             Image(systemName:running ? "stop.fill":"waveform.path.ecg").serverControl()
-        }.disabled(!running && (!m.canPing || m.busy || sub.revoked || !eligible || m.diagnosticTask != nil || !m.checking.isEmpty))
+        }.disabled(!running && (!m.canPing || m.busy || sub.revoked || !eligible || m.diagnosticTask != nil || m.switching))
             .accessibilityLabel(running ? "Остановить проверку":"Проверить пинг серверов")
     }
 }
@@ -149,43 +151,47 @@ struct PingButton: View {
     let node: Endpoint
 
     private var running: Bool { m.checking.contains(node.id) }
+    private var accent: Color { node.isTelegram ? .cyan : .serverLilac }
     private var result: Latency? { m.latency[node.id] }
     private var color: Color {
         switch result {
         case .milliseconds(let t): return t < 150 ? .novaMint : .orange
         case nil, .cancelled: return .novaViolet
+        case .limit: return .orange
         default: return .red
         }
     }
 
     var body: some View {
         Button {
-            if running { m.stopChecking() } else { m.measure([node]) }
+            if running { m.stopChecking([node.id]) } else { m.measure([node]) }
         } label: {
             HStack(spacing:7) {
                 if running {
                     ProgressView().controlSize(.small)
-                } else if let result, m.pingSettings.display == .icon {
+                } else if let result, result != .limit, m.pingSettings.display == .icon {
                     PingIndicator(latency:result)
                 } else if let result {
-                    let prefix = m.idle || m.pingSettings.method != .tcp ? "" : "VPN · "
+                    let prefix = node.isTelegram || m.idle || m.pingSettings.method != .tcp ? "" : "VPN · "
                     Text(prefix + result.label)
                         .font(.caption.monospacedDigit().weight(.medium))
                         .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(color)
                 } else {
                     Image(systemName:"waveform.path.ecg")
-                        .font(.system(size:15)).foregroundStyle(Color.serverLilac)
+                        .font(.system(size:15)).foregroundStyle(accent)
                     Text(node.isRTC ? "Интернет" : "Пинг")
                         .font(.caption).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .padding(.horizontal,5).frame(width:node.isRTC ? 86 : 72,height:29)
-            .background(Color.novaInk.opacity(0.16),in:RoundedRectangle(cornerRadius:6))
-            .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Color.serverLilac.opacity(0.82),lineWidth:0.7))
+            .background(node.isTelegram ? Color.cyan.opacity(0.10) : Color.novaInk.opacity(0.16),
+                        in: RoundedRectangle(cornerRadius: node.isTelegram ? 10 : 6))
+            .overlay(RoundedRectangle(cornerRadius: node.isTelegram ? 10 : 6)
+                .strokeBorder(accent.opacity(0.82),lineWidth:0.7))
             .frame(minHeight:44).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .disabled(!running && (!m.checking.isEmpty || m.busy || m.switching || m.diagnosticTask != nil))
-            .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + node.name + ", " + m.pingSettings.method.title)
+            .disabled(!running && (!m.canPing || m.busy || m.switching || m.diagnosticTask != nil))
+            .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + node.name + ", " + (node.isTelegram ? "MTProto" : m.pingSettings.method.title))
             .accessibilityValue(result?.label ?? "Не измерен")
     }
 }

@@ -18,6 +18,27 @@ final class TelegramAccessTests: XCTestCase {
         ])
     }
 
+    func testMoscowUpgradeAndSignature() throws {
+        let legacy = try document()
+        let cached = try TelegramServer.verified(legacy, publicKey:verify)
+        XCTAssertEqual(cached.node.name, "Доступ к Telegram")
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with:legacy) as? [String:Any])
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "service":"nova-telegram-v2", "revision":1, "limit":50_000_000,
+            "timezone":"Europe/Moscow", "title":"Доступ к Telegram", "endpoint":cached.endpoint
+        ] as [String:Any])
+        var v2 = ["signature":try signer.signature(for:payload).base64EncodedString(),
+                  "payload":payload.base64EncodedString()]
+        root["v2"] = v2
+        let updated = try TelegramServer.verified(JSONSerialization.data(withJSONObject:root),
+                                                  publicKey:verify, previous:cached)
+        XCTAssertEqual(updated.node, cached.node)
+        XCTAssertThrowsError(try TelegramServer.verified(legacy, publicKey:verify, previous:updated))
+        v2["signature"] = Data(count:64).base64EncodedString()
+        root["v2"] = v2
+        XCTAssertThrowsError(try TelegramServer.verified(JSONSerialization.data(withJSONObject:root), publicKey:verify))
+    }
+
     func testGuestIsStableAndIndependentOfLibrary() throws {
         let server = try TelegramServer.verified(document(), publicKey:verify)
         let record = server.subscription

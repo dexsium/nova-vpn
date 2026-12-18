@@ -117,7 +117,7 @@ struct ProfileSettings: View {
             rule
             NavigationLink { AgentSettings() } label: { linkLabel("Агенты диагностики") }
             rule
-            NavigationLink { Privacy(manageSubscriptions: true) } label: { linkLabel("Конфиденциальность") }
+            NavigationLink { Privacy() } label: { linkLabel("Конфиденциальность") }
             rule
             valueRow("Xray", "26.3.27")
             rule

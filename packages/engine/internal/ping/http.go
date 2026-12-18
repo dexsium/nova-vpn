@@ -77,30 +77,27 @@ func (o Options) measure(ctx context.Context, dial Dial, roots *x509.CertPool) R
 	if !o.Valid() || dial == nil {
 		return Result{Code: "invalid"}
 	}
-	// Both samples share the deadline. The HTTP transport cancels the dial
+	// All samples share one deadline. The HTTP transport cancels the dial
 	// context on socket handoff, so keep streams tied to the whole test instead.
-	newTransport := func() *http.Transport {
-		return &http.Transport{
-			DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				return dial(ctx, network, address)
-			},
-			TLSClientConfig:     &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
-			TLSHandshakeTimeout: time.Duration(o.Timeout) * time.Second,
-			DisableCompression:  true, DisableKeepAlives: o.Mode != "Keepalive",
-			MaxResponseHeaderBytes: 16 << 10, MaxIdleConnsPerHost: 1,
-		}
+	tr := &http.Transport{
+		DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return dial(ctx, network, address)
+		},
+		TLSClientConfig:     &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout: time.Duration(o.Timeout) * time.Second,
+		DisableCompression:  true, DisableKeepAlives: o.Mode != "Keepalive",
+		MaxResponseHeaderBytes: 16 << 10, MaxIdleConnsPerHost: 1,
 	}
-	tr := newTransport()
 	defer tr.CloseIdleConnections()
 	best := Result{Code: "failed"}
-	for i := 0; i < 2 && ctx.Err() == nil; i++ {
-		if i == 1 && o.Mode == "Default" {
-			tr = newTransport()
-			defer tr.CloseIdleConnections()
-		}
+	samples := 1
+	if o.Mode != "Default" {
+		samples = 2
+	}
+	for i := 0; i < samples && ctx.Err() == nil; i++ {
 		r := o.sample(ctx, tr)
 		if best.Code != "ok" || (r.Code == "ok" && r.Milliseconds < best.Milliseconds) {
 			best = r

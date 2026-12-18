@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 	_ "github.com/xtls/xray-core/main/distro/all"
 	"nova.local/engine/internal/novalink"
 	"nova.local/engine/internal/ping"
+	"nova.local/engine/internal/telegram"
 )
 
 // Xray's system dialer is process-global. Initialize it once in the app,
@@ -59,6 +62,14 @@ func (p *PingRun) Measure(request, profile []byte) []byte {
 			result.Milliseconds = max(1, *r.Ping)
 		}
 		return result.JSON()
+	}
+	if q.Method == "TELEGRAM" {
+		if q.Timeout < 5 || q.Timeout > 15 || q.Tag == "" || q.URL != "" || q.Host != "" || q.Port != 0 {
+			return ping.Result{Code: "invalid"}.JSON()
+		}
+		ctx, cancel := context.WithTimeout(p.ctx, time.Duration(q.Timeout)*time.Second)
+		defer cancel()
+		return measureTelegram(ctx, q.Tag, profile).JSON()
 	}
 	if !q.Valid() || q.Tag == "" {
 		return ping.Result{Code: "invalid"}.JSON()
@@ -145,4 +156,41 @@ func measureProxy(ctx context.Context, options ping.Options, profile []byte) pin
 	}
 	defer handler.Close()
 	return options.Measure(ctx, ping.Xray(instance, tag))
+}
+
+// Only the guest outbound and a fixed Telegram DC are eligible. URL tests
+// through the general proxy and direct connections are deliberately excluded.
+func measureTelegram(ctx context.Context, tag string, profile []byte) ping.Result {
+	var cfg struct {
+		Telegram *struct {
+			Endpoint, Tag string
+			Seed          []byte
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(profile))
+	decoder.DisallowUnknownFields()
+	if !json.Valid(profile) || decoder.Decode(&cfg) != nil || cfg.Telegram == nil || cfg.Telegram.Tag != tag {
+		return ping.Result{Code: "profile"}
+	}
+	client, err := telegram.NewClient(cfg.Telegram.Endpoint, cfg.Telegram.Seed)
+	if err != nil {
+		return ping.Result{Code: "profile"}
+	}
+	start := time.Now()
+	conn, err := client.Dial(ctx, netip.MustParseAddrPort("149.154.167.51:443"))
+	if err == nil {
+		defer conn.Close()
+		_, err = telegram.CheckDC(ctx, conn)
+	}
+	switch {
+	case ctx.Err() == context.Canceled:
+		return ping.Result{Code: "cancelled"}
+	case ctx.Err() == context.DeadlineExceeded:
+		return ping.Result{Code: "timeout"}
+	case errors.Is(err, telegram.ErrLimit):
+		return ping.Result{Code: "limit"}
+	case err != nil:
+		return ping.Result{Code: "failed"}
+	}
+	return ping.Result{Code: "ok", Milliseconds: max(1, time.Since(start).Round(time.Millisecond).Milliseconds())}
 }

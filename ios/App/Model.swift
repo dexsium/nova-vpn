@@ -69,6 +69,10 @@ struct SourcePrompt:Identifiable {
                 let (next, data) = try await TelegramDirectory.fetch(from:url, previous:telegramServer)
                 try Task.checkCancellation()
                 if next != telegramServer {
+                    if let old = telegramServer, old.endpoint != next.endpoint {
+                        stopChecking([old.node.id])
+                        latency[old.node.id] = nil
+                    }
                     if !idle, runningSnapshot == nil, current?.1.isTelegram == true { runningSnapshot = current }
                     telegramServer = next
                 }
@@ -135,7 +139,7 @@ struct SourcePrompt:Identifiable {
         }
         let next = details.joined(separator:" · ")
         if path != next,let node = current?.1,node.isRTC {
-            if checking.contains(node.id) {stopChecking()}
+            if checking.contains(node.id) {stopChecking([node.id])}
             diagnosticTask?.cancel()
             latency[node.id] = nil
         }
@@ -190,12 +194,6 @@ struct SourcePrompt:Identifiable {
         }
         return true
     }
-    func revoke(_ origin:String) {
-        guard !busy else {return}
-        library.sourceAccess?.revoke(origin)
-        save()
-        if sessionOnly { message = "Передача отключена для этой сессии. Не удалось сохранить изменение." }
-    }
     var pingSettings: PingSettings {
         get { library.pingOptions ?? PingSettings() }
         set {
@@ -217,7 +215,7 @@ struct SourcePrompt:Identifiable {
     }
 
     func supportsPing(_ node: Endpoint) -> Bool {
-        guard !node.isTelegram else { return false }
+        if node.isTelegram { return telegramServer != nil }
         switch pingSettings.method {
         case .tcp: return node.supportsTCPProbe
         case .icmp: return !node.isRTC
@@ -236,85 +234,94 @@ struct SourcePrompt:Identifiable {
         if idle { return "Nova VPN отключён" }
         return current?.1.isTelegram == true ? "VPN включён · только сети Telegram" : "VPN включён · маршрут неизвестен"
     }
-    private var measurementStatus:NEVPNStatus?
-    @Published var checking:Set<UUID> = []
-    private var checkTask:Task<Void,Never>?
-    private var checkID = UUID()
-    func stopChecking() {
-        checkID = UUID()
-        checkTask?.cancel()
-        checkTask = nil
-        checking.removeAll()
+    private struct PingSource {
+        let node: Endpoint
+        let snapshot: Snapshot
+        let target: JournalTarget
     }
+    private var pings = PingQueue<PingSource>()
+    private var pingTasks: [UUID: Task<Void, Never>] = [:]
+    @Published private(set) var checking: Set<UUID> = []
+
+    var batchChecks: Set<UUID> { pings.batchIDs }
+
+    func stopChecking(_ ids: Set<UUID>? = nil) {
+        let stopped = ids.map { checking.intersection($0) } ?? checking
+        guard !stopped.isEmpty else { return }
+        pings.cancel(stopped)
+        for id in stopped { pingTasks.removeValue(forKey: id)?.cancel() }
+        startPendingPings()
+    }
+
     func measure(_ endpoints: [Endpoint]) {
         guard canPing, !busy, !switching, diagnosticTask == nil else { return }
-        if let pingUnavailable { message = pingUnavailable; return }
-        let settings = pingSettings
-        let requested = Set(endpoints.filter { supportsPing($0) }.map(\.id))
-        let active = status == .connected
-        let activeID = active ? current?.1.id : nil
-        let session = manager?.connection as? NETunnelProviderSession
-        let testRoute = path + " · " + route
-        var sources: [UUID: Snapshot] = [:]
-        var targets: [UUID: JournalTarget] = [:]
-        for sub in library.records where !sub.revoked {
+        if let pingUnavailable, endpoints.contains(where: { !$0.isTelegram }) {
+            message = pingUnavailable
+            return
+        }
+        let requested = Set(endpoints.filter { supportsPing($0) }.map(\.id)).subtracting(checking)
+        guard !requested.isEmpty else { return }
+        var records = library.records
+        if let server = telegramServer, requested.contains(server.node.id) {
+            records.append(server.subscription)
+        }
+        var sources: [UUID: PingSource] = [:]
+        for sub in records where !sub.revoked {
             for node in sub.snapshot.nodes where requested.contains(node.id) {
-                sources[node.id] = sub.snapshot
-                targets[node.id] = JournalTarget(sub, node)
+                sources[node.id] = PingSource(node: node, snapshot: sub.snapshot, target: JournalTarget(sub, node))
             }
         }
-        let nodes = endpoints.filter { sources[$0.id] != nil }
-        guard !nodes.isEmpty else { return }
-        stopChecking()
-        measurementStatus = status
-        let run = checkID
-        checking = Set(nodes.map(\.id))
-        for id in checking { latency[id] = nil }
-        checkTask = Task {
-            let deadline = ProcessInfo.processInfo.systemUptime + 45
-            await withTaskGroup(of: ServerPing.Reading.self) { group in
-                var iterator = nodes.makeIterator()
-                func nextJob() -> ServerPing? {
-                    guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline,
-                          let node = iterator.next() else { return nil }
-                    // Reuse the active tunnel, especially RTC. Only construct a
-                    // temporary outbound for other nodes as a slot opens.
-                    let useTunnel = settings.method.isProxy && node.id == activeID &&
-                        !(node.usesMux && settings.disableMux)
-                    let tunnel = useTunnel ? session : nil
-                    var profile: Data?
-                    if settings.method.isProxy && !useTunnel {
-                        profile = try? sources[node.id]?.configuration(for: node)
-                    }
-                    return ServerPing(node: node, settings: settings, tunnel: tunnel, profile: profile)
-                }
-                for _ in 0..<2 {
-                    if let job = nextJob() { group.addTask { await job.run(active: active) } }
-                }
-                while let reading = await group.next() {
-                    guard run == checkID, status == measurementStatus, !Task.isCancelled else {
-                        group.cancelAll()
-                        break
-                    }
-                    latency[reading.id] = reading.latency
-                    if let target = targets[reading.id] {
-                        let stage = settings.method.isProxy ? "ping.proxy" : (settings.method == .icmp ? "ping.icmp" : "ping")
-                        library.history.insert(Entry(stage: stage, result: reading.detail, milliseconds: reading.elapsed,
-                                                     target: target, network: testRoute, state: reading.latency.outcome), at: 0)
-                    }
-                    checking.remove(reading.id)
-                    if let job = nextJob() { group.addTask { await job.run(active: active) } }
-                }
+        guard !sources.isEmpty else { return }
+        latency = latency.filter { sources[$0.key] == nil }
+        let deadline: TimeInterval? = endpoints.count > 1 ? ProcessInfo.processInfo.systemUptime + 45 : nil
+        for node in endpoints {
+            guard let source = sources.removeValue(forKey: node.id) else { continue }
+            pings.enqueue(node.id, source, deadline: deadline)
+        }
+        startPendingPings()
+    }
+
+    private func startPendingPings() {
+        let settings = pingSettings
+        let active = status == .connected
+        let testRoute = path + " · " + route
+        while let job = pings.take() {
+            if let deadline = job.deadline, ProcessInfo.processInfo.systemUptime >= deadline {
+                _ = pings.finish(job)
+                message = "Проверка завершена по лимиту времени. Оставшиеся узлы можно проверить отдельно."
+                continue
             }
-            if run == checkID {
-                if !checking.isEmpty { message = "Проверка завершена по лимиту времени. Оставшиеся узлы можно проверить отдельно." }
-                checking.removeAll()
-                trimHistory()
-                save()
-                checkTask = nil
+            let node = job.value.node
+            // Build temporary outbounds only when a slot is available.
+            let useTunnel = !node.isTelegram && active && node.id == current?.1.id &&
+                settings.method.isProxy && !(node.usesMux && settings.disableMux)
+            let tunnel = useTunnel ? manager?.connection as? NETunnelProviderSession : nil
+            var profile: Data?
+            if node.isTelegram {
+                profile = try? telegramConfiguration()
+            } else if settings.method.isProxy && !useTunnel {
+                profile = try? job.value.snapshot.configuration(for: node)
             }
+            let ping = ServerPing(node: node, settings: settings, tunnel: tunnel, profile: profile)
+            pingTasks[node.id] = Task { [weak self] in
+                let reading = await ping.run(active: active)
+                guard let self, self.pings.finish(job) else { return }
+                self.pingTasks[node.id] = nil
+                self.latency[node.id] = reading.latency
+                let stage = node.isTelegram || settings.method.isProxy ? "ping.proxy" :
+                    (settings.method == .icmp ? "ping.icmp" : "ping")
+                self.library.history.insert(Entry(stage: stage, result: reading.detail, milliseconds: reading.elapsed,
+                                                  target: job.value.target, network: testRoute, state: reading.latency.outcome), at: 0)
+                self.startPendingPings()
+            }
+        }
+        checking = pings.ids
+        if checking.isEmpty {
+            trimHistory()
+            save()
         }
     }
+
     var manager:NETunnelProviderManager?
     @Published private(set) var restoring = true
     @Published private(set) var storageNotice:String?
@@ -365,7 +372,7 @@ struct SourcePrompt:Identifiable {
             if current?.1.isTelegram == true {
                 if internetStatus == .unconfirmed {return "Telegram · сервер не ответил"}
                 guard let used = telegramUsed else {return "Telegram · проверяем лимит…"}
-                if used >= TelegramQuota.limit {return "Лимит исчерпан до 00:00 по Омску"}
+                if used >= TelegramQuota.limit {return "Лимит исчерпан до 00:00 МСК"}
                 return "Только Telegram · осталось " + TelegramQuota.remaining(used)
             }
             let tunnelName = activeRTC == nil ? "Туннель запущен" : "olcRTC"

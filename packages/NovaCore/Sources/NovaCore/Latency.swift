@@ -3,7 +3,7 @@ import Network
 
 public enum Latency: Equatable, Sendable {
     case milliseconds(Int)
-    case timeout, failed, cancelled, dns, refused, reset
+    case timeout, failed, cancelled, dns, refused, reset, limit
     public var outcome:String {
         switch self {
         case .milliseconds:return "ok"
@@ -20,6 +20,7 @@ public enum Latency: Equatable, Sendable {
         case .cancelled:return "Проверка остановлена"
         case .dns:return "Ошибка DNS"
         case .refused:return "Сервер отклонил TCP-соединение"
+        case .limit:return "Лимит Telegram исчерпан"
         case .reset:return "TCP-соединение сброшено"
         }
     }
@@ -29,6 +30,7 @@ public enum Latency: Equatable, Sendable {
         case .milliseconds(let ms): return "\(ms) мс"
         case .timeout: return "Таймаут"
         case .failed,.refused,.reset: return "Нет связи"
+        case .limit:return "Лимит"
         case .dns:return "DNS"
         case .cancelled: return "Пинг"
         }

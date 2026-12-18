@@ -139,7 +139,7 @@ struct Root: View {
                 .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in m.sync();shop.checkLogin(m) }
                 .alert(item:$m.sourcePrompt) { prompt in
                     Alert(title:Text("Передать ID установки?"),
-                          message:Text("\(prompt.origin)\n\nДля всех подписок этого источника при загрузке и обновлении будут передаваться один случайный ID, тип устройства и версия iOS. Он позволит провайдеру узнавать установку и может занять место в лимите устройств. UDID и серийный номер не передаются. Разрешение можно отключить в настройках."),
+                          message:Text("\(prompt.origin)\n\nДля всех подписок этого источника при загрузке и обновлении будут передаваться один случайный ID, тип устройства и версия iOS. Он позволит провайдеру узнавать установку и может занять место в лимите устройств. UDID и серийный номер не передаются."),
                           primaryButton:.default(Text("Разрешить")) {
                               m.sourcePrompt = nil
                               Task { await m.approve(prompt) }
@@ -160,7 +160,7 @@ struct Root: View {
                             }
                                 .buttonStyle(.borderedProminent).controlSize(.large)
                             if let server = m.telegramServer {
-                                Button("Telegram без подписки · 50 МБ в сутки") {
+                                Button("Доступ к Telegram · 50 МБ в сутки") {
                                     m.library.selected = server.node.id
                                     m.library.accepted = true
                                     m.save()
@@ -182,8 +182,6 @@ struct Root: View {
     }
 }
 struct Privacy:View {
-    @EnvironmentObject private var m:Model
-    var manageSubscriptions = false
     var body:some View {
         List {
             Section("На устройстве") {
@@ -192,26 +190,12 @@ struct Privacy:View {
             Section("Сеть") {
                 if TelegramDirectory.address != nil {
                     Text("При открытии Nova автоматически получает подписанные настройки бесплатного сервера через Яндекс CDN. Для этого не нужен вход. Данные аккаунта и ключ устройства с этим запросом не передаются.")
-                    Text("Бесплатный сервер направляет через VPN только сети Telegram. Остальные подключения и DNS идут напрямую. Сервер считает отправленные и полученные данные по отдельному ключу устройства. Лимит 50 МБ обновляется ежедневно в 00:00 по Омску.")
+                    Text("Бесплатный сервер направляет через VPN только сети Telegram. Остальные подключения и DNS идут напрямую. Сервер считает отправленные и полученные данные по отдельному ключу устройства. Лимит 50 МБ обновляется ежедневно в 00:00 по МСК. Пинг Telegram расходует часть лимита.")
                 }
                 Text("При входе через Telegram магазин получает подтверждение вашего аккаунта. Nova запрашивает профиль и активные подписки. Сеанс хранится в связке ключей iPhone. Оплата открывается у выбранного провайдера.")
-                Text("При добавлении и обновлении HTTPS-подписки Nova передаёт случайный ID установки (X-HWID), тип устройства и версию iOS. Поставщик может учесть iPhone в лимите устройств. Для каждого источника используется отдельный ID. Передачу можно отключить в разделе «Конфиденциальность» настроек профиля.")
                 Text("При обновлении поставщик подписки видит ваш IP, адрес запроса и версию клиента. Выбранный узел передаёт трафик и видит сетевые назначения. Для DNS используется Cloudflare через туннель. Сроки хранения зависят от этих сервисов.")
                 Text("Пока открыт экран VPN, Nova проверяет доступ в интернет через активный узел. Запросы HTTPS идут на cp.cloudflare.com и www.gstatic.com. Эти сервисы видят IP выхода. Ссылка подписки, ID устройства и данные агента не отправляются. Ручной пинг через прокси использует адрес из настроек пинга.")
                 Text("На сотовой сети индикатор БС оценивает ограничения оператора. Пока открыт экран VPN, Nova раз в минуту и при смене сети напрямую устанавливает TLS-соединения с yandex.ru, vk.com, google.com и github.com. Эти сайты видят мобильный IP даже при включённом Nova VPN. Страницы не загружаются, данные профиля не отправляются.")
-            }
-            if manageSubscriptions, !m.access.allowedOrigins.isEmpty {
-                Section {
-                    ForEach(m.access.allowedOrigins,id:\.self) { origin in
-                        VStack(alignment:.leading,spacing:6) {
-                            Text(origin).font(.subheadline).privacySensitive()
-                            Button("Отключить передачу ID",role:.destructive) {m.revoke(origin)}
-                                .disabled(m.busy)
-                        }
-                    }
-                } header: { Text("ID установки для подписок") } footer: {
-                    Text("Отключение действует для всех подписок указанного источника. ID остаётся в зашифрованном хранилище для повторного включения. Место в лимите освобождается у провайдера.")
-                }
             }
         }.navigationTitle("Конфиденциальность").navigationBarTitleDisplayMode(.inline)
     }
@@ -231,20 +215,11 @@ struct Servers:View {
     @State var title = ""
     @State var work:Task<Void,Never>?
     @State private var pendingInput:String?
-    @State private var pendingConsent:URL?
-    private var newSource:URL? {
-        guard let url = URL(string:input.trimmingCharacters(in:.whitespacesAndNewlines)),
-              m.access.disabled(url) else {return nil}
-        return url
-    }
     func load(_ text:String) { pendingInput = text;add = false }
     private func finishAdding() {
-        // Present consent only after the form has finished dismissing.
+        // A legacy permission prompt must wait for the import sheet to close.
         input = ""
-        if let url = pendingConsent {
-            pendingConsent = nil
-            m.askForID(url)
-        } else if let text = pendingInput {
+        if let text = pendingInput {
             pendingInput = nil
             work = Task {await m.load(text)}
         }
@@ -269,11 +244,8 @@ struct Servers:View {
                                 input = strings.joined(separator:"\n")
                             }
                             Button("Добавить подписку") {load(input)}.disabled(input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                            if let url = newSource {
-                                Button("Добавить с ID установки…") {pendingConsent = url; add = false}
-                            }
                         } header: { Text("Ссылка подписки или узла") } footer: {
-                            Text("Ссылка может содержать ключ доступа. Не показывайте её посторонним. Для учёта устройств Nova передаёт поставщику подписки случайный ID установки, тип устройства и версию iOS, если вы не отключили передачу.")
+                            Text("Ссылка может содержать ключ доступа. Не показывайте её посторонним. Для учёта устройств Nova передаёт поставщику подписки случайный ID установки, тип устройства и версию iOS.")
                         }
                         NavigationLink { LinkImport(onAdd:load) } label:{
                             Label("Nova Link · TURN и QUIC",systemImage:"point.3.connected.trianglepath.dotted")

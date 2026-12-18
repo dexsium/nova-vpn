@@ -41,6 +41,8 @@ struct PingSettingsView: View {
                          : "Измеряется время подключения к TCP-порту сервера с учётом DNS. Для серверов Hysteria 2 выберите пинг через прокси.")
                         .font(.footnote).foregroundStyle(Color.novaMuted).padding(.horizontal, 8)
                 }
+                Text("Для «Доступа к Telegram» всегда проверяется ответ Telegram через бесплатный сервер. Пинг расходует часть суточного лимита.")
+                    .font(.footnote).foregroundStyle(Color.novaMuted).padding(.horizontal, 8)
                 section("Интерфейс") {
                     menu("Способ отображения", value: settings.display == .time ? "Время" : "Значок") {
                         Picker("Способ отображения", selection: $model.pingSettings.display) {
@@ -96,9 +98,10 @@ struct PingSettingsView: View {
                     .tint(.blue).frame(minHeight: 48)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Только для пинга через прокси. Выбирается лучший результат из двух запросов.")
-                Text("Default — два отдельных сеанса. Double — один сеанс без Keep-Alive.")
+                Text("Default — один запрос до получения полного ответа.")
+                Text("Double — два запроса без Keep-Alive.")
                 Text("Keepalive — второй запрос использует уже открытое соединение, если сервер его сохранил.")
+                Text("В Double и Keepalive показывается лучшее время из двух замеров.")
             }.font(.footnote).foregroundStyle(Color.white.opacity(0.77)).padding(.horizontal, 8)
         }
         section("Таймаут прокси-пинга") {

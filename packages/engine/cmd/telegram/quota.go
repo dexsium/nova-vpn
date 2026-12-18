@@ -14,8 +14,8 @@ import (
 	_ "time/tzdata"
 )
 
-var omsk = func() *time.Location {
-	tz, err := time.LoadLocation("Asia/Omsk")
+var moscow = func() *time.Location {
+	tz, err := time.LoadLocation("Europe/Moscow")
 	if err != nil {
 		panic(err)
 	}
@@ -29,8 +29,8 @@ type ledger struct {
 }
 
 func (l *ledger) window() (string, int64) {
-	d := l.now().In(omsk)
-	return d.Format("2006-01-02"), time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, omsk).Unix()
+	d := l.now().In(moscow)
+	return d.Format("2006-01-02"), time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, moscow).Unix()
 }
 
 // Serialize the read-modify-write across both directions and every stream.

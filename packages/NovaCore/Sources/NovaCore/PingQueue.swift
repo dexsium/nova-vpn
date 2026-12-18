@@ -1,0 +1,52 @@
+import Foundation
+
+/// A subscription can occupy three slots. Reserve the fourth for manual taps.
+/// A cancelled job can finish after a replacement with the same server ID.
+public struct PingQueue<Value> {
+    public struct Job {
+        public let id: UUID
+        public let value: Value
+        public let deadline: TimeInterval?
+        fileprivate let token = UUID()
+    }
+
+    public private(set) var ids: Set<UUID> = []
+    public private(set) var batchIDs: Set<UUID> = []
+    private var pending: [Job] = []
+    private var running: [UUID: UUID] = [:]
+
+    public init() {}
+
+    public mutating func enqueue(_ id: UUID, _ value: Value, deadline: TimeInterval? = nil) {
+        guard ids.insert(id).inserted else { return }
+        if deadline != nil { batchIDs.insert(id) }
+        let job = Job(id: id, value: value, deadline: deadline)
+        if deadline == nil, let firstBatch = pending.firstIndex(where: { $0.deadline != nil }) {
+            pending.insert(job, at: firstBatch)
+        } else {
+            pending.append(job)
+        }
+    }
+
+    public mutating func take() -> Job? {
+        guard let job = pending.first, running.count < (job.deadline == nil ? 4 : 3) else { return nil }
+        pending.removeFirst()
+        running[job.id] = job.token
+        return job
+    }
+
+    public mutating func finish(_ job: Job) -> Bool {
+        guard running[job.id] == job.token else { return false }
+        running[job.id] = nil
+        ids.remove(job.id)
+        batchIDs.remove(job.id)
+        return true
+    }
+
+    public mutating func cancel(_ stopped: Set<UUID>) {
+        pending.removeAll { stopped.contains($0.id) }
+        for id in stopped { running[id] = nil }
+        ids.subtract(stopped)
+        batchIDs.subtract(stopped)
+    }
+}
