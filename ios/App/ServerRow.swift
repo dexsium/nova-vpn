@@ -149,6 +149,7 @@ struct PingIndicator: View {
 struct PingButton: View {
     @EnvironmentObject private var m: Model
     let node: Endpoint
+    var serverTitle: String? = nil
 
     private var running: Bool { m.checking.contains(node.id) }
     private var accent: Color { node.isTelegram ? .cyan : .serverLilac }
@@ -191,7 +192,7 @@ struct PingButton: View {
             .frame(minHeight:44).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .disabled(!running && (!m.canPing || m.busy || m.switching || m.diagnosticTask != nil))
-            .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + node.name + ", " + (node.isTelegram ? "MTProto" : m.pingSettings.method.title))
+            .accessibilityLabel(running ? "Остановить проверку" : "Пинг, " + (serverTitle ?? node.displayName) + ", " + (node.isTelegram ? "MTProto" : m.pingSettings.method.title))
             .accessibilityValue(result?.label ?? "Не измерен")
     }
 }
@@ -203,6 +204,12 @@ struct ServerRow: View {
     @Binding var tab:Int
     private var node:Endpoint { row.node }
     private var selected:Bool { m.library.selected == row.id }
+    private var favorite:Bool { m.library.favorites.contains(row.id) }
+    private var details:String {
+        let network = favorite && row.group != .other ? row.group.rawValue : ""
+        return [network,node.kind.uppercased(),node.transport,node.security]
+            .filter { !$0.isEmpty }.joined(separator:" · ")
+    }
     var body:some View {
         HStack(spacing:8) {
             Button {
@@ -222,13 +229,11 @@ struct ServerRow: View {
                         HStack(spacing:7) {
                             Text(row.title).font(.system(size:14,weight:.semibold))
                                 .lineLimit(2).minimumScaleFactor(0.88)
-                            if m.library.favorites.contains(node.id) {
+                            if favorite {
                                 Image(systemName:"star.fill").font(.caption2).foregroundStyle(.orange)
                             }
                         }.foregroundStyle(.white).padding(.bottom,1)
-                        Text(node.address).font(.caption).foregroundStyle(Color.serverSecondary)
-                            .lineLimit(2).minimumScaleFactor(0.86).privacySensitive()
-                        Text([node.kind.uppercased(),node.transport,node.security].filter { !$0.isEmpty }.joined(separator:" · "))
+                        Text(details)
                             .font(.caption).foregroundStyle(Color.serverSecondary).lineLimit(2)
                         if let reason = node.restriction {Text(reason).font(.caption).foregroundStyle(.orange)}
                     }
@@ -238,7 +243,7 @@ struct ServerRow: View {
                 .frame(maxWidth:.infinity,minHeight:64,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .confirmationDialog("Переключиться на \(node.name)?",isPresented:$confirmSwitch,titleVisibility:.visible) {
+                .confirmationDialog("Переключиться на \(row.title)?",isPresented:$confirmSwitch,titleVisibility:.visible) {
                     Button("Переключить сервер") {
                         tab = 0
                         Task {await m.toggle(switchTo:node)}
@@ -246,7 +251,7 @@ struct ServerRow: View {
                     Button("Отмена",role:.cancel){}
                 } message:{Text("Во время переподключения трафик может идти вне VPN. Если новый сервер не ответит, VPN останется отключён.")}
             if m.supportsPing(node) {
-                PingButton(node: node)
+                PingButton(node:node, serverTitle:row.title)
             } else if node.isRTC {
                 Label("RTC", systemImage: "video").font(.caption).foregroundStyle(.secondary)
             } else if node.kind == "hysteria2" {
@@ -256,12 +261,17 @@ struct ServerRow: View {
         .padding(.trailing,7)
         .background {
             if selected {
-                LinearGradient(colors:[.white.opacity(0.085),Color(red:0.15,green:0.22,blue:0.48).opacity(0.68),.white.opacity(0.085)],
-                               startPoint:.leading,endPoint:.trailing)
-                    .overlay(alignment:.leading) {
-                        Rectangle().fill(Color.serverMint).frame(width:3)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius:6,style:.continuous))
+                GeometryReader { bounds in
+                    let edge = min(0.5, 3 / max(1, bounds.size.width))
+                    let base = Color.white.opacity(0.085)
+                    LinearGradient(stops:[
+                        .init(color:.serverMint,location:0),
+                        .init(color:.serverMint,location:edge),
+                        .init(color:base,location:edge),
+                        .init(color:Color(red:0.15,green:0.22,blue:0.48).opacity(0.68),location:0.5),
+                        .init(color:base,location:1)
+                    ],startPoint:.leading,endPoint:.trailing)
+                }
             }
         }
     }

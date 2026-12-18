@@ -71,13 +71,13 @@ private struct EndpointBadge:View {
     }
     private var title:String {
         guard let node else {return "Выбрать сервер"}
-        var name = node.name
+        var name = node.displayName
         if let flag { name = name.replacingOccurrences(of:flag,with:"") }
         if node.isRTC, let provider = node.options["provider"],name.lowercased().hasPrefix(provider.lowercased()+" · ") {
             name = String(name.dropFirst(provider.count+3))
         }
         name = name.trimmingCharacters(in:.whitespaces)
-        return name.isEmpty ? node.name : name
+        return name.isEmpty ? node.displayName : name
     }
     private var detail:String {
         guard let node else {return "Telegram бесплатно или сервер подписки"}

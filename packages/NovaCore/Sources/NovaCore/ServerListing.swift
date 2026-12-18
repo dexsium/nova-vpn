@@ -28,7 +28,7 @@ public struct ServerListing: Identifiable {
 
     private static let network = try! NSRegularExpression(
         pattern: #"(?i)(?<![\p{L}\d])(wi[\s‐‑‒–—-]?fi|lte)(?![\p{L}\d])"#)
-    private static let edges = CharacterSet.whitespacesAndNewlines.union(
+    fileprivate static let edges = CharacterSet.whitespacesAndNewlines.union(
         CharacterSet(charactersIn: "|·•:/‐‑‒–—-()[]"))
     private static let countries = [
         ("австрия","🇦🇹"),("финляндия","🇫🇮"),("казахстан","🇰🇿"),("германия","🇩🇪"),
@@ -40,7 +40,7 @@ public struct ServerListing: Identifiable {
         var section = ServerGroup.other
         var rows: [Self] = []
         for (index, node) in nodes.enumerated() {
-            var name = node.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var name = node.labelWithoutAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             // Remnawave subscriptions may use decorative separator records.
             // Only recognize explicit section labels followed by actual entries.
             if index + 1 < nodes.count {
@@ -69,7 +69,7 @@ public struct ServerListing: Identifiable {
                 let after = name[range.upperBound...].trimmingCharacters(in:edges)
                 name = [before,after].filter { !$0.isEmpty }.joined(separator:" · ")
             }
-            if name.isEmpty { name = node.name.isEmpty ? node.host : node.name }
+            if name.isEmpty { name = "Сервер \(rows.count + 1)" }
             if flag == nil {
                 let lower = name.lowercased()
                 flag = countries.first { lower.contains($0.0) }?.1
@@ -77,5 +77,63 @@ public struct ServerListing: Identifiable {
             rows.append(Self(node:node,title:name,flag:flag,group:group))
         }
         return rows
+    }
+}
+
+extension Endpoint {
+    /// Imports without a label use the connection host as the endpoint name.
+    fileprivate var labelWithoutAddress: String {
+        guard !isTelegram, !host.isEmpty, name.range(of:host,options:.caseInsensitive) != nil else { return name }
+        var label = name
+        if host.contains(".") || host.contains(":") {
+            label = label.replacingOccurrences(of:address,with:"",options:.caseInsensitive)
+            if host.contains(":") {
+                label = label.replacingOccurrences(of:"\(host):\(port)",with:"",options:.caseInsensitive)
+                    .replacingOccurrences(of:"[\(host)]",with:"",options:.caseInsensitive)
+            }
+            label = label.replacingOccurrences(of:host,with:"",options:.caseInsensitive)
+        } else if label.caseInsensitiveCompare(host) == .orderedSame || label.caseInsensitiveCompare(address) == .orderedSame {
+            label = ""
+        }
+        if label != name { label = label.trimmingCharacters(in:ServerListing.edges) }
+        return label
+    }
+
+    public var displayName: String {
+        let label = labelWithoutAddress
+        return label.isEmpty ? "Сервер" : label
+    }
+}
+
+extension Subscription {
+    public var displayTitle: String {
+        guard renamed != true else { return title }
+        if let first = snapshot.nodes.first, title == first.name {
+            let label = first.labelWithoutAddress
+            return label.isEmpty ? "Подписка" : label
+        }
+        return title == source?.host ? "Подписка" : title
+    }
+}
+
+/// Keep the full set of nodes for the subscription count and batch ping.
+/// Favorite rows are shown once above all subscriptions, with their original owner.
+public struct SubscriptionListing: Identifiable {
+    public let subscription: Subscription
+    public var id: UUID { subscription.id }
+    public let all: [ServerListing]
+    public let favorites: [ServerListing]
+    public let groups: [ServerGroup: [ServerListing]]
+
+    public init(_ subscription: Subscription, favorites ids: Set<UUID>, search: String = "") {
+        self.subscription = subscription
+        let snapshot = subscription.snapshot
+        all = snapshot.serviceError == nil ? ServerListing.rows(snapshot.nodes) : []
+        let matches = all.filter { row in
+            search.isEmpty || [row.node.name, row.title, row.node.address, row.node.kind]
+                .joined(separator:" ").localizedCaseInsensitiveContains(search)
+        }
+        favorites = matches.filter { ids.contains($0.id) }
+        groups = Dictionary(grouping:matches.filter { !ids.contains($0.id) },by:\.group)
     }
 }

@@ -3,7 +3,10 @@ import NovaCore
 
 extension Servers {
     var subscriptionList: some View {
-        ScrollViewReader { proxy in
+        let listings = m.library.records.map { SubscriptionListing($0, favorites:m.library.favorites, search:search) }
+        let pinned = listings.filter { !$0.favorites.isEmpty }
+        let onlyFavorites = favorite && !m.library.favorites.isEmpty
+        return ScrollViewReader { proxy in
             List {
                 HStack(spacing:8) {
                     NovaPageHeading("Серверы", font:.system(size:28,weight:.bold))
@@ -14,21 +17,21 @@ extension Servers {
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(m.busy).accessibilityLabel("Добавить подписку")
                 }
-                .padding(.leading,16).padding(.trailing,8).padding(.bottom,11)
+                .padding(.leading,4).padding(.bottom,11)
                 .serverListRow().id("subscription-top")
-                if filtering || favorite {
+                if filtering || onlyFavorites {
                     filters.serverListRow()
                 }
-                if let server = m.telegramServer, !favorite,
+                if let server = m.telegramServer, !onlyFavorites,
                    search.isEmpty || server.title.localizedCaseInsensitiveContains(search) {
-                    TelegramCard(node:server.node,tab:$tab).padding(.horizontal,14).padding(.bottom,14).serverListRow()
-                } else if m.telegramServer == nil, !favorite, search.isEmpty, TelegramDirectory.address != nil {
+                    TelegramCard(node:server.node,tab:$tab).padding(.horizontal,2).padding(.bottom,14).serverListRow()
+                } else if m.telegramServer == nil, !onlyFavorites, search.isEmpty, TelegramDirectory.address != nil {
                     Text(m.telegramLoadingText).font(.footnote).foregroundStyle(Color.novaMuted)
-                        .padding(.horizontal,20).padding(.bottom,12).serverListRow()
+                        .padding(.horizontal,8).padding(.bottom,12).serverListRow()
                 }
                 if let notice = m.storageNotice {
                     Label(notice,systemImage:"lock.shield").font(.footnote)
-                        .padding(.horizontal,20).padding(.bottom,10).serverListRow()
+                        .padding(.horizontal,8).padding(.bottom,10).serverListRow()
                 }
                 if m.busy {
                     HStack {
@@ -36,27 +39,51 @@ extension Servers {
                         Text("Загрузка подписки…")
                         Spacer()
                         Button("Остановить") { work?.cancel() }.buttonStyle(.borderless)
-                    }.padding(.horizontal,20).padding(.bottom,10).serverListRow()
+                    }.padding(.horizontal,8).padding(.bottom,10).serverListRow()
                 }
-                ForEach(m.library.records) { sub in
-                    card(sub)
+                if !pinned.isEmpty {
+                    groupHeading("Избранные")
+                    ForEach(pinned) { listing in
+                        if listings.count > 1 {
+                            Text(listing.subscription.displayTitle)
+                                .font(.footnote).foregroundStyle(Color.serverSecondary)
+                                .padding(.horizontal,6).padding(.top,8).serverListRow()
+                        }
+                        ForEach(listing.favorites) { row in
+                            serverLine(row, for:listing.subscription)
+                        }
+                    }
+                    Color.clear.frame(height:18).serverListRow().accessibilityHidden(true)
+                } else if onlyFavorites {
+                    Text("В избранном ничего не найдено")
+                        .font(.subheadline).foregroundStyle(Color.novaMuted)
+                        .padding(.horizontal,8).serverListRow()
                 }
-                if m.library.records.isEmpty {
-                    emptyLibrary.serverListRow()
+                if !onlyFavorites {
+                    ForEach(listings) { listing in
+                        card(listing)
+                    }
+                    if listings.isEmpty {
+                        emptyLibrary.serverListRow()
+                    }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .environment(\.defaultMinListRowHeight,0)
+            // Inset the list itself so swipe actions meet the full-width row background.
+            .padding(.horizontal,12)
             .background { ServerSky() }
             .environment(\.colorScheme,.dark)
-            .tint(.novaViolet)
             .onChange(of:filtering) { active in
                 if active {withAnimation {proxy.scrollTo("subscription-top",anchor:.top)}}
             }
             .onChange(of:favorite) { active in
                 if active {withAnimation {proxy.scrollTo("subscription-top",anchor:.top)}}
+            }
+            .onChange(of:m.library.favorites.isEmpty) { empty in
+                if empty { favorite = false }
             }
             .task(id:tab == 1 ? m.revealSubscription : nil) {
                 guard tab == 1,let id = m.revealSubscription else {return}
@@ -78,15 +105,17 @@ extension Servers {
         HStack(spacing:10) {
             Image(systemName:"magnifyingglass").foregroundStyle(Color.novaMuted)
             TextField("Имя или адрес",text:$search).autocorrectionDisabled().textInputAutocapitalization(.never)
-            Button { favorite.toggle(); filtering = true } label:{
-                Image(systemName:favorite ? "star.fill":"star")
-                    .foregroundStyle(favorite ? Color.orange : Color.novaMuted).frame(width:40,height:44)
-            }.accessibilityLabel("Только избранные").accessibilityValue(favorite ? "Да":"Нет")
+            if !m.library.favorites.isEmpty {
+                Button { favorite.toggle(); filtering = true } label:{
+                    Image(systemName:favorite ? "star.fill":"star")
+                        .foregroundStyle(favorite ? Color.orange : Color.novaMuted).frame(width:40,height:44)
+                }.accessibilityLabel("Только избранные").accessibilityValue(favorite ? "Да":"Нет")
+            }
             Button {search = ""; filtering = false; favorite = false} label:{
                 Image(systemName:"xmark.circle.fill").frame(width:36,height:44)
             }.accessibilityLabel("Сбросить фильтры")
         }.buttonStyle(.borderless).padding(.leading,14).padding(.trailing,6)
-            .background(GlassPanel()).padding(.horizontal,16).padding(.bottom,12)
+            .background(GlassPanel()).padding(.horizontal,4).padding(.bottom,12)
     }
 
     private var emptyLibrary:some View {
@@ -101,17 +130,21 @@ extension Servers {
             }.buttonStyle(.plain).disabled(m.busy)
             Button {tab = 4} label:{Label("Войти через Telegram",systemImage:"paperplane.fill")}
                 .buttonStyle(.borderless)
-        }.padding(20).background(GlassPanel(emphasized:true)).padding(.horizontal,16)
+        }.padding(20).background(GlassPanel(emphasized:true)).padding(.horizontal,4)
     }
 
-    @ViewBuilder private func card(_ sub:Subscription) -> some View {
-        let all = sub.snapshot.serviceError == nil ? ServerListing.rows(sub.snapshot.nodes) : []
-        let matches = all.filter { row in
-            (!favorite || m.library.favorites.contains(row.id)) &&
-            (search.isEmpty || (row.node.name+" "+row.title+" "+row.node.address+" "+row.node.kind)
-                .localizedCaseInsensitiveContains(search))
-        }
-        let grouped = Dictionary(grouping:matches,by:\.group)
+    private func groupHeading(_ title:String) -> some View {
+        Text(title.uppercased())
+            .font(.subheadline.weight(.bold)).tracking(0.6)
+            .foregroundStyle(Color.serverLilac)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,6).padding(.top,20).padding(.bottom,8)
+            .accessibilityAddTraits(.isHeader).serverListRow()
+    }
+
+    @ViewBuilder private func card(_ listing:SubscriptionListing) -> some View {
+        let sub = listing.subscription
+        let all = listing.all
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
                 actions(sub,count:all.count)
@@ -132,7 +165,7 @@ extension Servers {
                 ServiceNotice(sub:sub,issue:issue).padding(.vertical,12)
             } else {
                 SubscriptionMeter(sub:sub)
-                if matches.isEmpty {
+                if listing.groups.isEmpty && listing.favorites.isEmpty {
                     Text(all.isEmpty ? (sub.deletedServerCount > 0 ? "Серверы удалены. Вернуть их можно в меню подписки." : "В подписке нет серверов") : "Нет серверов по этому фильтру")
                         .foregroundStyle(Color.novaMuted).font(.subheadline).padding(.vertical,10)
                 }
@@ -141,17 +174,12 @@ extension Servers {
                 Text("Пропущено строк: \(sub.snapshot.skipped)").font(.caption).foregroundStyle(.orange).padding(.top,8)
             }
         }
-        .padding(.horizontal,14).serverListRow().id(sub.id)
+        .padding(.horizontal,2).serverListRow().id(sub.id)
 
         ForEach(ServerGroup.allCases, id:\.self) { group in
-            if let rows = grouped[group] {
+            if let rows = listing.groups[group] {
                 if group != .other || all.contains(where: { $0.group != .other }) {
-                    Text(group.rawValue.uppercased())
-                        .font(.subheadline.weight(.bold)).tracking(0.6)
-                        .foregroundStyle(Color.serverLilac)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                        .padding(.horizontal,18).padding(.top,20).padding(.bottom,8)
-                        .accessibilityAddTraits(.isHeader).serverListRow()
+                    groupHeading(group.rawValue)
                 }
                 ForEach(rows) { row in
                     serverLine(row, for:sub)
@@ -165,15 +193,15 @@ extension Servers {
         let node = row.node
         return ServerRow(row:row,tab:$tab)
             .disabled(!m.canPing || m.busy || sub.revoked)
-            .padding(.horizontal,12)
             .overlay(alignment:.bottom) {
-                Rectangle().fill(Color.serverRule).frame(height:0.55).padding(.horizontal,18)
+                Rectangle().fill(Color.serverRule).frame(height:0.55).padding(.horizontal,6)
             }
             .serverListRow()
             .swipeActions(edge:.trailing,allowsFullSwipe:sub.source != nil) {
                 Button(role:.destructive) {
                     Task {await m.removeServer(node,from:sub.id)}
                 } label:{Label("Удалить",systemImage:"trash")}
+                    .tint(.red)
                     .disabled(m.busy || m.restoring || m.switching || m.sourcePrompt != nil)
             }
             .swipeActions(edge:.leading,allowsFullSwipe:true) {
@@ -190,7 +218,9 @@ extension Servers {
     private func actions(_ sub:Subscription, count:Int) -> some View {
         Menu {
             Button { filtering = true } label:{Label("Поиск серверов",systemImage:"magnifyingglass")}
-            Toggle(isOn:$favorite) {Label("Только избранные",systemImage:"star")}
+            if !m.library.favorites.isEmpty {
+                Toggle(isOn:$favorite) {Label("Только избранные",systemImage:"star")}
+            }
             Button {info = sub} label:{Label("О подписке и пинге",systemImage:"info.circle")}
             Divider()
             if let url = sub.source {
@@ -208,7 +238,7 @@ extension Servers {
             Button { refreshAll() } label:{
                 Label("Обновить все",systemImage:"arrow.triangle.2.circlepath")
             }.disabled(!m.canRefresh || !m.library.records.contains(where:{$0.source != nil}))
-            Button {title = sub.title; rename = sub.id} label:{Label("Переименовать",systemImage:"pencil")}
+            Button {title = sub.displayTitle; rename = sub.id} label:{Label("Переименовать",systemImage:"pencil")}
                 .disabled(!m.idle || m.busy)
             Button(role:.destructive) {Task {await m.remove(sub)}} label:{Label("Удалить подписку",systemImage:"trash")}
                 .disabled(!m.idle || m.busy)
@@ -219,14 +249,14 @@ extension Servers {
                     .frame(width:56)
                 ServerVerticalRule()
                 VStack(alignment:.leading,spacing:2) {
-                    Text(sub.title).font(.body.weight(.medium)).foregroundStyle(.white)
+                    Text(sub.displayTitle).font(.body.weight(.medium)).foregroundStyle(.white)
                         .lineLimit(2).minimumScaleFactor(0.78)
                     Text(ServerListing.countLabel(count)).font(.caption).foregroundStyle(Color.serverSecondary)
                 }.padding(.leading,11).padding(.trailing,4).padding(.vertical,6)
                 Spacer(minLength:0)
             }.frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .accessibilityLabel(sub.title + ", " + ServerListing.countLabel(count))
+            .accessibilityLabel(sub.displayTitle + ", " + ServerListing.countLabel(count))
             .accessibilityHint("Меню подписки")
     }
 
@@ -248,7 +278,7 @@ private struct SubscriptionInfo:View {
         NavigationStack {
             List {
                 Section("Подписка") {
-                    Text(sub.title).font(.headline)
+                    Text(sub.displayTitle).font(.headline)
                     if let date = SubscriptionTraffic(header:sub.usage).expiry {
                         LabeledContent("Действует до",value:date.formatted(date:.abbreviated,time:.omitted))
                     }
