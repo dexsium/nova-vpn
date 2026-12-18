@@ -44,7 +44,7 @@ public struct SourceAccess: Codable {
     }
 
     public func needsRegistration(_ url:URL, record:Subscription) -> Bool {
-        !disabled(url) && (!allowed(url) || record.source != url || record.sentHWID != true)
+        !allowed(url) || record.source != url || record.sentHWID != true
     }
 
     public mutating func authorize(_ url:URL) {
@@ -58,24 +58,23 @@ public struct SourceAccess: Codable {
 
     func request(for url:URL, previous:Subscription?) throws -> URLRequest {
         guard let origin = Self.origin(url) else {throw ImportError.invalid}
+        // Reject anonymous downloads before any HTTP request, including legacy disabled grants.
+        guard let grant = grants[origin], grant.enabled else {throw ImportError.deviceRequired}
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
         let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
         let client = version.map { "NovaVPN/\($0) (iOS)" } ?? "NovaVPN (iOS)"
         request.setValue(client,forHTTPHeaderField:"User-Agent")
-        let grant = grants[origin]
-        if let grant,grant.enabled {
-            request.setValue(grant.id.uuidString,forHTTPHeaderField:"x-hwid")
-            request.setValue("iOS",forHTTPHeaderField:"x-device-os")
-            request.setValue("iPhone",forHTTPHeaderField:"x-device-model")
-            #if os(iOS)
-            let os = ProcessInfo.processInfo.operatingSystemVersion
-            let version = [os.majorVersion, os.minorVersion, os.patchVersion].map { String($0) }.joined(separator:".")
-            request.setValue(version,forHTTPHeaderField:"x-ver-os")
-            #endif
-        }
+        request.setValue(grant.id.uuidString,forHTTPHeaderField:"x-hwid")
+        request.setValue("iOS",forHTTPHeaderField:"x-device-os")
+        request.setValue("iPhone",forHTTPHeaderField:"x-device-model")
+        #if os(iOS)
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let systemVersion = [os.majorVersion, os.minorVersion, os.patchVersion].map { String($0) }.joined(separator:".")
+        request.setValue(systemVersion,forHTTPHeaderField:"x-ver-os")
+        #endif
         // Never reuse validators for another URL or after an identity change.
         if let previous,previous.source == url,previous.snapshot.serviceError == nil,
-           !previous.revoked, (previous.sentHWID ?? false) == (grant?.enabled ?? false) {
+           !previous.revoked, previous.sentHWID == true {
             request.setValue(previous.etag,forHTTPHeaderField:"If-None-Match")
             request.setValue(previous.modified,forHTTPHeaderField:"If-Modified-Since")
         }

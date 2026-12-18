@@ -38,11 +38,12 @@ final class SourceAccessTests:XCTestCase {
         restored.revoke(try XCTUnwrap(SourceAccess.origin(source)))
         XCTAssertFalse(try restored.prepareForDownload(source))
         XCTAssertTrue(restored.disabled(source))
-        XCTAssertFalse(restored.needsRegistration(source,record:old))
-        let anonymous = try restored.request(for:source,previous:migrated)
-        for field in ["x-hwid","x-device-os","x-device-model","x-ver-os"] {
-            XCTAssertNil(anonymous.value(forHTTPHeaderField:field))
+        restored = try JSONDecoder().decode(SourceAccess.self,from:JSONEncoder().encode(restored))
+        XCTAssertTrue(restored.needsRegistration(source,record:migrated))
+        XCTAssertThrowsError(try restored.request(for:source,previous:migrated)) { error in
+            guard case ImportError.deviceRequired = error else {return XCTFail("Expected registration requirement")}
         }
+        XCTAssertTrue(restored.disabled(source))
         restored.authorize(source)
         XCTAssertEqual(try restored.request(for:source,previous:old).value(forHTTPHeaderField:"x-hwid"),id)
     }
@@ -71,7 +72,7 @@ final class SourceAccessTests:XCTestCase {
     func testIdentityBoundaryAndReopen() throws {
         var policy = SourceAccess()
         let other = URL(string:"https://second.example.test/sub/a")!
-        XCTAssertNil(try policy.request(for:source,previous:nil).value(forHTTPHeaderField:"x-hwid"))
+        XCTAssertThrowsError(try policy.request(for:source,previous:nil))
         policy.authorize(source)
         let request = try policy.request(for:source,previous:nil)
         let value = try XCTUnwrap(request.value(forHTTPHeaderField:"x-hwid"))
@@ -90,7 +91,7 @@ final class SourceAccessTests:XCTestCase {
         policy.authorize(other)
         XCTAssertNotEqual(try policy.request(for:other,previous:nil).value(forHTTPHeaderField:"x-hwid"),value)
         policy.revoke("https://first.example.test")
-        XCTAssertNil(try policy.request(for:source,previous:nil).value(forHTTPHeaderField:"x-hwid"))
+        XCTAssertThrowsError(try policy.request(for:source,previous:nil))
         policy.authorize(source)
         XCTAssertEqual(try policy.request(for:source,previous:nil).value(forHTTPHeaderField:"x-hwid"),value)
     }
@@ -107,9 +108,9 @@ final class SourceAccessTests:XCTestCase {
         var old = Subscription(title:"Subscription",source:source,snapshot:snapshot)
         old.etag = "old-tag"
         var settings = SourceAccess()
-        XCTAssertNil(try settings.request(for:source,previous:old).value(forHTTPHeaderField:"If-None-Match"))
+        XCTAssertThrowsError(try settings.request(for:source,previous:old))
         old.snapshot = try SubscriptionParser.parse(Data("vless://\(UUID())@node.test:443#One".utf8))
-        XCTAssertEqual(try settings.request(for:source,previous:old).value(forHTTPHeaderField:"If-None-Match"),"old-tag")
+        XCTAssertThrowsError(try settings.request(for:source,previous:old))
         settings.authorize(source)
         XCTAssertNil(try settings.request(for:source,previous:old).value(forHTTPHeaderField:"If-None-Match"))
         old.sentHWID = true
@@ -119,6 +120,16 @@ final class SourceAccessTests:XCTestCase {
         legacy["sentHWID"] = nil
         let recovered = try JSONDecoder().decode(Subscription.self,from:JSONSerialization.data(withJSONObject:legacy))
         XCTAssertNil(recovered.sentHWID)
+    }
+
+    func testLegacyRefusalBlocksHTTPSImportBeforeNetwork() async throws {
+        var access = SourceAccess()
+        access.authorize(source)
+        access.revoke(try XCTUnwrap(SourceAccess.origin(source)))
+        do {
+            _ = try await Subscription.load(source.absoluteString,access:access)
+            XCTFail("An HTTPS subscription must not load without an installation ID")
+        } catch ImportError.deviceRequired {}
     }
 
     func testMixedSubscription() throws {

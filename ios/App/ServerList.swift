@@ -197,9 +197,6 @@ extension Servers {
                 Button {work = Task {await m.load(url.absoluteString,replacing:sub)}} label:{
                     Label("Обновить",systemImage:"arrow.clockwise")
                 }.disabled(!m.canRefresh)
-                if m.access.disabled(url) {
-                    Button("Обновить с ID установки…") {m.askForID(url)}.disabled(!m.canRefresh)
-                }
             }
             if let url = sub.source,sub.deletedServerCount > 0 {
                 Button {
@@ -257,7 +254,7 @@ private struct SubscriptionInfo:View {
                     }
                     if let url = sub.source {
                         if m.access.disabled(url) {
-                            Label("Передача ID устройства отключена",systemImage:"iphone.slash")
+                            Label("Для обновления подписки разрешите передачу ID устройства",systemImage:"iphone")
                         } else if m.access.needsRegistration(url,record:sub) {
                             Label("Обновите подписку для передачи ID устройства",systemImage:"arrow.clockwise")
                         } else {
