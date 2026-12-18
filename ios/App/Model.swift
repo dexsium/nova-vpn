@@ -47,6 +47,11 @@ struct SourcePrompt:Identifiable {
     @Published var library = Library()
     @Published var status = NEVPNStatus.invalid
     @Published var busy = false
+    enum SubscriptionActivity: Equatable {
+        case adding
+        case refreshing(UUID)
+    }
+    @Published private(set) var subscriptionActivity: SubscriptionActivity?
     @Published var message:String?
     @Published var bytes:[UInt64] = [0,0]
     @Published var speed:[UInt64] = [0,0]
@@ -569,7 +574,11 @@ struct SourcePrompt:Identifiable {
               reveal:Bool = false,restoreDeleted:Bool = false) async {
         guard !busy,!restoring,sourcePrompt == nil else { return }
         stopChecking()
-        busy = true;defer { busy = false }
+        busy = true
+        defer {
+            subscriptionActivity = nil
+            busy = false
+        }
         let start = ProcessInfo.processInfo.systemUptime
         let importPath = path
         let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -577,6 +586,7 @@ struct SourcePrompt:Identifiable {
         let boundID = shopKey.flatMap { library.shopRecords?[$0] }
         let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
             ?? library.records.first { $0.id == boundID }
+        subscriptionActivity = old.map { SubscriptionActivity.refreshing($0.id) } ?? .adding
         do {
             if old != nil && !idle && status != .connected {
                 message = "Дождитесь завершения переключения VPN."
@@ -618,6 +628,10 @@ struct SourcePrompt:Identifiable {
                 if item.snapshot.nodes.isEmpty {message = "В подписке нет доступных серверов."}
                 else {revealSubscription = item.id}
             }
+        } catch is CancellationError {
+            return
+        } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
+            return
         } catch ImportError.deviceLimit {
             if let source, let old, old.source == source,
                let index = library.records.firstIndex(where:{$0.id == old.id}) {

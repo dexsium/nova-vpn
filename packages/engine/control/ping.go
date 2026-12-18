@@ -25,18 +25,25 @@ var pingCore = sync.OnceValues(func() (*core.Instance, error) {
 	return core.StartInstance("json", []byte(`{"log":{"loglevel":"none"},"outbounds":[{"protocol":"blackhole","tag":"drop"}]}`))
 })
 
-// Each server has an independent cancellation handle, including during DNS.
-type PingRun struct {
+// PingRun exposes a single server's measurement and independent cancellation.
+// Returning an interface keeps gobind from synthesizing a nullable NSObject.init
+// for NewPingRun. Only the factory creates a run with a live context.
+type PingRun interface {
+	Measure(request, profile []byte) []byte
+	Stop()
+}
+
+type pingRun struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 }
 
-func NewPingRun() *PingRun {
+func NewPingRun() PingRun {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &PingRun{ctx: ctx, cancel: cancel}
+	return &pingRun{ctx: ctx, cancel: cancel}
 }
 
-func (p *PingRun) Stop() { p.cancel() }
+func (p *pingRun) Stop() { p.cancel() }
 
 type pingRequest struct {
 	ping.Options
@@ -44,7 +51,7 @@ type pingRequest struct {
 	Port int
 }
 
-func (p *PingRun) Measure(request, profile []byte) []byte {
+func (p *pingRun) Measure(request, profile []byte) []byte {
 	defer p.Stop()
 	var q pingRequest
 	if len(request) > 8192 || len(profile) > 128<<10 || json.Unmarshal(request, &q) != nil {

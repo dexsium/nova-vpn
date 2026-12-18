@@ -216,12 +216,19 @@ struct Servers:View {
     @State var work:Task<Void,Never>?
     @State private var pendingInput:String?
     func load(_ text:String) { pendingInput = text;add = false }
+    @MainActor func runSubscriptionWork(_ operation: @escaping @MainActor () async -> Void) {
+        guard work == nil else { return }
+        work = Task { @MainActor in
+            defer { work = nil }
+            await operation()
+        }
+    }
     private func finishAdding() {
         // A legacy permission prompt must wait for the import sheet to close.
         input = ""
         if let text = pendingInput {
             pendingInput = nil
-            work = Task {await m.load(text)}
+            runSubscriptionWork {await m.load(text)}
         }
     }
     var body:some View {

@@ -33,12 +33,14 @@ extension Servers {
                     Label(notice,systemImage:"lock.shield").font(.footnote)
                         .padding(.horizontal,8).padding(.bottom,10).serverListRow()
                 }
-                if m.busy {
+                if m.subscriptionActivity == .adding {
                     HStack {
                         ProgressView()
-                        Text("Загрузка подписки…")
+                        Text("Добавление подписки…")
                         Spacer()
-                        Button("Остановить") { work?.cancel() }.buttonStyle(.borderless)
+                        if let work {
+                            Button("Остановить") { work.cancel() }.buttonStyle(.borderless)
+                        }
                     }.padding(.horizontal,8).padding(.bottom,10).serverListRow()
                 }
                 if !pinned.isEmpty {
@@ -148,7 +150,7 @@ extension Servers {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
                 actions(sub,count:all.count)
-                SubscriptionControls(sub:sub, nodes:all.map(\.node), work:$work)
+                SubscriptionControls(sub:sub, nodes:all.map(\.node), work:work) { refresh(sub) }
             }
             .padding(.trailing,5).frame(minHeight:54)
             .background {
@@ -162,7 +164,7 @@ extension Servers {
                     .foregroundStyle(.orange).padding(.top,10)
             }
             if let issue = sub.snapshot.serviceError {
-                ServiceNotice(sub:sub,issue:issue).padding(.vertical,12)
+                ServiceNotice(sub:sub,issue:issue) { refresh(sub) }.padding(.vertical,12)
             } else {
                 SubscriptionMeter(sub:sub)
                 if listing.groups.isEmpty && listing.favorites.isEmpty {
@@ -193,9 +195,6 @@ extension Servers {
         let node = row.node
         return ServerRow(row:row,tab:$tab)
             .disabled(!m.canPing || m.busy || sub.revoked)
-            .overlay(alignment:.bottom) {
-                Rectangle().fill(Color.serverRule).frame(height:0.55).padding(.horizontal,6)
-            }
             .serverListRow()
             .swipeActions(edge:.trailing,allowsFullSwipe:sub.source != nil) {
                 Button(role:.destructive) {
@@ -223,15 +222,13 @@ extension Servers {
             }
             Button {info = sub} label:{Label("О подписке и пинге",systemImage:"info.circle")}
             Divider()
-            if let url = sub.source {
-                Button {work = Task {await m.load(url.absoluteString,replacing:sub)}} label:{
+            if sub.source != nil {
+                Button {refresh(sub)} label:{
                     Label("Обновить",systemImage:"arrow.clockwise")
                 }.disabled(!m.canRefresh)
             }
-            if let url = sub.source,sub.deletedServerCount > 0 {
-                Button {
-                    work = Task {await m.load(url.absoluteString,replacing:sub,restoreDeleted:true)}
-                } label:{
+            if sub.source != nil,sub.deletedServerCount > 0 {
+                Button {refresh(sub,restoreDeleted:true)} label:{
                     Label("Вернуть удалённые серверы (\(sub.deletedServerCount))",systemImage:"arrow.uturn.backward")
                 }.disabled(!m.canRefresh)
             }
@@ -260,8 +257,15 @@ extension Servers {
             .accessibilityHint("Меню подписки")
     }
 
+    private func refresh(_ sub:Subscription, restoreDeleted:Bool = false) {
+        guard let url = sub.source else {return}
+        runSubscriptionWork {
+            await m.load(url.absoluteString,replacing:sub,restoreDeleted:restoreDeleted)
+        }
+    }
+
     private func refreshAll() {
-        work = Task {
+        runSubscriptionWork {
             for sub in m.library.records {
                 if Task.isCancelled || m.sourcePrompt != nil {return}
                 if let url = sub.source {await m.load(url.absoluteString,replacing:sub)}
