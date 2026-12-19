@@ -12,6 +12,16 @@ enum XrayProfile {
     static let services:Set<String> = ["freedom","blackhole","dns"]
     static let supported:Set<String> = ["vless","vmess","trojan","shadowsocks","hysteria"]
 
+    // Keep selections and removals when only the provider's DNS or routing
+    // changes. All outbound details, including credentials, still participate.
+    static func outboundIdentity(_ raw:String) -> String {
+        guard let config = (try? JSONSerialization.jsonObject(with:Data(raw.utf8))) as? Map,
+              let outputs = config["outbounds"] as? [Map],
+              let data = try? JSONSerialization.data(withJSONObject:outputs,options:[.sortedKeys,.withoutEscapingSlashes])
+        else {return raw}
+        return String(decoding:data,as:UTF8.self)
+    }
+
     static func parse(_ input:Map, outputs:[Map]) throws -> (Endpoint,String) {
         guard !outputs.isEmpty,outputs.count <= 64 else {throw ImportError.limit}
         var tags = Set<String>()

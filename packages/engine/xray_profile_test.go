@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/xtls/xray-core/common/session"
 	"golang.org/x/net/dns/dnsmessage"
 	"nova.local/engine/internal/policy"
 )
@@ -98,6 +100,24 @@ func TestXrayProfileTransports(t *testing.T) {
 				t.Fatal("primary proxy unavailable")
 			}
 		})
+	}
+}
+
+func TestXrayProfileDNSPriority(t *testing.T) {
+	profile := profileRouting{primary: "proxy", rules: true, dns: true}
+	tag := func(ip netip.Addr, port uint16, whitelist bool) string {
+		return session.GetForcedOutboundTagFromContext(profile.context(context.Background(), whitelist, ip, port))
+	}
+	for _, ip := range []netip.Addr{novaDNS4, novaDNS6} {
+		if tag(ip, 53, false) != "nova-profile-dns" || tag(ip, 53, true) != "proxy" {
+			t.Fatal("wrong DNS policy priority")
+		}
+		if tag(ip, 443, false) != "" {
+			t.Fatal("non-DNS request redirected")
+		}
+	}
+	if tag(netip.MustParseAddr("192.0.2.53"), 53, false) != "" {
+		t.Fatal("explicit application DNS destination redirected")
 	}
 }
 

@@ -7,9 +7,11 @@ extension Subscription {
     /// Imports assign fresh UUIDs. Keep only salted fingerprints of removed rows,
     /// scoped to this subscription, never a copy of their credentials.
     private func fingerprint(_ node:Endpoint, in source:Snapshot,includeName:Bool = true) -> Data {
+        let secret = source.credentials[node.id] ?? ""
         var fields = [id.uuidString,includeName ? node.name : "",node.host.lowercased(),String(node.port),
-                      node.kind,node.transport,node.security,source.credentials[node.id] ?? ""]
+                      node.kind,node.transport,node.security,node.isXrayJSON ? XrayProfile.outboundIdentity(secret) : secret]
         for key in node.options.keys.sorted() {
+            if node.isXrayJSON && key == "xrayRules" {continue}
             fields.append(key)
             fields.append(node.options[key] ?? "")
         }

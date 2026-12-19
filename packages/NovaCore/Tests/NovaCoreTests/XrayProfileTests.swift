@@ -109,6 +109,35 @@ final class XrayProfileTests:XCTestCase {
         XCTAssertTrue(after.snapshot.credentials.isEmpty)
     }
 
+    func testRuleRefreshKeepsSelectionAndRemovalsButNotRotatedKeys() async throws {
+        let out = vless()
+        var plain = profile(out)
+        plain["dns"] = nil
+        plain["routing"] = nil
+        var old = try await Subscription.load(try encoded(plain))
+        old.source = URL(string:"https://source.test/refresh")
+        let id = try XCTUnwrap(old.snapshot.nodes.first?.id)
+        XCTAssertFalse(old.hasXrayRules)
+        let updated = try await Subscription.load(try encoded(profile(out)),previous:old)
+        let node = try XCTUnwrap(updated.snapshot.nodes.first)
+        XCTAssertEqual(node.id,id)
+        XCTAssertTrue(updated.hasXrayRules)
+        let full = try object(updated.tunnelConfiguration(for:node))
+        XCTAssertNotNil(full["dns"])
+        let routing = try XCTUnwrap(full["routing"] as? Map)
+        XCTAssertEqual((routing["rules"] as? [Map])?.last?["outboundTag"] as? String,node.outboundTag)
+
+        var rotated = out
+        let user:Map = ["id":"00000000-0000-4000-8000-000000000002","encryption":"none","flow":""]
+        rotated["settings"] = ["vnext":[["address":"edge.test","port":443,"users":[user]] as Map]]
+        let refreshed = try await Subscription.load(try encoded(profile(rotated)),previous:updated)
+        XCTAssertNotEqual(try XCTUnwrap(refreshed.snapshot.nodes.first?.id),id)
+        XCTAssertTrue(old.removeServer(id:id))
+        let filtered = try await Subscription.load(try encoded([profile(out),profile(rotated)]),previous:old)
+        XCTAssertEqual(filtered.snapshot.nodes.count,1)
+        XCTAssertEqual(filtered.snapshot.credentials.values.first,refreshed.snapshot.credentials.values.first)
+    }
+
     func testUnsafeOrIncompleteProfileDoesNotBecomeDirect() async throws {
         var insecure = vless()
         insecure["streamSettings"] = ["network":"ws","security":"tls","tlsSettings":["allowInsecure":true]] as Map

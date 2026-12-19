@@ -604,6 +604,11 @@ struct SourcePrompt:Identifiable {
             if let old {
                 guard let i = library.records.firstIndex(where:{$0.id == old.id}) else { return }
                 let retained = Set(item.snapshot.nodes.map(\.id))
+                if let installed = library.installedServer,
+                   let node = item.snapshot.nodes.first(where:{$0.id == installed && $0.isXrayJSON}),
+                   old.snapshot.credentials[installed] != item.snapshot.credentials[installed] {
+                    guard updateInstalledXray(item,node:node) else {return}
+                }
                 if let installed = library.installedServer, old.snapshot.nodes.contains(where:{$0.id == installed}),
                    !retained.contains(installed) {library.installedServer = nil}
                 if let selected = library.selected,old.snapshot.nodes.contains(where:{$0.id == selected}),
@@ -758,20 +763,24 @@ struct SourcePrompt:Identifiable {
             log("vpn.session","Ошибка запуска")
         }
     }
+    // iOS may reconnect without launching Nova. Keep the saved launch
+    // configuration in sync without replacing a running tunnel.
+    private func updateInstalledXray(_ sub:Subscription,node:Endpoint) -> Bool {
+        if !manualOnly,let config = manager?.protocolConfiguration as? NETunnelProviderProtocol,
+           let id = config.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
+            do {try Vault.put(sub.tunnelConfiguration(for:node),id:id)}
+            catch {message = "Не удалось сохранить правила для автоподключения.";return false}
+        }
+        if !idle {message = "Настройки DNS и маршрутизации изменятся при следующем подключении."}
+        return true
+    }
     func setXrayRules(_ enabled:Bool, for subscriptionID:UUID) {
         guard !busy,!restoring,!switching,
               let index = library.records.firstIndex(where:{$0.id == subscriptionID}) else {return}
         var sub = library.records[index]
         sub.xrayRulesEnabled = enabled
-        // iOS can start the saved configuration without launching the app.
-        // Replace that copy too, without interrupting an existing tunnel.
         if let node = sub.snapshot.nodes.first(where:{$0.id == library.installedServer && $0.isXrayJSON}) {
-            if !manualOnly,let config = manager?.protocolConfiguration as? NETunnelProviderProtocol,
-               let id = config.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
-                do {try Vault.put(sub.tunnelConfiguration(for:node),id:id)}
-                catch {message = "Не удалось сохранить правила для автоподключения.";return}
-            }
-            if !idle {message = "Настройки DNS и маршрутизации изменятся при следующем подключении."}
+            guard updateInstalledXray(sub,node:node) else {return}
         }
         library.records[index] = sub
         save()

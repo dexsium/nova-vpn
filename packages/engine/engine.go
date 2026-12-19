@@ -198,7 +198,11 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 		}
 	}
 	d := choose(g.Rules, ip, host, transport)
-	if !g.Enabled && t.profile.rules {
+	if !g.Enabled && t.profile.handlesDNS(ip, id.LocalPort) {
+		d.Reason = "xray-dns"
+		// The iOS stub address is not the resolver chosen by the profile.
+		d.Address = ""
+	} else if !g.Enabled && t.profile.rules {
 		// The provider can also route to freedom. A normal response is no
 		// longer proof that the selected proxy carried this flow.
 		d.Reason = "xray-profile"

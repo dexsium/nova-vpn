@@ -169,6 +169,10 @@ type profileRouting struct {
 	rules, dns bool
 }
 
+func (p profileRouting) handlesDNS(ip netip.Addr, port uint16) bool {
+	return p.dns && port == 53 && (ip == novaDNS4 || ip == novaDNS6)
+}
+
 // Read the policy on every flow, not just at tunnel start. Committing a new
 // whitelist cancels the old generation including connections to the resolver.
 func (p profileRouting) context(ctx context.Context, whitelist bool, ip netip.Addr, port uint16) context.Context {
@@ -180,7 +184,7 @@ func (p profileRouting) context(ctx context.Context, whitelist bool, ip netip.Ad
 		// route to freedom must never override an explicit VPN decision.
 		return session.SetForcedOutboundTagToContext(ctx, p.primary)
 	}
-	if p.dns && port == 53 && (ip == novaDNS4 || ip == novaDNS6) {
+	if p.handlesDNS(ip, port) {
 		return session.SetForcedOutboundTagToContext(ctx, "nova-profile-dns")
 	}
 	if p.rules {
