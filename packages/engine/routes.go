@@ -18,6 +18,7 @@ import (
 	xhttp "github.com/xtls/xray-core/common/protocol/http"
 	"github.com/xtls/xray-core/common/protocol/quic"
 	xtls "github.com/xtls/xray-core/common/protocol/tls"
+	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
 	"golang.org/x/net/dns/dnsmessage"
 	"nova.local/engine/internal/policy"
@@ -163,6 +164,35 @@ func choose(r *policy.Rules, ip netip.Addr, name, transport string) decision {
 	return d
 }
 
+type profileRouting struct {
+	primary    string
+	rules, dns bool
+}
+
+// Read the policy on every flow, not just at tunnel start. Committing a new
+// whitelist cancels the old generation including connections to the resolver.
+func (p profileRouting) context(ctx context.Context, whitelist bool, ip netip.Addr, port uint16) context.Context {
+	if p.primary == "" {
+		return ctx
+	}
+	if whitelist {
+		// Direct destinations were already handled outside Xray. A provider
+		// route to freedom must never override an explicit VPN decision.
+		return session.SetForcedOutboundTagToContext(ctx, p.primary)
+	}
+	if p.dns && port == 53 && (ip == novaDNS4 || ip == novaDNS6) {
+		return session.SetForcedOutboundTagToContext(ctx, "nova-profile-dns")
+	}
+	if p.rules && port != 53 {
+		// PacketTunnel supplies an IP. Inspect the domain for routing only,
+		// keeping the original destination when dispatching the connection.
+		ctx = session.ContextWithContent(ctx, &session.Content{SniffingRequest: session.SniffingRequest{
+			Enabled: true, RouteOnly: true, OverrideDestinationForProtocol: []string{"http", "tls", "quic"},
+		}})
+	}
+	return ctx
+}
+
 // Only ordinary packetFlow traffic passes here. The selected outbound's own
 // sockets and the existing diagnostic connection never re-enter this selector.
 func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port uint16, udp bool, d *decision) (net.Conn, error) {
@@ -198,7 +228,7 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 		if t.nova != nil {
 			c, err = t.nova.Dial(ctx, network, dst.NetAddr())
 		} else {
-			c, err = core.Dial(ctx, t.core, dst)
+			c, err = core.Dial(t.profile.context(ctx, g.Enabled, ip, port), t.core, dst)
 		}
 	}
 	d.Stage = "dial"

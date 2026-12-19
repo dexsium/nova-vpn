@@ -103,6 +103,7 @@ func measureProxy(ctx context.Context, options ping.Options, profile []byte) pin
 		Outbounds []struct {
 			Tag                      string
 			Protocol                 string
+			TargetStrategy           string `json:"targetStrategy,omitempty"`
 			Settings, StreamSettings json.RawMessage
 			Mux                      json.RawMessage `json:"mux,omitempty"`
 		}

@@ -683,7 +683,7 @@ struct SourcePrompt:Identifiable {
                     _ = try telegramConfiguration()
                 } else {
                     guard let sub = library.records.first(where: { !$0.revoked && $0.snapshot.nodes.contains(next) }) else {return}
-                    _ = try sub.snapshot.configuration(for:next)
+                    _ = try sub.tunnelConfiguration(for:next)
                 }
                 switching = true
                 log("vpn.session","Начато переключение сервера")
@@ -720,7 +720,7 @@ struct SourcePrompt:Identifiable {
             if node.isTelegram {
                 data = try telegramConfiguration()
             } else {
-                data = try record.snapshot.configuration(for:node)
+                data = try record.tunnelConfiguration(for:node)
             }
             let m = manager ?? NETunnelProviderManager()
             let former = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String
@@ -747,7 +747,7 @@ struct SourcePrompt:Identifiable {
             if let former,UUID(uuidString:former) != nil { try? Vault.remove(former) }
             log("vpn.session",node.isRTC ? "olcRTC · подключение к комнате " + (node.options["provider"] ?? "") : "Запуск расширения")
             guard let session = m.connection as? NETunnelProviderSession else { throw CocoaError(.featureUnsupported) }
-            // Only a locally generated single outbound goes over Apple's per-launch channel.
+            // Only the selected, validated profile goes over Apple's per-launch channel.
             // The persistent VPN profile contains only the opaque ID.
             if session.status == .disconnected || session.status == .invalid {
                 try session.startTunnel(options:["novaID":id,"novaOutbound":data as NSData])
@@ -757,6 +757,24 @@ struct SourcePrompt:Identifiable {
             message = (error as? ImportError)?.errorDescription ?? "iOS не запустила VPN. Разрешите создание профиля и проверьте подпись обоих компонентов."
             log("vpn.session","Ошибка запуска")
         }
+    }
+    func setXrayRules(_ enabled:Bool, for subscriptionID:UUID) {
+        guard !busy,!restoring,!switching,
+              let index = library.records.firstIndex(where:{$0.id == subscriptionID}) else {return}
+        var sub = library.records[index]
+        sub.xrayRulesEnabled = enabled
+        // iOS can start the saved configuration without launching the app.
+        // Replace that copy too, without interrupting an existing tunnel.
+        if let node = sub.snapshot.nodes.first(where:{$0.id == library.installedServer && $0.isXrayJSON}) {
+            if !manualOnly,let config = manager?.protocolConfiguration as? NETunnelProviderProtocol,
+               let id = config.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
+                do {try Vault.put(sub.tunnelConfiguration(for:node),id:id)}
+                catch {message = "Не удалось сохранить правила для автоподключения.";return}
+            }
+            if !idle {message = "Настройки DNS и маршрутизации изменятся при следующем подключении."}
+        }
+        library.records[index] = sub
+        save()
     }
     func removeServer(_ node:Endpoint,from subscriptionID:UUID) async {
         guard !busy,!restoring,!switching,sourcePrompt == nil,

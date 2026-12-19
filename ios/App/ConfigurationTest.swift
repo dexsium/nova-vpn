@@ -29,7 +29,7 @@ struct ConfigurationTest:View {
                 let profile = try await Subscription.load(input)
                 guard let node = profile.snapshot.nodes.first,profile.snapshot.nodes.count == 1 else {throw ImportError.invalid}
                 if let reason = node.restriction {note = reason;return}
-                _ = try profile.snapshot.configuration(for:node)
+                _ = try profile.tunnelConfiguration(for:node)
                 link = ""
                 m.library.records.append(profile)
                 m.save()

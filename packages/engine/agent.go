@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
 	"net"
 	"nova.local/engine/internal/agentlink"
@@ -22,6 +23,9 @@ func (t *Tunnel) Probe(data []byte) []byte {
 		if t.nova != nil {
 			return t.nova.Dial(ctx, network, address)
 		}
-		return core.Dial(t.ctx, t.core, xnet.TCPDestination(xnet.IPAddress(net.ParseIP(host)), 17892))
+		if t.profile.primary != "" {
+			ctx = session.SetForcedOutboundTagToContext(ctx, t.profile.primary)
+		}
+		return core.Dial(ctx, t.core, xnet.TCPDestination(xnet.IPAddress(net.ParseIP(host)), 17892))
 	})
 }

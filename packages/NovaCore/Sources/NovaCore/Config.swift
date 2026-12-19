@@ -1,9 +1,10 @@
 import Foundation
 
 extension Snapshot {
-    public func configuration(for node: Endpoint) throws -> Data {
+    public func configuration(for node: Endpoint, useProfileRules:Bool = true) throws -> Data {
         if let serviceError { throw serviceError }
         guard node.restriction == nil, let secret = credentials[node.id], !secret.isEmpty else { throw ImportError.unsupported }
+        if node.isXrayJSON {return try XrayProfile.render(secret,node:node,useRules:useProfileRules)}
         if node.isRTC {return try RTCService.configuration(node,key:secret)}
         if node.isNovaLink {return try NovaLink.configuration(node,secret:secret)}
         typealias Map = [String:Any]
@@ -97,6 +98,13 @@ public struct Subscription: Codable, Identifiable {
     public var etag, modified, usage: String?
     public var revoked = false
     public var renamed: Bool?
+    /// Missing in existing libraries. Nova's active whitelist always takes priority.
+    public var xrayRulesEnabled: Bool?
+    public var hasXrayRules: Bool { snapshot.nodes.contains { $0.options["xrayRules"] == "1" } }
+
+    public func tunnelConfiguration(for node: Endpoint) throws -> Data {
+        try snapshot.configuration(for:node,useProfileRules:xrayRulesEnabled ?? true)
+    }
     public internal(set) var sentHWID: Bool?
     public internal(set) var hwidLimitActive: Bool?
     public private(set) var deviceLimitReached: Bool?

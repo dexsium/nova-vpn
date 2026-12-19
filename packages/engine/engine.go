@@ -43,6 +43,7 @@ type Tunnel struct {
 	nova       *novalink.Client
 	telegram   *telegram.Client
 	tag        string
+	profile    profileRouting
 	link       *channel.Endpoint
 	stack      *stack.Stack
 	once       sync.Once
@@ -56,7 +57,11 @@ func Start(config []byte) (*Tunnel, error) {
 		debug.SetGCPercent(40)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	var envelope struct{ NovaLink, Telegram json.RawMessage }
+	var envelope struct {
+		NovaLink, Telegram json.RawMessage
+		Routing, DNS       json.RawMessage
+		Outbounds          []struct{ Tag string }
+	}
 	if json.Unmarshal(config, &envelope) != nil {
 		cancel()
 		return nil, errors.New("bad engine configuration")
@@ -110,6 +115,9 @@ func Start(config []byte) (*Tunnel, error) {
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}})
 	link := channel.New(256, 1280, "")
 	t := &Tunnel{networkDNS: readNetworkDNS(), ctx: ctx, cancel: cancel, core: instance, nova: nova, tag: profile.Tag, stack: s, link: link}
+	if instance != nil && (envelope.Routing != nil || envelope.DNS != nil) && len(envelope.Outbounds) > 0 {
+		t.profile = profileRouting{primary: envelope.Outbounds[0].Tag, rules: envelope.Routing != nil, dns: envelope.DNS != nil}
+	}
 	t.telegram = free
 	if s.CreateNIC(1, link) != nil || s.SetSpoofing(1, true) != nil || s.SetPromiscuousMode(1, true) != nil {
 		t.Stop()

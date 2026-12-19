@@ -81,7 +81,7 @@ struct ServerPing {
                 data = await withTaskCancellationHandler(operation: {
                     await Task.detached(priority: .userInitiated) { () -> Data? in
                         // Build only the selected outbound, off the UI thread.
-                        let profile = node.isTelegram ? telegramProfile : (try? snapshot?.configuration(for: node))
+                        let profile = node.isTelegram ? telegramProfile : (try? snapshot?.configuration(for:node,useProfileRules:false))
                         guard !proxy || profile != nil else { return nil }
                         return handle.measure(request, profile: profile)
                     }.value

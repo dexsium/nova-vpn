@@ -221,6 +221,12 @@ extension Servers {
                 Toggle(isOn:$favorite) {Label("Только избранные",systemImage:"star")}
             }
             Button {info = sub} label:{Label("О подписке и пинге",systemImage:"info.circle")}
+            if sub.hasXrayRules {
+                Toggle(isOn:Binding(get:{sub.xrayRulesEnabled ?? true},
+                                    set:{m.setXrayRules($0,for:sub.id)})) {
+                    Label("DNS и правила из JSON",systemImage:"arrow.triangle.branch")
+                }.disabled(m.busy || m.restoring || m.switching)
+            }
             Divider()
             if sub.source != nil {
                 Button {refresh(sub)} label:{
@@ -297,6 +303,12 @@ private struct SubscriptionInfo:View {
                         if sub.hwidLimitActive == true {
                             Label("На сервере включён лимит устройств",systemImage:"checkmark.shield")
                         }
+                    }
+                }
+                if sub.hasXrayRules {
+                    Section("Маршрутизация Xray") {
+                        Text("Если белый список Nova включён, действуют его правила. Если он выключен, настройка «DNS и правила из JSON» позволяет провайдеру выбирать DNS и направлять часть трафика напрямую или блокировать её.")
+                        Text("Изменить настройку можно в меню подписки. Для пинга через прокси используется только выбранный сервер.")
                     }
                 }
                 Section("Пинг") {

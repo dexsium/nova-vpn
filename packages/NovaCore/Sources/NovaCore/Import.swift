@@ -143,28 +143,36 @@ public enum SubscriptionParser {
         if s.hasPrefix("{") || s.hasPrefix("[") {
             try checkDepth(s)
             let json = try JSONSerialization.jsonObject(with: Data(s.utf8))
-            let configs = json as? [Map] ?? (json as? Map).map { [$0] } ?? []
-            for item in configs {
-                for out in item["outbounds"] as? [Map] ?? [item] {
+            let configs = json as? [Any] ?? [json]
+            guard configs.count <= 2000 else {throw ImportError.limit}
+            var xrayFailure:ImportError?
+            for config in configs {
+                guard let item = config as? Map else {result.skipped += 1;continue}
+                let outputs = item["outbounds"] as? [Map] ?? [item]
+                if outputs.contains(where:{$0["protocol"] != nil}) {
+                    do {
+                        count += 1
+                        guard count <= 2000 else {throw ImportError.limit}
+                        let (node,profile) = try XrayProfile.parse(item,outputs:outputs)
+                        result.nodes.append(node)
+                        result.credentials[node.id] = profile
+                    } catch ImportError.limit {throw ImportError.limit}
+                    catch {
+                        xrayFailure = (error as? ImportError) ?? .invalid
+                        result.skipped += 1
+                    }
+                    continue
+                }
+                for out in outputs {
                     if out["server"] != nil {
                         var node = out
                         node["name"] = out["tag"] ?? out["name"] ?? item["remarks"]
                         node["port"] = out["server_port"] ?? out["port"]
                         try add(node, complex:true)
-                    } else if let settings = out["settings"] as? Map {
-                        let stream = out["streamSettings"] as? Map ?? [:]
-                        for peer in settings["vnext"] as? [Map] ?? settings["servers"] as? [Map] ?? [] {
-                            for user in peer["users"] as? [Map] ?? [peer] {
-                                var node = user
-                                node["server"] = peer["address"]; node["port"] = peer["port"]
-                                node["name"] = item["remarks"] ?? out["tag"]; node["type"] = out["protocol"]
-                                node["security"] = stream["security"]; node["network"] = stream["network"]
-                                try add(node, complex:true)
-                            }
-                        }
                     }
                 }
             }
+            if result.nodes.isEmpty, let xrayFailure {throw xrayFailure}
         } else if s.contains("proxies:") && !s.lowercased().hasPrefix("vless://") {
             guard !s.contains("!"), !s.contains("&"), !s.contains("*"), !s.contains("<<:") else { throw ImportError.unsupported }
             try checkDepth(s)
