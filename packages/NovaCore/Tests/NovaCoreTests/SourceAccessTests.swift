@@ -134,7 +134,7 @@ final class SourceAccessTests:XCTestCase {
             XCTAssertFalse(issue.suggestion?.contains(source.absoluteString) ?? false)
         }
         XCTAssertEqual(SubscriptionAddFailure(error:ImportError.deviceLimit).reason,ImportError.deviceLimit.errorDescription)
-        XCTAssertEqual(SubscriptionAddFailure(error:ImportError.http(503)).reason,"HTTP 503")
+        XCTAssertEqual(SubscriptionAddFailure(error:ImportError.http(503)).reason,"Ошибка HTTP 503")
     }
 
     func testLegacySubscriptionAndValidators() async throws {
