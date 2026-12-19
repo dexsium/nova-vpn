@@ -41,6 +41,7 @@ struct SourcePrompt:Identifiable {
     var shopKey:String? = nil
     var reveal = false
     var restoreDeleted = false
+    var adding = false
 }
 
 @MainActor final class Model: ObservableObject {
@@ -52,6 +53,7 @@ struct SourcePrompt:Identifiable {
         case refreshing(UUID)
     }
     @Published private(set) var subscriptionActivity: SubscriptionActivity?
+    @Published var subscriptionAddFailure:SubscriptionAddFailure?
     @Published var message:String?
     @Published var bytes:[UInt64] = [0,0]
     @Published var speed:[UInt64] = [0,0]
@@ -171,21 +173,25 @@ struct SourcePrompt:Identifiable {
     @Published var sourcePrompt:SourcePrompt?
     @Published var revealSubscription:UUID?
     var access:SourceAccess { library.sourceAccess ?? SourceAccess() }
-    func askForID(_ url:URL, shopKey:String? = nil, reveal:Bool = false, restoreDeleted:Bool = false) {
-        guard let origin = SourceAccess.origin(url) else { message = ImportError.invalid.errorDescription;return }
-        guard !sessionOnly else { message = "Для постоянного ID нужен доступ к защищённому хранилищу. Разблокируйте iPhone и повторите запуск.";return }
-        sourcePrompt = SourcePrompt(url:url,origin:origin,shopKey:shopKey,reveal:reveal,restoreDeleted:restoreDeleted)
+    private func subscriptionProblem(_ reason:String, adding:Bool) {
+        if adding {subscriptionAddFailure = SubscriptionAddFailure(reason)}
+        else {message = reason}
+    }
+    func askForID(_ url:URL, shopKey:String? = nil, reveal:Bool = false, restoreDeleted:Bool = false, adding:Bool = false) {
+        guard let origin = SourceAccess.origin(url) else {subscriptionProblem("Некорректная ссылка подписки.",adding:adding);return}
+        guard !sessionOnly else {subscriptionProblem("Для постоянного ID нужен доступ к защищённому хранилищу. Разблокируйте iPhone и повторите запуск.",adding:adding);return}
+        sourcePrompt = SourcePrompt(url:url,origin:origin,shopKey:shopKey,reveal:reveal,restoreDeleted:restoreDeleted,adding:adding)
     }
     func approve(_ prompt:SourcePrompt) async {
         guard !busy,!sessionOnly,SourceAccess.origin(prompt.url) == prompt.origin else {return}
         var updated = access
         updated.authorize(prompt.url)
-        guard persistAccess(updated) else {return}
-        await load(prompt.url.absoluteString,shopKey:prompt.shopKey,reveal:prompt.reveal,restoreDeleted:prompt.restoreDeleted)
+        guard persistAccess(updated,adding:prompt.adding) else {return}
+        await load(prompt.url.absoluteString,shopKey:prompt.shopKey,reveal:prompt.reveal,restoreDeleted:prompt.restoreDeleted,adding:prompt.adding)
     }
-    private func persistAccess(_ updated:SourceAccess) -> Bool {
+    private func persistAccess(_ updated:SourceAccess,adding:Bool) -> Bool {
         guard !sessionOnly else {
-            message = "Для сохранения ID устройства разблокируйте iPhone и перезапустите Nova."
+            subscriptionProblem("Для сохранения ID устройства разблокируйте iPhone и перезапустите Nova.",adding:adding)
             return false
         }
         // Persist before the request so a timeout or crash cannot register a second identity.
@@ -194,7 +200,7 @@ struct SourcePrompt:Identifiable {
         save()
         guard !sessionOnly else {
             library.sourceAccess = earlier
-            message = "Не удалось сохранить ID. Он не отправлен."
+            subscriptionProblem("Не удалось сохранить ID. Он не отправлен.",adding:adding)
             return false
         }
         return true
@@ -571,7 +577,7 @@ struct SourcePrompt:Identifiable {
         }
     }
     func load(_ input:String, replacing previous:Subscription? = nil,shopKey:String? = nil,
-              reveal:Bool = false,restoreDeleted:Bool = false) async {
+              reveal:Bool = false,restoreDeleted:Bool = false,adding:Bool = false) async {
         guard !busy,!restoring,sourcePrompt == nil else { return }
         stopChecking()
         busy = true
@@ -587,15 +593,19 @@ struct SourcePrompt:Identifiable {
         let old = previous ?? source.flatMap { url in library.records.first { $0.source == url } }
             ?? library.records.first { $0.id == boundID }
         subscriptionActivity = old.map { SubscriptionActivity.refreshing($0.id) } ?? .adding
+        @MainActor func report(_ error:Error) {
+            if adding {subscriptionAddFailure = SubscriptionAddFailure(error:error)}
+            else {message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."}
+        }
         do {
             if old != nil && !idle && status != .connected {
-                message = "Дождитесь завершения переключения VPN."
+                subscriptionProblem("Дождитесь завершения переключения VPN.",adding:adding)
                 return
             }
             if let source {
                 var policy = access
                 if try policy.prepareForDownload(source) {
-                    guard persistAccess(policy) else {return}
+                    guard persistAccess(policy,adding:adding) else {return}
                 }
             }
             let requestRecord = restoreDeleted ? old?.restoringDeletedServers() : old
@@ -642,20 +652,20 @@ struct SourcePrompt:Identifiable {
                let index = library.records.firstIndex(where:{$0.id == old.id}) {
                 library.records[index].markDeviceLimitReached()
             }
-            message = ImportError.deviceLimit.errorDescription
+            report(ImportError.deviceLimit)
             log("subscription","Достигнут лимит устройств",start,network:importPath,state:"failed")
         } catch ImportError.appNotSupported {
-            message = ImportError.appNotSupported.errorDescription
+            report(ImportError.appNotSupported)
             log("subscription","Провайдер сообщил, что приложение не поддерживается",start,network:importPath,state:"failed")
         } catch ImportError.deviceRequired {
             log("subscription","Провайдер требует ID установки",start,network:importPath)
-            guard let source else {message = ImportError.deviceRequired.errorDescription;return}
+            guard let source else {report(ImportError.deviceRequired);return}
             if access.allowed(source) {
-                message = "ID отправлен, но провайдер не принял его. Уточните у провайдера поддержку заголовка x-hwid."
-            } else {askForID(source,shopKey:shopKey,reveal:reveal,restoreDeleted:restoreDeleted)}
+                subscriptionProblem("ID отправлен, но провайдер не принял его. Уточните у провайдера поддержку заголовка x-hwid.",adding:adding)
+            } else {askForID(source,shopKey:shopKey,reveal:reveal,restoreDeleted:restoreDeleted,adding:adding)}
         } catch {
             if case ImportError.expired = error, let i = library.records.firstIndex(where:{$0.id == old?.id}) { library.records[i].revoked = true }
-            message = (error as? ImportError)?.errorDescription ?? "Не удалось обновить подписку. Проверьте адрес и соединение."
+            report(error)
             log("subscription","Ошибка импорта",start,network:importPath)
         }
     }

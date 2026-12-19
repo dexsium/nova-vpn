@@ -88,6 +88,7 @@ struct Root: View {
                 }
                 .background(Color.novaInk.ignoresSafeArea())
                 .modifier(CellularDetailsOverlay(indicator: m.cellularIndicator))
+                .modifier(SubscriptionAddOverlay(failure:$m.subscriptionAddFailure))
                 .task(id:reminderPlan) {
                     if let reminderPlan {await alerts.sync(reminderPlan)}
                 }
@@ -214,8 +215,12 @@ struct Servers:View {
     @State var rename:UUID?
     @State var title = ""
     @State var work:Task<Void,Never>?
-    @State private var pendingInput:String?
-    func load(_ text:String) { pendingInput = text;add = false }
+    private enum PendingInput {
+        case content(String)
+        case fileError
+    }
+    @State private var pendingInput:PendingInput?
+    func load(_ text:String) { pendingInput = .content(text);add = false }
     @MainActor func runSubscriptionWork(_ operation: @escaping @MainActor () async -> Void) {
         guard work == nil else { return }
         work = Task { @MainActor in
@@ -224,11 +229,15 @@ struct Servers:View {
         }
     }
     private func finishAdding() {
-        // A legacy permission prompt must wait for the import sheet to close.
+        // Wait for dismissal so the result is visible above the server list.
         input = ""
-        if let text = pendingInput {
-            pendingInput = nil
-            runSubscriptionWork {await m.load(text)}
+        guard let pending = pendingInput else {return}
+        pendingInput = nil
+        switch pending {
+        case .content(let text):
+            runSubscriptionWork {await m.load(text,adding:true)}
+        case .fileError:
+            m.subscriptionAddFailure = .unreadableFile
         }
     }
     var body:some View {
@@ -255,7 +264,12 @@ struct Servers:View {
                             let data = try f.read(upToCount:SubscriptionParser.limit+1) ?? Data()
                             guard data.count <= SubscriptionParser.limit, let text = String(data:data,encoding:.utf8) else {throw ImportError.invalid}
                             load(text)
-                        } catch {add = false;m.message = "Файл недоступен или слишком большой."}
+                        } catch let error as CocoaError where error.code == .userCancelled {
+                            return
+                        } catch {
+                            pendingInput = .fileError
+                            add = false
+                        }
                     }
                 }
                 .presentationDragIndicator(.hidden)

@@ -114,8 +114,27 @@ final class SourceAccessTests:XCTestCase {
             do {
                 _ = try await Subscription.load(body,previous:good)
                 XCTFail("A provider notice must not replace a working subscription")
-            } catch ImportError.appNotSupported {}
+            } catch ImportError.appNotSupported {
+                let issue = SubscriptionAddFailure(error:ImportError.appNotSupported)
+                XCTAssertEqual(issue.reason,"Поставщик подписки не предоставил список серверов.")
+                XCTAssertEqual(issue.suggestion,"Запросите у него универсальную ссылку на список серверов VLESS.")
+            }
         }
+    }
+
+    func testAddingShowsSpecificFailuresWithoutExposingTheSource() {
+        let network = URLError(.timedOut,userInfo:[NSURLErrorFailingURLStringErrorKey:source.absoluteString])
+        let timeout = SubscriptionAddFailure(error:network)
+        XCTAssertTrue(timeout.reason.contains("вовремя"))
+        for error in [network as Error, ImportError.deviceLimit, ImportError.invalid,
+                      ImportError.unsupported, ImportError.http(503), ImportError.deviceRequired] {
+            let issue = SubscriptionAddFailure(error:error)
+            XCTAssertNotEqual(issue,.providerNotice)
+            XCTAssertFalse(issue.reason.contains(source.absoluteString))
+            XCTAssertFalse(issue.suggestion?.contains(source.absoluteString) ?? false)
+        }
+        XCTAssertEqual(SubscriptionAddFailure(error:ImportError.deviceLimit).reason,ImportError.deviceLimit.errorDescription)
+        XCTAssertEqual(SubscriptionAddFailure(error:ImportError.http(503)).reason,"HTTP 503")
     }
 
     func testLegacySubscriptionAndValidators() async throws {

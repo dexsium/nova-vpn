@@ -13,7 +13,9 @@ public enum ImportError: LocalizedError {
         case .redirect: return "Перенаправление остановлено. Проверьте новый адрес."
         case .http(let code): return "Ошибка HTTP \(code)"
         case .unsupported: return "Формат или параметры не поддерживаются."
-        case .appNotSupported: return "Провайдер не выдал серверы для Nova VPN. Запросите у него универсальную ссылку на список серверов VLESS."
+        case .appNotSupported:
+            let notice = SubscriptionAddFailure.providerNotice
+            return [notice.reason,notice.suggestion].compactMap { $0 }.joined(separator:" ")
         case .deviceRequired: return "Провайдер требует ID установки (HWID). Для получения серверов обновите подписку по исходной HTTPS-ссылке."
         case .deviceLimit: return "Достигнут лимит устройств подписки. Управление устройствами доступно у провайдера."
         }
