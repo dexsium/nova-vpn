@@ -98,6 +98,8 @@ public struct Subscription: Codable, Identifiable {
     public var etag, modified, usage: String?
     public var revoked = false
     public var renamed: Bool?
+    // Remember the negotiated format per subscription, never per provider.
+    var xrayCompatibility: Bool?
     /// Missing in existing libraries. Nova's active whitelist always takes priority.
     public var xrayRulesEnabled: Bool?
     public var hasXrayRules: Bool { snapshot.nodes.contains { $0.options["xrayRules"] == "1" } }
@@ -130,51 +132,77 @@ public struct Subscription: Codable, Identifiable {
         return response.value(forHTTPHeaderField:"x-hwid-active") == nil ? nil : enabled("x-hwid-active")
     }
 
+    private static func download(_ request:URLRequest) async throws -> (Data,HTTPURLResponse) {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 35
+        let session = URLSession(configuration:config)
+        defer { session.invalidateAndCancel() }
+        let (bytes,response) = try await session.bytes(for:request,delegate:NoRedirect())
+        guard let http = response as? HTTPURLResponse else {throw ImportError.invalid}
+        guard http.statusCode == 200 else {return (Data(),http)}
+        try validate(http)
+        guard response.expectedContentLength <= SubscriptionParser.limit else {throw ImportError.limit}
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < SubscriptionParser.limit else {throw ImportError.limit}
+            data.append(byte)
+        }
+        return (data,http)
+    }
+
     public static func load(_ input:String, previous:Subscription? = nil, access:SourceAccess = SourceAccess()) async throws -> Subscription {
+        try await load(input,previous:previous,access:access,fetch:download)
+    }
+
+    static func load(_ input:String, previous:Subscription?, access:SourceAccess,
+                     fetch:(URLRequest) async throws -> (Data,HTTPURLResponse)) async throws -> Subscription {
         let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
         var record = previous ?? Subscription(title:"Подписка",snapshot:Snapshot())
-        let body: Data
+        let parsed: Snapshot
         var titleHeader:String?
         if text.lowercased().hasPrefix("https://") {
             guard let url = URL(string:text), url.host != nil, url.user == nil, url.password == nil, url.fragment == nil else { throw ImportError.invalid }
-            let req = try access.request(for:url,previous:previous)
-            let config = URLSessionConfiguration.ephemeral
-            config.httpShouldSetCookies = false
-            config.urlCredentialStorage = nil
-            config.timeoutIntervalForResource = 35
-            let session = URLSession(configuration:config)
-            defer { session.invalidateAndCancel() }
-            let (bytes,response) = try await session.bytes(for:req,delegate:NoRedirect())
-            guard let http = response as? HTTPURLResponse else { throw ImportError.invalid }
-            let limitActive = try validate(http)
-            switch http.statusCode {
-            case 200: record.hwidLimitActive = limitActive
-            case 304 where req.value(forHTTPHeaderField:"If-None-Match") != nil || req.value(forHTTPHeaderField:"If-Modified-Since") != nil:
-                if let limitActive {record.hwidLimitActive = limitActive}
-                if let info = http.value(forHTTPHeaderField:"subscription-userinfo") {
-                    record.usage = info
+            var compatible = previous?.source == url && previous?.xrayCompatibility == true
+            while true {
+                try Task.checkCancellation()
+                let req = try access.request(for:url,previous:previous,xrayCompatibility:compatible)
+                let (body,http) = try await fetch(req)
+                try Task.checkCancellation()
+                let limitActive = try validate(http)
+                switch http.statusCode {
+                case 200: break
+                case 304 where req.value(forHTTPHeaderField:"If-None-Match") != nil || req.value(forHTTPHeaderField:"If-Modified-Since") != nil:
+                    if let limitActive {record.hwidLimitActive = limitActive}
+                    if let info = http.value(forHTTPHeaderField:"subscription-userinfo") {record.usage = info}
+                    return record
+                case 300...399: throw ImportError.redirect
+                case 401,403: throw ImportError.denied
+                case 410: throw ImportError.expired
+                default: throw ImportError.http(http.statusCode)
                 }
-                return record
-            case 300...399: throw ImportError.redirect
-            case 401,403: throw ImportError.denied
-            case 410: throw ImportError.expired
-            default: throw ImportError.http(http.statusCode)
+                let candidate = try SubscriptionParser.parse(body,previous:previous?.snapshot)
+                // Retry only the explicit format notice in a successful response.
+                // Never retry authorization, device limits or malformed content.
+                if !compatible,case .appNotSupported? = candidate.serviceError {
+                    compatible = true
+                    continue
+                }
+                parsed = candidate
+                record.xrayCompatibility = compatible
+                record.hwidLimitActive = limitActive
+                record.source = url
+                record.sentHWID = req.value(forHTTPHeaderField:"x-hwid") != nil
+                record.etag = http.value(forHTTPHeaderField:"ETag")
+                record.modified = http.value(forHTTPHeaderField:"Last-Modified")
+                record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
+                titleHeader = SubscriptionParser.title(http.value(forHTTPHeaderField:"profile-title"))
+                break
             }
-            guard response.expectedContentLength <= SubscriptionParser.limit else { throw ImportError.limit }
-            var data = Data()
-            for try await byte in bytes {
-                guard data.count < SubscriptionParser.limit else { throw ImportError.limit }
-                data.append(byte)
-            }
-            body = data
-            record.source = url
-            record.sentHWID = req.value(forHTTPHeaderField:"x-hwid") != nil
-            record.etag = http.value(forHTTPHeaderField:"ETag")
-            record.modified = http.value(forHTTPHeaderField:"Last-Modified")
-            record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
-            titleHeader = SubscriptionParser.title(http.value(forHTTPHeaderField:"profile-title"))
-        } else { body = Data(text.utf8) }
-        let parsed = try SubscriptionParser.parse(body, previous: previous?.snapshot)
+        } else {
+            parsed = try SubscriptionParser.parse(Data(text.utf8),previous:previous?.snapshot)
+        }
         if let serviceError = parsed.serviceError { throw serviceError }
         if record.renamed != true {
             record.title = titleHeader ?? parsed.profileTitle ?? previous?.title ?? record.source?.host ?? parsed.nodes.first?.name ?? "Подписка"

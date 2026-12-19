@@ -56,14 +56,18 @@ public struct SourceAccess: Codable {
         grants[origin]?.enabled = false
     }
 
-    func request(for url:URL, previous:Subscription?) throws -> URLRequest {
+    func request(for url:URL, previous:Subscription?, xrayCompatibility:Bool = false) throws -> URLRequest {
         guard let origin = Self.origin(url) else {throw ImportError.invalid}
         // Reject anonymous downloads before any HTTP request, including legacy disabled grants.
         guard let grant = grants[origin], grant.enabled else {throw ImportError.deviceRequired}
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:20)
         let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
-        let client = version.map { "NovaVPN/\($0) (iOS)" } ?? "NovaVPN (iOS)"
-        request.setValue(client,forHTTPHeaderField:"User-Agent")
+        let client = version.map { "NovaVPN/\($0)" } ?? "NovaVPN"
+        // The provider selects the representation by User-Agent. Identify Nova
+        // on both requests and only advertise the format we can actually load.
+        let platform = xrayCompatibility ? "(iOS; compatible with INCY Xray JSON)" : "(iOS)"
+        request.setValue("\(client) \(platform)",forHTTPHeaderField:"User-Agent")
+        if xrayCompatibility {request.setValue("*/*",forHTTPHeaderField:"Accept")}
         request.setValue(grant.id.uuidString,forHTTPHeaderField:"x-hwid")
         request.setValue("iOS",forHTTPHeaderField:"x-device-os")
         request.setValue("iPhone",forHTTPHeaderField:"x-device-model")
@@ -73,8 +77,9 @@ public struct SourceAccess: Codable {
         request.setValue(systemVersion,forHTTPHeaderField:"x-ver-os")
         #endif
         // Legacy JSON previews discarded the original stream and credentials.
-        // A 304 would leave those rows unusable after upgrading the importer.
+        // Never reuse a validator for another representation of the same URL.
         if let previous,previous.source == url,previous.snapshot.serviceError == nil,
+           (previous.xrayCompatibility ?? false) == xrayCompatibility,
            !previous.revoked, previous.sentHWID == true,
            !previous.snapshot.nodes.contains(where:{$0.restriction == "Только просмотр конфигурации"}) {
             request.setValue(previous.etag,forHTTPHeaderField:"If-None-Match")

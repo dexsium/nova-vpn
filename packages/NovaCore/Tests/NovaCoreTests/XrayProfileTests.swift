@@ -49,10 +49,106 @@ final class XrayProfileTests:XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? Map)
     }
 
-    func testSeventeenProfilesRoundTrip() async throws {
-        let profiles = (0..<17).map { i in
+    private var profiles:[Map] {
+        (0..<17).map { i in
             profile(i < 7 ? vless("reality") : (i < 13 ? vless() : hysteria()),"Node \(i)")
         }
+    }
+
+    private var notice:Data {
+        Data("vless://\(testID)@127.0.0.1:1?security=none#Приложение+не+поддерживается".utf8).base64EncodedData()
+    }
+
+    private func response(_ request:URLRequest,_ status:Int,_ headers:[String:String] = [:]) throws -> HTTPURLResponse {
+        try XCTUnwrap(HTTPURLResponse(url:try XCTUnwrap(request.url),statusCode:status,httpVersion:nil,headerFields:headers))
+    }
+
+    func testFormatNoticeNegotiatesOnceAndRefreshRemembersOnlyThisURL() async throws {
+        let url = try XCTUnwrap(URL(string:"https://source.test/one"))
+        var access = SourceAccess()
+        access.authorize(url)
+        var old = try await Subscription.load(try encoded(profile(vless())))
+        old.source = url
+        old.etag = "before"
+        old.modified = "yesterday"
+        old.sentHWID = true
+        let data = Data(try encoded(profiles).utf8)
+        var requests:[URLRequest] = []
+        let record = try await Subscription.load(url.absoluteString,previous:old,access:access) { req in
+            requests.append(req)
+            if requests.count == 1 {
+                return (self.notice,try self.response(req,200,["profile-title":"Ignored","ETag":"notice"]))
+            }
+            return (data,try self.response(req,200,["profile-title":"Imported","ETag":"after","subscription-userinfo":"total=300"]))
+        }
+        XCTAssertEqual(requests.count,2)
+        let initial = try XCTUnwrap(requests.first)
+        let second = try XCTUnwrap(requests.last)
+        let native = try XCTUnwrap(initial.value(forHTTPHeaderField:"User-Agent"))
+        XCTAssertTrue(native.hasPrefix("NovaVPN") && native.hasSuffix(" (iOS)"))
+        XCTAssertEqual(second.value(forHTTPHeaderField:"User-Agent"),
+                       native.replacingOccurrences(of:"(iOS)",with:"(iOS; compatible with INCY Xray JSON)"))
+        XCTAssertEqual(initial.url,url)
+        XCTAssertEqual(second.url,url)
+        let hwid = try XCTUnwrap(initial.value(forHTTPHeaderField:"x-hwid"))
+        XCTAssertEqual(second.value(forHTTPHeaderField:"x-hwid"),hwid)
+        XCTAssertEqual(initial.value(forHTTPHeaderField:"If-None-Match"),"before")
+        XCTAssertNil(second.value(forHTTPHeaderField:"If-None-Match"))
+        XCTAssertNil(second.value(forHTTPHeaderField:"If-Modified-Since"))
+        XCTAssertEqual(record.title,"Imported")
+        XCTAssertEqual(record.usage,"total=300")
+        XCTAssertEqual(record.snapshot.nodes.count,17)
+        XCTAssertEqual(record.snapshot.skipped,0)
+        for node in record.snapshot.nodes { _ = try record.tunnelConfiguration(for:node) }
+
+        let saved = try JSONDecoder().decode(Subscription.self,from:JSONEncoder().encode(record))
+        requests.removeAll()
+        let updated = try await Subscription.load(url.absoluteString,previous:saved,access:access) { req in
+            requests.append(req)
+            XCTAssertEqual(req.value(forHTTPHeaderField:"User-Agent"),second.value(forHTTPHeaderField:"User-Agent"))
+            XCTAssertEqual(req.value(forHTTPHeaderField:"x-hwid"),hwid)
+            XCTAssertEqual(req.value(forHTTPHeaderField:"If-None-Match"),"after")
+            return (Data(),try self.response(req,304))
+        }
+        XCTAssertEqual(requests.count,1)
+        XCTAssertEqual(updated.snapshot.nodes,record.snapshot.nodes)
+        let other = try await Subscription.load("https://source.test/two",previous:updated,access:access) { req in
+            XCTAssertEqual(req.value(forHTTPHeaderField:"User-Agent"),native)
+            XCTAssertNil(req.value(forHTTPHeaderField:"If-None-Match"))
+            return (data,try self.response(req,200))
+        }
+        XCTAssertEqual(other.xrayCompatibility,false)
+    }
+
+    func testFormatNegotiationStopsOnSecondNoticeAndNeverRetriesAccessErrors() async throws {
+        let url = try XCTUnwrap(URL(string:"https://source.test/list"))
+        var access = SourceAccess()
+        access.authorize(url)
+        let cases:[(Int,[String:String],Int)] = [
+            (200,[:],2),(200,["x-hwid-max-devices-reached":"true"],1),
+            (200,["x-hwid-not-supported":"true"],1),(302,[:],1),
+            (401,[:],1),(403,[:],1),(404,[:],1),(410,[:],1),(429,[:],1),(503,[:],1)
+        ]
+        for (status,headers,expected) in cases {
+            var requests = 0
+            do {
+                _ = try await Subscription.load(url.absoluteString,previous:nil,access:access) { req in
+                    requests += 1
+                    guard requests <= expected else {throw ImportError.invalid}
+                    return (self.notice,try self.response(req,status,headers))
+                }
+                XCTFail("Unexpected success")
+            } catch let error as ImportError {
+                if expected == 2,case .appNotSupported = error {
+                    XCTAssertEqual(requests,2)
+                } else {XCTAssertEqual(expected,1)}
+            }
+            XCTAssertEqual(requests,expected)
+        }
+    }
+
+    func testSeventeenProfilesRoundTrip() async throws {
+        let profiles = self.profiles
         let record = try await Subscription.load(try encoded(profiles))
         let saved = try JSONEncoder().encode(record)
         let copy = try JSONDecoder().decode(Subscription.self,from:saved)
