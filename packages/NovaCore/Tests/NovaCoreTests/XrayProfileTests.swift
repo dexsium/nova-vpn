@@ -11,7 +11,7 @@ final class XrayProfileTests:XCTestCase {
         var stream:Map = ["security":security]
         if security == "reality" {
             stream["network"] = "tcp"
-            stream["realitySettings"] = ["serverName":"target.test","shortId":"0123","publicKey":"fixture","fingerprint":"chrome"]
+            stream["realitySettings"] = ["serverName":"target.test","shortId":"0123","publicKey":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE","fingerprint":"chrome"]
             stream["tcpSettings"] = ["header":["type":"none"]]
         } else {
             stream["network"] = "ws"
@@ -30,12 +30,12 @@ final class XrayProfileTests:XCTestCase {
     }
 
     private func profile(_ out:Map,_ name:String = "Sample") -> Map {
-        let rules:[Map] = [["type":"field","outboundTag":"direct","domain":["full:direct.test"]],
+        let rules:[Map] = [["type":"field","outboundTag":"direct","domain":["full:direct.test"],"inboundTag":["local","dns-client"]],
                            ["type":"field","outboundTag":"deny","port":"25"],
                            ["type":"field","outboundTag":"proxy","network":"tcp,udp"]]
         return ["remarks":name,
                 "log":["access":"unwanted.log"],"api":["tag":"unwanted"],
-                "inbounds":[["protocol":"socks","port":1080] as Map],
+                "inbounds":[["protocol":"socks","port":1080,"tag":"local"] as Map],
                 "dns":["servers":["192.0.2.53"],"queryStrategy":"UseIPv4"] as Map,
                 "routing":["domainStrategy":"AsIs","rules":rules] as Map,
                 "outbounds":[out,["protocol":"freedom","tag":"direct"],["protocol":"blackhole","tag":"deny"]]]
@@ -72,6 +72,7 @@ final class XrayProfileTests:XCTestCase {
             XCTAssertNotNil(config["dns"])
             let routing = try XCTUnwrap(config["routing"] as? Map)
             let rules = try XCTUnwrap(routing["rules"] as? [Map])
+            XCTAssertEqual(rules.first?["inboundTag"] as? [String],["dns-client","nova-packets"])
             XCTAssertEqual(rules.compactMap{$0["outboundTag"] as? String},["direct","deny",node.outboundTag])
             let outs = try XCTUnwrap(config["outbounds"] as? [Map])
             XCTAssertEqual(outs.compactMap{$0["tag"] as? String},[node.outboundTag,"direct","deny","nova-profile-dns"])
@@ -123,5 +124,20 @@ final class XrayProfileTests:XCTestCase {
         let mixed = try await Subscription.load(try encoded(bad + [profile(hysteria())]))
         XCTAssertEqual(mixed.snapshot.nodes.count,1)
         XCTAssertEqual(mixed.snapshot.skipped,bad.count)
+    }
+
+    func testLegacyPreviewRefreshBypassesValidators() throws {
+        let url = try XCTUnwrap(URL(string:"https://source.test/update"))
+        var access = SourceAccess()
+        access.authorize(url)
+        let legacy = Endpoint(name:"Old",host:"edge.test",kind:"vless",transport:"ws",security:"tls",
+                              port:443,options:[:],authRef:UUID(),restriction:"Только просмотр конфигурации")
+        var previous = Subscription(title:"Old",source:url,snapshot:Snapshot(nodes:[legacy]))
+        previous.sentHWID = true
+        previous.etag = "preview"
+        previous.modified = "before"
+        let request = try access.request(for:url,previous:previous)
+        XCTAssertNil(request.value(forHTTPHeaderField:"If-None-Match"))
+        XCTAssertNil(request.value(forHTTPHeaderField:"If-Modified-Since"))
     }
 }

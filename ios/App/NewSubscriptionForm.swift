@@ -44,7 +44,7 @@ struct NewSubscriptionForm: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    heading("Ссылка подписки или узла")
+                    heading("Ссылка подписки, узла или Xray JSON")
                     linkField.padding(.top, 10)
                     addButton.padding(.top, 18)
                     HStack(alignment: .top, spacing: 16) {
@@ -101,7 +101,7 @@ struct NewSubscriptionForm: View {
                     .font(.system(size: 18)).foregroundStyle(accent)
                     .frame(width: 45, height: 44).accessibilityHidden(true)
                 Rectangle().fill(muted.opacity(0.28)).frame(width: 0.7, height: 22)
-                TextField("Ссылка подписки или узла", text: $input,
+                TextField("Ссылка подписки, узла или Xray JSON", text: $input,
                           prompt: Text("https://… или olcrtc://…").foregroundColor(.white.opacity(0.41)),
                           axis: .vertical)
                     .font(.subheadline).textFieldStyle(.plain)

@@ -17,9 +17,10 @@ struct ConfigurationTest:View {
     }
     private func add() {
         let input = link.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard input.hasPrefix("olcrtc://") || !input.contains(where:{$0.isWhitespace}),
-              ["olcrtc://","vless://","vmess://","trojan://","ss://","hy2://","hysteria2://"].contains(where:{input.hasPrefix($0)}) else {
-            note = "Вставьте одну ссылку VPN-конфигурации."
+        let singleLink = !input.contains(where:{$0.isWhitespace}) &&
+            ["vless://","vmess://","trojan://","ss://","hy2://","hysteria2://"].contains(where:{input.hasPrefix($0)})
+        guard input.hasPrefix("{") || input.hasPrefix("[") || input.hasPrefix("olcrtc://") || singleLink else {
+            note = "Вставьте ссылку на сервер или один профиль Xray JSON."
             return
         }
         importing = true
@@ -27,7 +28,10 @@ struct ConfigurationTest:View {
             defer {importing = false}
             do {
                 let profile = try await Subscription.load(input)
-                guard let node = profile.snapshot.nodes.first,profile.snapshot.nodes.count == 1 else {throw ImportError.invalid}
+                guard let node = profile.snapshot.nodes.first,profile.snapshot.nodes.count == 1,profile.snapshot.skipped == 0 else {
+                    note = "Для списка профилей откройте «Серверы» и нажмите «+»."
+                    return
+                }
                 if let reason = node.restriction {note = reason;return}
                 _ = try profile.tunnelConfiguration(for:node)
                 link = ""
@@ -55,7 +59,7 @@ struct ConfigurationTest:View {
                 .disabled(locked)
             }
             DisclosureGroup("Добавить конфигурацию") {
-                SecureField("Ссылка на один сервер",text:$link)
+                SecureField("Ссылка или профиль Xray JSON",text:$link)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Сохранить в подписках и выбрать") {add()}.disabled(link.isEmpty || locked)
                 Text("VLESS, VMess, Trojan, Shadowsocks, Hysteria 2 или olcRTC. Ссылка хранится в библиотеке Nova.").font(.footnote)

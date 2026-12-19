@@ -32,6 +32,7 @@ enum XrayProfile {
             }
             guard supported.contains(kind) else {throw ImportError.unsupported}
             let (candidate,proxy) = try endpoint(out,kind:kind,remarks:input["remarks"] as? String,hasRules:hasRules)
+            if candidate.restriction != nil && (primary != nil || outputs.count > 1) {throw ImportError.unsupported}
             if primary == nil {primary = candidate}
             proxies.append(proxy)
         }
@@ -40,9 +41,25 @@ enum XrayProfile {
         // management APIs, foreign engine envelopes or file-backed services.
         var profile:Map = ["outbounds":proxies + auxiliary]
         if let routing = input["routing"] {
-            guard let rules = routing as? Map else {throw ImportError.invalid}
-            try validateRouting(rules,tags:tags)
-            profile["routing"] = rules
+            guard var routes = routing as? Map else {throw ImportError.invalid}
+            try validateRouting(routes,tags:tags)
+            // Clients normally feed SOCKS, HTTP or TUN listeners. Map their
+            // tags to the single packet source without opening any listeners.
+            let sources = Set((input["inbounds"] as? [Map] ?? []).compactMap { inbound -> String? in
+                guard let name = inbound["protocol"] as? String,["socks","http","tun","mixed"].contains(name) else {return nil}
+                return inbound["tag"] as? String
+            })
+            if !sources.isEmpty,var rules = routes["rules"] as? [Map] {
+                for i in rules.indices {
+                    guard let value = rules[i]["inboundTag"] else {continue}
+                    let names = value as? [String] ?? (value as? String).map {[$0]} ?? []
+                    if !sources.isDisjoint(with:names) {
+                        rules[i]["inboundTag"] = names.filter { !sources.contains($0) } + ["nova-packets"]
+                    }
+                }
+                routes["rules"] = rules
+            }
+            profile["routing"] = routes
         }
         if let dns = input["dns"] {
             guard let resolver = dns as? Map else {throw ImportError.invalid}
@@ -56,7 +73,8 @@ enum XrayProfile {
 
     private static func endpoint(_ out:Map,kind:String,remarks:String?,hasRules:Bool) throws -> (Endpoint,Map) {
         guard var settings = out["settings"] as? Map else {throw ImportError.invalid}
-        guard out["proxySettings"] == nil, out["sendThrough"] == nil else {throw ImportError.unsupported}
+        guard out["proxySettings"] == nil, out["sendThrough"] == nil || out["sendThrough"] as? String == "0.0.0.0" else {throw ImportError.unsupported}
+        guard out["streamSettings"] == nil || out["streamSettings"] is Map else {throw ImportError.invalid}
         var stream = out["streamSettings"] as? Map ?? [:]
         let network = (stream["network"] as? String ?? "tcp").lowercased()
         let security = (stream["security"] as? String ?? "none").lowercased()
@@ -162,7 +180,8 @@ enum XrayProfile {
             for item in list {try validateTree(item)}
         } else if let s = value as? String {
             let key = s.lowercased()
-            if key.hasPrefix("ext:") || key.hasPrefix("ext-ip:") || key.hasPrefix("ext-domain:") {
+            if key.hasPrefix("ext:") || key.hasPrefix("ext-ip:") || key.hasPrefix("ext-domain:") ||
+               key.hasPrefix("geoip:") || key.hasPrefix("geosite:") {
                 throw ImportError.unsupported
             }
         }

@@ -12,6 +12,7 @@ extension RouteStatus.Event {
         }
     }
     var routeLabel: String {
+        if reason == "xray-profile" {return "Xray"}
         switch route {
         case "vpn": return "VPN"
         case "direct": return "Напрямую"
@@ -23,6 +24,7 @@ extension RouteStatus.Event {
         case "domain": return "Домен из списка"
         case "ip": return "IP из списка"
         case "all": return "Весь трафик"
+        case "xray-profile": return "Правила подписки"
         case "default": return "Вне списка"
         case "network-dns": return "DNS сети"
         case "nova-dns": return "DNS Nova"

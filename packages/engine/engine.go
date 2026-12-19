@@ -198,6 +198,11 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 		}
 	}
 	d := choose(g.Rules, ip, host, transport)
+	if !g.Enabled && t.profile.rules {
+		// The provider can also route to freedom. A normal response is no
+		// longer proof that the selected proxy carried this flow.
+		d.Reason = "xray-profile"
+	}
 	t.begin(&d, id.LocalPort, host)
 	d.Request = requestKind(prefix, datagram, host)
 	replyFlag := t.flowReplyFlag(g, d, ip)

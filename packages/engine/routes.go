@@ -64,7 +64,7 @@ func (t *Tunnel) HasReply() bool {
 }
 
 func (t *Tunnel) flowReplyFlag(g *generation, d decision, ip netip.Addr) *atomic.Bool {
-	if d.Route != "vpn" || d.Port == 53 || d.Port == 853 || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+	if d.Route != "vpn" || (!g.Enabled && t.profile.rules) || d.Port == 53 || d.Port == 853 || !ip.IsGlobalUnicast() || ip.IsPrivate() {
 		return nil
 	}
 	return t.replyFlag(g)
@@ -182,6 +182,9 @@ func (p profileRouting) context(ctx context.Context, whitelist bool, ip netip.Ad
 	}
 	if p.dns && port == 53 && (ip == novaDNS4 || ip == novaDNS6) {
 		return session.SetForcedOutboundTagToContext(ctx, "nova-profile-dns")
+	}
+	if p.rules {
+		ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: "nova-packets"})
 	}
 	if p.rules && port != 53 {
 		// PacketTunnel supplies an IP. Inspect the domain for routing only,

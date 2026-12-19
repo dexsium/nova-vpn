@@ -72,9 +72,11 @@ public struct SourceAccess: Codable {
         let systemVersion = [os.majorVersion, os.minorVersion, os.patchVersion].map { String($0) }.joined(separator:".")
         request.setValue(systemVersion,forHTTPHeaderField:"x-ver-os")
         #endif
-        // Never reuse validators for another URL or after an identity change.
+        // Legacy JSON previews discarded the original stream and credentials.
+        // A 304 would leave those rows unusable after upgrading the importer.
         if let previous,previous.source == url,previous.snapshot.serviceError == nil,
-           !previous.revoked, previous.sentHWID == true {
+           !previous.revoked, previous.sentHWID == true,
+           !previous.snapshot.nodes.contains(where:{$0.restriction == "Только просмотр конфигурации"}) {
             request.setValue(previous.etag,forHTTPHeaderField:"If-None-Match")
             request.setValue(previous.modified,forHTTPHeaderField:"If-Modified-Since")
         }
