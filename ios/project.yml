@@ -7,7 +7,7 @@ packages:
     path: ../packages/NovaCore
 settings:
   base:
-    MARKETING_VERSION: 1.28.2
+    MARKETING_VERSION: 1.29.0
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
