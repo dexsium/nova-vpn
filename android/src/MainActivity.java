@@ -20,7 +20,9 @@ import static io.github.dexsium.novavpn.Art.*;
 public final class MainActivity extends Activity {
  FrameLayout root,body; LinearLayout shell,nav,page; int tab; String screen="";
  final Handler clock=new Handler(Looper.getMainLooper());
- TextView status,timer,title,traffic; Art orb;
+ TextView status,timer,title,traffic,bs; Art orb;
+ long bsChecked; boolean bsBusy; Network bsNetwork;
+ String bsDetail="Проверка сотовой сети ещё не выполнена";
  final Set<String> pinging=new HashSet<>(); final Map<String,String> results=new HashMap<>();
  Runnable tick=new Runnable(){public void run(){if(screen.isEmpty()&&tab==0)refreshHome();clock.postDelayed(this,1000);}};
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
@@ -82,6 +84,9 @@ public final class MainActivity extends Activity {
   title=strong("",24);title.setGravity(Gravity.CENTER);row.addView(title,new LinearLayout.LayoutParams(0,dp(58),1));
   Art gear=new Art(this,"gear",MINT);row.addView(gear,new LinearLayout.LayoutParams(dp(30),dp(30)));gear.setOnClickListener(v->settings());page.addView(row);
   timer=text("00:00:00",22,0xffa4bcff);timer.setGravity(Gravity.CENTER);timer.setTypeface(Typeface.MONOSPACE);page.addView(timer);
+  bs=text("БС  ·  …",13,GRAY);bs.setGravity(Gravity.CENTER);
+  page.addView(bs,new LinearLayout.LayoutParams(-1,dp(31)));
+  bs.setOnClickListener(v->notice("Белый список оператора",bsDetail+"\n\nПроверка идёт напрямую через сотовую сеть. Маршрутизация VPN не меняется."));
   orb=new Art(this,"orb",MINT);page.addView(orb,new LinearLayout.LayoutParams(-1,0,1));orb.setOnClickListener(v->connect());
   TextView toggle=strong("Подключиться / отключиться",20);toggle.setGravity(Gravity.CENTER);toggle.setPadding(0,dp(10),0,dp(12));page.addView(toggle);toggle.setOnClickListener(v->connect());
   status=text("",11,MINT);status.setGravity(Gravity.CENTER);page.addView(status,new LinearLayout.LayoutParams(-1,dp(38)));
@@ -99,7 +104,28 @@ public final class MainActivity extends Activity {
   long sec=Vpn.state==Vpn.ON?(SystemClock.elapsedRealtime()-Vpn.since)/1000:0;
   timer.setText(String.format(Locale.ROOT,"%02d:%02d:%02d",sec/3600,sec/60%60,sec%60));
   status.setText(Vpn.state==Vpn.ON?Vpn.health(false):Vpn.error);
-  traffic.setText("↑  Отправлено "+amount(Vpn.up)+"     ↓  Получено "+amount(Vpn.down));orb.invalidate();
+  traffic.setText("↑  Отправлено "+amount(Vpn.up)+"     ↓  Получено "+amount(Vpn.down));orb.invalidate();probeBS();
+ }
+ void probeBS(){
+  ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+  Network network=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(network);
+  if(cap==null||!cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)){bs.setVisibility(View.GONE);bsNetwork=null;return;}
+  bs.setVisibility(View.VISIBLE);
+  if(bsBusy)return;
+  if(network.equals(bsNetwork)&&SystemClock.elapsedRealtime()-bsChecked<60000)return;
+  bsNetwork=network;bsBusy=true;bs.setText("БС  ·  …");bs.setTextColor(GRAY);
+  work.execute(()->{
+   boolean y=Net.check(network,"https://ya.ru"),v=Net.check(network,"https://vk.com"),
+       g=Net.check(network,"https://www.google.com/generate_204"),h=Net.check(network,"https://github.com");
+   runOnUiThread(()->{
+    bsBusy=false;bsChecked=SystemClock.elapsedRealtime();
+    if(!network.equals(cm.getActiveNetwork())){bsNetwork=null;return;}
+    boolean on=(y||v)&&!g&&!h,off=g&&h;
+    bsDetail=(on?"Похоже, оператор включил белый список.":off?"Ограничение по белому списку не обнаружено.":"Результат неоднозначный. Повторим проверку.")+
+      "\n\nЯндекс · "+(y?"доступен":"не ответил")+"\nVK · "+(v?"доступен":"не ответил")+"\nGoogle · "+(g?"доступен":"не ответил")+"\nGitHub · "+(h?"доступен":"не ответил");
+    if(bs!=null){bs.setText("БС  ·  "+(on?"ON":off?"OFF":"?"));bs.setTextColor(on?MINT:off?BLUE:0xffffcd78);}
+   });
+  });
  }
  static String amount(long v){return v>=1000000000?String.format(Locale.getDefault(),"%.2f ГБ",v/1e9):v>=1000000?String.format(Locale.getDefault(),"%.2f МБ",v/1e6):String.format(Locale.getDefault(),"%.1f КБ",v/1e3);}
  void connect(){
