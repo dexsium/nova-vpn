@@ -35,6 +35,14 @@ public final class Smoke extends Instrumentation{
   ui(()->{View decor=a.getWindow().getDecorView();decor.getViewTreeObserver().registerFrameCommitCallback(committed::countDown);decor.invalidate();});
   check(committed.await(8,java.util.concurrent.TimeUnit.SECONDS),"screen frame committed");
   SystemClock.sleep(500);waitForIdleSync();Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"screenshot");
+  if(name.equals("05-servers")){
+   Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"selected row for pixel check");Rect bounds=new Rect();ui(()->row.content.getGlobalVisibleRect(bounds));
+   int x=bounds.left+Math.max(1,a.dp(1));
+   for(int y:new int[]{bounds.top+1,bounds.centerY(),bounds.bottom-2}){
+    int color=image.getPixel(x,y);
+    check(Color.green(color)>220&&Color.blue(color)>180&&Color.red(color)>70&&Color.red(color)<180,"selected mint stripe touches top, fill and bottom");
+   }
+  }
   File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();
   try(FileOutputStream out=new FileOutputStream(new File(folder,name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
  }

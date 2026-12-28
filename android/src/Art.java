@@ -35,14 +35,15 @@ final class Art extends View {
    for(int i=0;i<120;i++){c.drawLine(0,79,0,i%10==0?72:76,p);c.rotate(3);}
    p.setStrokeWidth(6);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(on?MINT:BLUE);c.drawArc(-28,-28,28,28,-45,270,false,p);c.drawLine(0,-32,0,-2,p);return;
   }
-  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.65f);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(color);
+  c.translate(getPaddingLeft(),getPaddingTop());w-=getPaddingLeft()+getPaddingRight();h-=getPaddingTop()+getPaddingBottom();
+  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.65f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setColor(color);
   c.translate(w*.08f,h*.08f);c.scale(w*.84f/24,h*.84f/24);
   switch(name){
    case "power":c.drawArc(2,2,22,22,-55,290,false,p);c.drawLine(12,1,12,12,p);break;
    case "ping":Path a=new Path();a.moveTo(0,13);a.lineTo(7,13);a.lineTo(9,2);a.lineTo(13,22);a.lineTo(16,7);a.lineTo(18,13);a.lineTo(24,13);c.drawPath(a,p);break;
    case "servers":for(int i=0;i<3;i++){c.drawRoundRect(1,2+7*i,23,8+7*i,1,1,p);c.drawPoint(19,5+7*i,p);}break;
    case "profile":c.drawCircle(12,6,5,p);c.drawArc(2,14,22,28,180,180,true,p);break;
-   case "gear":for(int i=0;i<8;i++){c.drawLine(12,0,12,4,p);c.rotate(45,12,12);}c.drawCircle(12,12,8,p);c.drawCircle(12,12,3,p);break;
+   case "gear":Path gear=new Path();for(int i=0;i<32;i++){double angle=i*Math.PI/16;float radius=i%4<2?11:8.5f;float x=12+radius*(float)Math.cos(angle),y=12+radius*(float)Math.sin(angle);if(i==0)gear.moveTo(x,y);else gear.lineTo(x,y);}gear.close();c.drawPath(gear,p);c.drawCircle(12,12,3.4f,p);break;
    case "refresh":c.drawArc(2,2,22,22,0,305,false,p);c.drawLine(18,5,12,5,p);c.drawLine(18,5,18,0,p);break;
    case "add":c.drawCircle(12,12,11,p);c.drawLine(5,12,19,12,p);c.drawLine(12,5,12,19,p);break;
    case "layers":for(int i=0;i<3;i++){Path l=new Path();l.moveTo(1,6+i*5);l.lineTo(12,1+i*5);l.lineTo(23,6+i*5);l.lineTo(12,11+i*5);l.close();c.drawPath(l,p);}break;

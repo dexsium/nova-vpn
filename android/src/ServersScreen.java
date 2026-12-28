@@ -100,7 +100,7 @@ final class ServersScreen {
  }
  void node(JSONObject n,boolean favorite){
   LinearLayout content=new LinearLayout(a);content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(0,0,a.dp(7),0);
-  content.setBackground(new Look.Stripe(n.optString("id").equals(prefs.optString("selected"))));
+  content.setBackground(new Look.Stripe(n.optString("id").equals(prefs.optString("selected")),a.dp(3)));
   LinearLayout main=new LinearLayout(a);main.setGravity(Gravity.CENTER_VERTICAL);main.setPadding(a.dp(19),a.dp(7),0,a.dp(7));main.setMinimumHeight(a.dp(65));
   Look.Flag flag=new Look.Flag(a,Look.flag(n.optString("name")));LinearLayout.LayoutParams f=new LinearLayout.LayoutParams(a.dp(29),a.dp(22));f.rightMargin=a.dp(17);main.addView(flag,f);
   LinearLayout texts=a.vertical();TextView title=a.strong(name(n)+(favorite?"  ★":""),14);title.setMaxLines(2);texts.addView(title);

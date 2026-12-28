@@ -109,14 +109,14 @@ final class Look {
   if(s.contains("герман")||s.contains("germany"))return "🇩🇪";if(s.contains("казах"))return "🇰🇿";return "";
  }
  static final class Stripe extends android.graphics.drawable.Drawable{
-  final Paint p=new Paint();final boolean selected;
-  Stripe(boolean on){selected=on;}
+  final Paint p=new Paint();final boolean selected;final int width;
+  Stripe(boolean on,int width){selected=on;this.width=width;}
   public void draw(Canvas c){
    Rect b=getBounds();
    p.setColor(0xff070e23);c.drawRect(b,p);
    if(selected){p.setShader(new LinearGradient(b.left,0,b.right,0,new int[]{0x302a3b61,0xaf26387a,0x302a3b61},null,Shader.TileMode.CLAMP));c.drawRect(b,p);p.setShader(null);}
    p.setColor(RULE);c.drawRect(b.left,b.bottom-1,b.right,b.bottom,p);
-   if(selected){p.setColor(MINT);c.drawRect(b.left,b.top,b.left+3*c.getDensity()/160f,b.bottom,p);}
+   if(selected){p.setColor(MINT);c.drawRect(b.left,b.top,b.left+width,b.bottom,p);}
   }
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
