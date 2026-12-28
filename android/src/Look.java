@@ -28,7 +28,7 @@ final class Look {
  static final class Toggle extends Switch{
   final Paint p=new Paint(3);
   Toggle(Context c){super(c);setPadding(0,0,0,0);}
-  protected void onMeasure(int w,int h){super.onMeasure(w,h);setMeasuredDimension(resolveSize(d(getContext(),52),w),resolveSize(d(getContext(),44),h));}
+  public void onMeasure(int w,int h){super.onMeasure(w,h);setMeasuredDimension(resolveSize(d(getContext(),52),w),resolveSize(d(getContext(),44),h));}
   protected void onDraw(Canvas c){
    float scale=getResources().getDisplayMetrics().density,cy=getHeight()/2f,left=(getWidth()-50*scale)/2;
    p.setColor(isChecked()?0xff087eff:0xff384052);c.drawRoundRect(left,cy-14*scale,left+50*scale,cy+14*scale,14*scale,14*scale,p);
