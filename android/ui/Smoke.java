@@ -1,0 +1,114 @@
+package io.github.dexsium.novavpn;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.io.*;
+import java.util.concurrent.atomic.*;
+import java.util.function.*;
+import static io.github.dexsium.novavpn.Data.*;
+
+public final class Smoke extends Instrumentation{
+ MainActivity a;
+ void check(boolean value,String what){if(!value)throw new AssertionError(what);}
+ void ui(Runnable run){runOnMainSync(run);waitForIdleSync();}
+ void waitFor(BooleanSupplier condition)throws Exception{
+  long end=SystemClock.elapsedRealtime()+8000;
+  while(!condition.getAsBoolean()&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(30);
+  check(condition.getAsBoolean(),"asynchronous action timed out");
+ }
+ TextView findText(View view,String text){
+  if(view instanceof TextView&&((TextView)view).getText().toString().contains(text))return (TextView)view;
+  if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++){TextView v=findText(g.getChildAt(i),text);if(v!=null)return v;}}
+  return null;
+ }
+ <T extends View>T find(View root,Class<T> cls){
+  if(cls.isInstance(root))return cls.cast(root);
+  if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root;for(int i=0;i<g.getChildCount();i++){T v=find(g.getChildAt(i),cls);if(v!=null)return v;}}return null;
+ }
+ void shot(String name)throws Exception{
+  SystemClock.sleep(250);waitForIdleSync();Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"screenshot");
+  File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();
+  try(FileOutputStream out=new FileOutputStream(new File(folder,name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
+ }
+ public void onCreate(Bundle args){super.onCreate(args);start();}
+ public void onStart(){
+  try{
+   Intent intent=new Intent(Intent.ACTION_MAIN).setClassName("io.github.dexsium.novavpn","io.github.dexsium.novavpn.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+   a=(MainActivity)startActivitySync(intent);waitForIdleSync();
+   ui(()->{Cabinet.changed=null;a.foreground=false;});
+   ui(()->a.show(4));
+   TextView login=findText(a.root,"Войти через Telegram");check(login!=null,"native Telegram sign-in is present");
+   check(login.isShown()&&login.getHeight()>=a.dp(44),"Telegram sign-in button is visible and tappable");
+   shot("01-profile-login");
+   ui(()->a.settings());check(findText(a.root,"Настройки VPN")!=null,"VPN settings title");shot("02-vpn-settings");
+   ui(()->new SettingsScreen(a).profile());shot("03-profile-settings");
+   ui(()->a.pingSettings());check(findText(a.root,"Режим (via Proxy)")!=null,"ping modes");shot("04-ping-settings");
+   ui(()->{
+    try{
+     JSONArray nodes=Profiles.parse("vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&type=xhttp&path=%2Fstream&mode=auto#%F0%9F%87%A6%F0%9F%87%B9%20WIFI%20%7C%20%D0%90%D0%B2%D1%81%D1%82%D1%80%D0%B8%D1%8F\n"+
+       "vless://00000000-0000-4000-8000-000000000002@edge2.example.org:443?security=tls&type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20WIFI%20%7C%20%D0%A4%D0%B8%D0%BD%D0%BB%D1%8F%D0%BD%D0%B4%D0%B8%D1%8F\n"+
+       "vless://00000000-0000-4000-8000-000000000003@edge3.example.org:443?security=tls&type=tcp#%F0%9F%87%B0%F0%9F%87%BF%20LTE%20%7C%20%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D1%82%D0%B0%D0%BD");
+     Net.install(obj("name","Velora VPN","nodes",nodes,"download",8190000000L,"total",0),null);
+     set("selected",nodes.getJSONObject(0).getString("id"));a.show(1);
+    }catch(Exception e){throw new RuntimeException(e);}
+   });
+   check(findText(a.root,"WI-FI")!=null&&findText(a.root,"LTE")!=null,"server sections");
+   check(findText(a.root,"edge.example.org")==null,"connection address is hidden");
+   shot("05-servers");
+   Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"swipe server row");
+   ui(()->row.content.setTranslationX(-a.dp(82)));shot("06-server-delete");ui(()->row.content.setTranslationX(a.dp(82)));shot("07-server-favorite");ui(()->row.reset());
+   ui(()->a.show(0));shot("08-vpn-off");
+   for(int state:new int[]{Cellular.ON,Cellular.OFF,Cellular.UNKNOWN}){
+    ui(()->{a.cellular.state=state;a.cellular.local=state!=Cellular.UNKNOWN;a.cellular.external=state==Cellular.OFF;a.dashboard.badge.setVisibility(View.VISIBLE);a.dashboard.badgeValue.setText(a.cellular.value());a.dashboard.badgeValue.setBackground(a.bg(a.cellular.color(),0,4));});
+    shot("09-bs-"+state);ui(()->a.cellular.details());shot("10-bs-dialog-"+state);ui(()->a.closeOverlay());
+   }
+   ui(()->a.show(1));ui(()->a.add());shot("11-add-subscription");pressBack();
+   testLogin();
+   Bundle result=new Bundle();result.putString("stream","NOVA_UI_PASS — native sign-in, session, server UI, settings, BS, profile, screenshots\n");
+   finish(Activity.RESULT_OK,result);
+  }catch(Throwable failure){
+   failure.printStackTrace();Bundle result=new Bundle();result.putString("stream","NOVA_UI_FAILURE "+failure+"\n");finish(Activity.RESULT_CANCELED,result);
+  }
+ }
+ void pressBack(){getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);SystemClock.sleep(150);}
+ void testLogin()throws Exception{
+  // Exercise the real client state machine against synthetic replies. No bot or subscription is contacted.
+  Cabinet.Transport original=Cabinet.transport;
+  AtomicInteger poll=new AtomicInteger();
+  JSONObject profile=obj("id",123456,"first_name","Александр","username","nova_demo","balance_kopeks",27601);
+  JSONObject plan=obj("id",25,"tariff_name","Максимальный","is_active",true,"hide_subscription_link",true,"days_left",24,"device_limit",2,"traffic_used_gb",8.19,"traffic_limit_gb",400,"end_date","2027-01-21T00:00:00Z");
+  Cabinet.transport=(path,verb,body,bearer)->{
+   if(path.equals("auth/deeplink/request"))return new Cabinet.Reply(200,obj("token","test_ticket_123","bot_username","NovaTestBot","expires_in",300));
+   if(path.equals("auth/deeplink/poll")){
+    if(poll.getAndIncrement()==0)return new Cabinet.Reply(202,obj());
+    return new Cabinet.Reply(200,obj("access_token","test_only_access","refresh_token","test_only_refresh","expires_in",3600,"user",profile));
+   }
+   if(path.equals("auth/me"))return new Cabinet.Reply(200,profile);
+   if(path.equals("subscriptions"))return new Cabinet.Reply(200,obj("subscriptions",new JSONArray().put(plan)));
+   if(path.equals("auth/logout"))return new Cabinet.Reply(200,obj());
+   throw new IOException("unexpected test request");
+  };
+  try{
+   AtomicReference<String> opened=new AtomicReference<>();
+   Cabinet.start(opened::set);waitFor(()->!Cabinet.busy&&Cabinet.pending());
+   check(opened.get().startsWith("https://t.me/NovaTestBot?start=webauth_"),"validated Telegram URL");
+   Cabinet.nextPoll=0;Cabinet.poll();waitFor(()->!Cabinet.polling);check(Cabinet.pending()&&!Cabinet.authorized(),"202 preserves pending login");
+   Cabinet.nextPoll=0;Cabinet.poll();waitFor(()->!Cabinet.polling);
+   check(Cabinet.authorized()&&!Cabinet.pending()&&Cabinet.user!=null,"200 persists valid session and opens account");
+   ui(()->a.show(4));check(findText(a.root,"Александр")!=null,"native profile after Telegram confirmation");
+   shot("12-account");
+   ui(()->Cabinet.logout());check(!Cabinet.authorized()&&Cabinet.user==null,"logout clears session");
+   // A reply received after cancellation cannot recreate the session.
+   Cabinet.transport=(path,verb,body,bearer)->{
+    if(path.equals("auth/deeplink/request")){Cabinet.cancel();return new Cabinet.Reply(200,obj("token","stale_test_ticket","bot_username","NovaTestBot","expires_in",300));}
+    return new Cabinet.Reply(200,obj());
+   };
+   Cabinet.start(url->{throw new AssertionError("cancelled login opened Telegram");});
+   SystemClock.sleep(250);check(!Cabinet.pending()&&!Cabinet.authorized(),"cancelled challenge ignored");
+  }finally{Cabinet.transport=original;}
+ }
+}

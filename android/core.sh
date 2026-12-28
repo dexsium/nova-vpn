@@ -11,4 +11,4 @@ cd "$traced"
 go test -tags novatrace -timeout 120s ./...
 cp "$out/bridge_android.go" .
 # anet uses the Android zone cache to enumerate network interfaces on Android 11+.
-gomobile bind -target=android/arm64 -androidapi=28 -tags=novatrace -trimpath -ldflags="-s -w -checklinkname=0" -o "$out/build/core.aar" . ./control
+gomobile bind -target="${NOVA_ANDROID_TARGET:-android/arm64}" -androidapi=28 -tags=novatrace -trimpath -ldflags="-s -w -checklinkname=0" -o "$out/build/core.aar" . ./control

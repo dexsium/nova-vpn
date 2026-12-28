@@ -25,6 +25,12 @@ public class Checks {
   require(Profiles.parse("hysteria2://dummy@edge.example.org:443?sni=edge.example.org#HY2").length()==1,"Hysteria2");
   rejected=false;try{Profiles.parse("vless://00000000-0000-4000-8000-000000000001@localhost:443#Unsafe");}catch(Exception e){rejected=true;}
   require(rejected,"loopback rejected");
+  require(Cellular.classify(true,false,false,false)==Cellular.ON,"BS ON");
+  require(Cellular.classify(false,false,true,false)==Cellular.OFF,"BS OFF with Google");
+  require(Cellular.classify(false,false,false,true)==Cellular.OFF,"BS OFF with GitHub");
+  require(Cellular.classify(false,false,false,false)==Cellular.UNKNOWN,"BS unavailable");
+  require(ServersScreen.group(obj("name","🇦🇹 WIFI | Австрия")).equals("WI-FI"),"Wi-Fi grouping");
+  require(ServersScreen.name(obj("name","🇦🇹 WIFI | Австрия")).equals("Австрия"),"server display title");
   System.out.println("PASS: XHTTP import, JSON roundtrip, routing, TLS, Hysteria2, local endpoints");
  }
 }

@@ -1,0 +1,134 @@
+package io.github.dexsium.novavpn;
+
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.os.SystemClock;
+import android.view.*;
+import android.widget.*;
+import android.text.TextUtils;
+import static io.github.dexsium.novavpn.Art.*;
+final class Look {
+ static final int RULE=0xaa788fd1,LILAC=0xffb0b8fc,SECONDARY=0xffcfd6eb,NIGHT=0xff09101e;
+ static int d(Context c,float x){return (int)(x*c.getResources().getDisplayMetrics().density+.5f);}
+ static GradientDrawable panel(int radius){
+  GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xc024304a,0xc1141f37,0xc01b2845});
+  g.setCornerRadius(radius);g.setStroke(1,0xaa788fd1);return g;
+ }
+ static void line(LinearLayout p,int inset){
+  View v=new View(p.getContext());v.setBackgroundColor(RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,1);lp.leftMargin=inset;p.addView(v,lp);
+ }
+ static TextView label(Context c,String title,int size,int color){
+  TextView t=new TextView(c);t.setText(title);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);return t;
+ }
+ static LinearLayout row(MainActivity a,LinearLayout parent,String name,String icon,String detail,Runnable action){
+  LinearLayout r=new LinearLayout(a);r.setGravity(Gravity.CENTER_VERTICAL);r.setMinimumHeight(a.dp(48));
+  if(icon!=null){
+   Art im=new Art(a,icon,LILAC);r.addView(im,new LinearLayout.LayoutParams(a.dp(25),a.dp(25)));
+   View line=new View(a);line.setBackgroundColor(RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(29));lp.setMargins(a.dp(14),0,a.dp(14),0);r.addView(line,lp);
+  }
+  TextView t=label(a,name,15,WHITE);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+  if(detail!=null){TextView val=label(a,detail,14,SECONDARY);val.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);r.addView(val);}
+  if(action!=null){TextView arrow=label(a,"›",24,LILAC);arrow.setPadding(a.dp(10),0,0,0);r.addView(arrow);r.setOnClickListener(v->action.run());r.setFocusable(true);}
+  parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;
+ }
+ static final class Border extends android.graphics.drawable.Drawable {
+  final Paint p=new Paint(3);final Path path=new Path(),segment=new Path();final PathMeasure measure=new PathMeasure();
+  final int radius,color;boolean busy;int fill;
+  Border(Context c,int r,int color,int fill){radius=d(c,r);this.color=color;this.fill=fill;}
+  void busy(boolean b){busy=b;invalidateSelf();}
+  public void draw(Canvas c){
+   Rect b=getBounds();RectF box=new RectF(b.left+.75f,b.top+.75f,b.right-.75f,b.bottom-.75f);
+   p.setStyle(Paint.Style.FILL);p.setColor(fill);c.drawRoundRect(box,radius,radius,p);
+   path.reset();path.addRoundRect(box,radius,radius,Path.Direction.CW);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.3f);p.setColor(color);c.drawPath(path,p);
+   if(busy&&isVisible()){
+    measure.setPath(path,false);float len=measure.getLength();float end=len*(SystemClock.uptimeMillis()%1250)/1250f;
+    p.setStrokeCap(Paint.Cap.ROUND);
+    for(int i=0;i<8;i++){
+     float start=end-len*(.3f-.035f*i);segment.reset();measure.getSegment(Math.max(0,start),end,segment,true);if(start<0)measure.getSegment(len+start,len,segment,true);
+     p.setStrokeWidth(2+i*.14f);p.setColor(Color.argb(55+i*20,119,255,227));c.drawPath(segment,p);
+    }
+    segment.reset();measure.getSegment(Math.max(0,end-len*.025f),end,segment,true);p.setColor(Color.WHITE);p.setStrokeWidth(2);c.drawPath(segment,p);
+    scheduleSelf(frame,SystemClock.uptimeMillis()+33);
+   }
+  }
+  final Runnable frame=()->invalidateSelf();
+  public boolean setVisible(boolean visible,boolean restart){if(!visible)unscheduleSelf(frame);return super.setVisible(visible,restart);}
+  public void setAlpha(int a){} public void setColorFilter(ColorFilter f){}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+ }
+ static final class Action extends LinearLayout {
+  final TextView label;final Art icon;final Border border;boolean busy;String normal;
+  Action(MainActivity a,String image,String name,boolean telegram,Runnable run){
+   super(a);setGravity(Gravity.CENTER);setPadding(a.dp(7),0,a.dp(7),0);setMinimumHeight(a.dp(32));setFocusable(true);
+   border=new Border(a,telegram?10:7,telegram?0xff61cde3:LILAC,telegram?0x201ab5d9:0x10060b22);setBackground(border);
+   icon=new Art(a,image,telegram?0xff61cde3:LILAC);addView(icon,new LinearLayout.LayoutParams(a.dp(16),a.dp(16)));
+   label=Look.label(a,name,12,WHITE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=name.isEmpty()?0:a.dp(7);addView(label,lp);
+   label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);normal=name;setContentDescription(name.isEmpty()?image:name);setOnClickListener(v->run.run());
+  }
+  void loading(boolean value){busy=value;border.busy(value);if(value){icon.setVisibility(GONE);label.setVisibility(VISIBLE);label.setText("Стоп");}else{icon.setVisibility(VISIBLE);label.setText(normal);}}
+  void result(String text,boolean symbol){
+   busy=false;border.busy(false);icon.setVisibility(GONE);label.setVisibility(VISIBLE);
+   boolean ok=text.endsWith("мс");label.setText(symbol?(ok?"●":"×"):text);label.setTextColor(ok?MINT:0xffff8c81);setContentDescription("Пинг · "+text);
+  }
+ }
+ static class Flag extends View {
+  final String flag;final Paint p=new Paint(3);
+  Flag(Context c,String flag){super(c);this.flag=flag;setContentDescription(flag);}
+  protected void onDraw(Canvas c){
+   float w=getWidth(),h=getHeight();Path mask=new Path();mask.addRoundRect(new RectF(0,0,w,h),d(getContext(),4.5f),d(getContext(),4.5f),Path.Direction.CW);c.clipPath(mask);
+   int[] colors;
+   if(flag.equals("🇦🇹"))colors=new int[]{0xffed2939,-1,0xffed2939};
+   else if(flag.equals("🇩🇪"))colors=new int[]{0xff131313,0xffdc252f,0xffffce32};
+   else if(flag.equals("🇷🇺"))colors=new int[]{-1,0xff275bb9,0xffdf3542};
+   else if(flag.equals("🇫🇮")){c.drawColor(-1);p.setColor(0xff003978);c.drawRect(0,h*.36f,w,h*.64f,p);c.drawRect(w*.32f,0,w*.5f,h,p);return;}
+   else if(flag.equals("🇰🇿")){c.drawColor(0xff04b3d2);p.setColor(0xffffd750);c.drawCircle(w*.53f,h*.43f,h*.19f,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(h*.05f);c.drawArc(w*.25f,h*.25f,w*.8f,h*.88f,25,130,false,p);p.setStyle(Paint.Style.FILL);return;}
+   else {p.setColor(LILAC);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);c.drawCircle(w/2,h/2,h*.45f,p);c.drawOval(w*.3f,h*.05f,w*.7f,h*.95f,p);c.drawLine(w*.13f,h/2,w*.87f,h/2,p);return;}
+   for(int i=0;i<colors.length;i++){p.setColor(colors[i]);c.drawRect(0,h*i/colors.length,w,h*(i+1)/colors.length,p);}
+  }
+ }
+ static String flag(String name){
+  for(String f:new String[]{"🇦🇹","🇫🇮","🇩🇪","🇰🇿","🇷🇺"})if(name.contains(f))return f;
+  String s=name.toLowerCase(java.util.Locale.ROOT);
+  if(s.contains("австр")||s.contains("austria"))return "🇦🇹";if(s.contains("финл")||s.contains("helsinki"))return "🇫🇮";
+  if(s.contains("герман")||s.contains("germany"))return "🇩🇪";if(s.contains("казах"))return "🇰🇿";return "";
+ }
+ static final class Stripe extends android.graphics.drawable.Drawable{
+  final Paint p=new Paint();final boolean selected;
+  Stripe(boolean on){selected=on;}
+  public void draw(Canvas c){
+   Rect b=getBounds();
+   p.setColor(0xff070e23);c.drawRect(b,p);
+   if(selected){p.setShader(new LinearGradient(b.left,0,b.right,0,new int[]{0x302a3b61,0xaf26387a,0x302a3b61},null,Shader.TileMode.CLAMP));c.drawRect(b,p);p.setShader(null);}
+   p.setColor(RULE);c.drawRect(b.left,b.bottom-1,b.right,b.bottom,p);
+   if(selected){p.setColor(MINT);c.drawRect(b.left,b.top,b.left+3*c.getDensity()/160f,b.bottom,p);}
+  }
+  public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+ }
+ static final class Swipe extends FrameLayout{
+  final LinearLayout content;final int span;float x,y,start;boolean horizontal;
+  Swipe(MainActivity a,LinearLayout content,Runnable favorite,Runnable delete){
+   super(a);this.content=content;span=a.dp(82);setClipChildren(true);
+   TextView left=label(a,"★",24,WHITE);left.setGravity(Gravity.CENTER);left.setBackgroundColor(0xffdb9c27);
+   FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(span,-1,Gravity.LEFT);addView(left,l);left.setOnClickListener(v->{reset();favorite.run();});
+   TextView right=label(a,"⌫",28,WHITE);right.setGravity(Gravity.CENTER);right.setBackgroundColor(0xffff3946);
+   addView(right,new FrameLayout.LayoutParams(span,-1,Gravity.RIGHT));right.setOnClickListener(v->{reset();delete.run();});
+   addView(content,new FrameLayout.LayoutParams(-1,-2));
+   setBackgroundColor(0xff070e23);
+  }
+  void reset(){content.animate().translationX(0).setDuration(150).start();}
+  public boolean onInterceptTouchEvent(android.view.MotionEvent e){
+   if(e.getActionMasked()==MotionEvent.ACTION_DOWN){x=e.getX();y=e.getY();start=content.getTranslationX();horizontal=false;}
+   else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
+    float dx=e.getX()-x,dy=e.getY()-y;
+    if(Math.abs(dx)>d(getContext(),10)&&Math.abs(dx)>Math.abs(dy)*1.3f){horizontal=true;getParent().requestDisallowInterceptTouchEvent(true);return true;}
+   }return false;
+  }
+  public boolean onTouchEvent(MotionEvent e){
+   if(e.getActionMasked()==MotionEvent.ACTION_MOVE){content.setTranslationX(Math.max(-span,Math.min(span,start+e.getX()-x)));return true;}
+   if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
+    float shift=content.getTranslationX();content.animate().translationX(Math.abs(shift)>span*.35f?Math.signum(shift)*span:0).setDuration(140).start();return true;
+   }return true;
+  }
+ }
+}

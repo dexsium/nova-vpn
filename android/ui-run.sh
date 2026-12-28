@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+adb install android/build/smoke/app.apk
+adb install android/build/smoke/runner.apk
+adb shell pm grant io.github.dexsium.novavpn android.permission.POST_NOTIFICATIONS
+adb logcat -c
+adb shell am instrument -w io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.Smoke | tee android/build/ui-result.txt
+mkdir -p android/build/screenshots
+adb pull /sdcard/Android/data/io.github.dexsium.novavpn/files/smoke/. android/build/screenshots/ || true
+adb logcat -d -s AndroidRuntime:E > android/build/ui-crashes.txt
+grep -q 'NOVA_UI_PASS' android/build/ui-result.txt
+! grep -q 'FATAL EXCEPTION' android/build/ui-crashes.txt

@@ -116,7 +116,21 @@ final class Net {
         save();log("Серверов в подписке · "+nodes.length());
     }
     static final ExecutorService pings=Executors.newFixedThreadPool(4);
-    static String ping(JSONObject n)throws Exception{
+    static final class PingTask {
+        final PingRun run=Control.newPingRun();
+        volatile boolean cancelled;
+        volatile Tunnel live,temporary;
+        final String requestId=id();
+        volatile Socket socket;
+        void stop(){
+            cancelled=true;run.stop();Tunnel t=live;if(t!=null)t.stopPing(requestId);
+            t=temporary;if(t!=null)t.stop();
+            Socket s=socket;if(s!=null)try{s.close();}catch(Exception ignored){}
+        }
+    }
+    static String ping(JSONObject n)throws Exception{return ping(n,new PingTask());}
+    static String ping(JSONObject n,PingTask task)throws Exception{
+        if(task.cancelled)return "Отменено";
         JSONObject req=copy(prefs.getJSONObject("ping"));String method=req.getString("Method");
         String tag=n.getString("tag");put(req,"Tag",tag);
         if(n.optString("id").equals("telegram")){put(req,"Method","TELEGRAM");put(req,"URL","");}
@@ -124,6 +138,8 @@ final class Net {
             if(n.optString("kind").equals("hysteria"))return "UDP";
             long start=SystemClock.elapsedRealtime();
             try(Socket s=new Socket()){
+                task.socket=s;
+                if(task.cancelled)return "Отменено";
                 s.connect(new InetSocketAddress(n.getString("host"),n.getInt("port")),req.getInt("Timeout")*1000);
                 return Math.max(1,SystemClock.elapsedRealtime()-start)+" мс";
             }
@@ -131,11 +147,15 @@ final class Net {
         Tunnel live=Vpn.tunnel;JSONObject cur=Vpn.current;
         boolean active=live!=null&&Vpn.state==Vpn.ON&&cur!=null&&tag.equals(cur.optString("tag"));
         byte[] response;
-        if(active&&req.optString("Method").matches("GET|HEAD"))response=live.serverPing(id(),bytes(req));
+        if(active&&req.optString("Method").matches("GET|HEAD")){
+            task.live=live;if(task.cancelled)return "Отменено";
+            response=live.serverPing(task.requestId,bytes(req));
+        }
         else if(n.optString("kind").equals("olcrtc")&&method.matches("GET|HEAD")){
             Tunnel t=Engine.start(bytes(config(n,true)));
-            try{response=t.serverPing(id(),bytes(req));}finally{t.stop();}
-        }else response=Control.newPingRun().measure(bytes(req),bytes(config(n,true)));
+            task.temporary=t;
+            try{if(task.cancelled)return "Отменено";response=t.serverPing(task.requestId,bytes(req));}finally{t.stop();}
+        }else response=task.run.measure(bytes(req),bytes(config(n,true)));
         JSONObject out=new JSONObject(txt(response));String code=out.optString("Code");
         if("ok".equals(code))return Math.max(1,out.optLong("Milliseconds"))+" мс";
         log("Пинг · "+n.optString("kind")+" · "+code);
