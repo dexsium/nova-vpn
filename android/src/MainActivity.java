@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
  Dashboard dashboard; Cellular cellular;
  boolean foreground,profileUnlocked,prompting;
  FrameLayout modal;
- final Set<String> refreshing=new HashSet<>();
+ final Set<String> refreshing=new HashSet<>(),deleting=new HashSet<>();
  final Map<String,Net.PingTask> pingTasks=new HashMap<>();
  final Set<String> pinging=new HashSet<>(); final Map<String,String> results=new HashMap<>();
  Runnable tick=new Runnable(){public void run(){if(foreground){if(screen.isEmpty()&&tab==0)refreshHome();if(tab==4&&screen.isEmpty()&&Cabinet.pending())Cabinet.poll();}clock.postDelayed(this,1000);}};
@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
  @Override protected void onPause(){foreground=false;if(cellular!=null)cellular.stop();if(tab==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected")){profileUnlocked=false;body.removeAllViews();TextView lock=text("Профиль защищён",20,GRAY);lock.setGravity(Gravity.CENTER);body.addView(lock);}super.onPause();}
  @Override public void onDestroy(){clock.removeCallbacksAndMessages(null);Cabinet.changed=null;if(cellular!=null)cellular.stop();super.onDestroy();}
  TextView text(String s,float size,int color){
-  TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setGravity(Gravity.CENTER_VERTICAL);return v;
+  TextView v=new TextView(this);v.setIncludeFontPadding(false);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setGravity(Gravity.CENTER_VERTICAL);return v;
  }
  TextView strong(String s,float size){TextView v=text(s,size,WHITE);v.setTypeface(null,Typeface.BOLD);return v;}
  GradientDrawable bg(int fill,int line,int radius){
@@ -81,17 +81,22 @@ public final class MainActivity extends Activity {
  }
  void show(int t){tab=t;screen="";closeOverlay();sky.scene=t;sky.invalidate();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);if(t==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected"))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);drawNav();switch(t){case 0:home();break;case 1:servers();break;case 2:diagnostics();break;case 3:journal();break;case 4:profile();break;}}
  void drawNav(){
-  nav.removeAllViews();nav.setBackground(bg(0x9916233c,0xff3d6282,0));
+  nav.removeAllViews();nav.setBackground(new android.graphics.drawable.ColorDrawable(0xf00c162b));
   String[] names={"VPN","Серверы","Диагностика","Журнал","Профиль"},icons={"power","servers","ping","log","profile"};
-  for(int i=0;i<5;i++){final int index=i;LinearLayout item=vertical();item.setGravity(Gravity.CENTER);
-   Art a=new Art(this,icons[i],tab==i?MINT:GRAY);item.addView(a,new LinearLayout.LayoutParams(dp(25),dp(25)));
-   TextView label=text(names[i],10,tab==i?MINT:GRAY);label.setGravity(Gravity.CENTER);item.addView(label,new LinearLayout.LayoutParams(-1,dp(25)));
-   nav.addView(item,new LinearLayout.LayoutParams(0,-1,1));item.setOnClickListener(v->show(index));
+  for(int i=0;i<5;i++){
+   final int index=i;FrameLayout cell=new FrameLayout(this);
+   View rule=new View(this);rule.setBackgroundColor(i==tab?MINT:Look.RULE);
+   FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(i==tab?dp(32):-1,i==tab?dp(2):1,Gravity.TOP|Gravity.CENTER_HORIZONTAL);cell.addView(rule,rp);
+   LinearLayout item=vertical();item.setGravity(Gravity.CENTER);item.setPadding(0,dp(8),0,0);
+   Art icon=new Art(this,icons[i],tab==i?MINT:GRAY);item.addView(icon,new LinearLayout.LayoutParams(dp(25),dp(25)));
+   TextView label=text(names[i],10,tab==i?MINT:GRAY);label.setGravity(Gravity.CENTER);if(tab==i)label.setTypeface(null,Typeface.BOLD);item.addView(label,new LinearLayout.LayoutParams(-1,dp(25)));
+   cell.addView(item,new FrameLayout.LayoutParams(-1,-1));cell.setOnClickListener(v->show(index));cell.setContentDescription(names[i]);cell.setSelected(tab==i);
+   nav.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
   }
  }
  void home(){dashboard=new Dashboard(this);dashboard.draw();}
  void refreshHome(){if(dashboard!=null)dashboard.refresh();}
- static String amount(long v){return v>=1000000000?String.format(Locale.getDefault(),"%.2f ГБ",v/1e9):v>=1000000?String.format(Locale.getDefault(),"%.2f МБ",v/1e6):String.format(Locale.getDefault(),"%.1f КБ",v/1e3);}
+ static String amount(long v){return v>=1000000000?String.format(new Locale("ru","RU"),"%.2f ГБ",v/1e9):v>=1000000?String.format(new Locale("ru","RU"),"%.2f МБ",v/1e6):String.format(new Locale("ru","RU"),"%.1f КБ",v/1e3);}
  void connect(){
   if(Vpn.state!=Vpn.OFF){startService(new Intent(this,Vpn.class).setAction("stop"));return;}
   if(selected()==null){show(1);return;}
@@ -108,11 +113,11 @@ public final class MainActivity extends Activity {
  }
  void importInput(String s,JSONObject prev){
   work.execute(()->{
-   try{JSONObject sub=Net.fetch(s.trim());Net.install(sub,prev);runOnUiThread(()->show(1));}
+   try{JSONObject sub=Net.fetch(s.trim());Net.install(sub,prev);if(prev==null)Subscriptions.restoreSource(sub.optString("source"));runOnUiThread(()->show(1));}
    catch(Exception e){runOnUiThread(()->notice("Не удалось добавить подписку","Поставщик подписки не предоставил совместимый список серверов. Проверьте ссылку и лимит устройств."));}
   });
  }
- void notice(String t,String message){new AlertDialog.Builder(this).setTitle(t).setMessage(message).setPositiveButton("Понятно",null).show();}
+ void notice(String t,String message){LinearLayout c=vertical();c.setPadding(dp(20),dp(22),dp(20),dp(17));c.setBackground(Look.modal(dp(20)));c.addView(strong(t,20));gap(c,14);c.addView(text(message,15,Look.SECONDARY));gap(c,20);c.addView(primary("Понятно",()->closeOverlay()));overlay(c);}
  void servers(){new ServersScreen(this).draw();}
  void nodeMenu(JSONObject n){
   new AlertDialog.Builder(this).setTitle(n.optString("name")).setItems(new String[]{"Избранное","Удалить"},(d,w)->{
@@ -127,7 +132,7 @@ public final class MainActivity extends Activity {
   new AlertDialog.Builder(this).setTitle(sub.optString("name")).setItems(new String[]{"DNS и правила из JSON · "+(sub.optBoolean("providerRules",true)?"вкл":"выкл"),"Проверить все серверы","Удалить подписку"},(d,w)->{
    if(w==0){boolean on=!sub.optBoolean("providerRules",true);put(sub,"providerRules",on);for(JSONObject n:items(sub.optJSONArray("nodes")))put(n,"providerRules",on);save();}
    if(w==1)for(JSONObject n:items(sub.optJSONArray("nodes"))){String k=n.optString("id");if(pinging.add(k))Net.pings.execute(()->{String r;try{r=Net.ping(n);}catch(Exception e){r="Ошибка";}String result=r;runOnUiThread(()->{pinging.remove(k);results.put(k,result);if(tab==1)servers();});});}
-   if(w==2){JSONArray a=prefs.optJSONArray("subs");for(int i=0;i<a.length();i++)if(a.optJSONObject(i)==sub){a.remove(i);break;}save();servers();}
+   if(w==2)confirmRemoveSubscription(sub);
   }).show();
  }
  void add(){
@@ -222,6 +227,28 @@ public final class MainActivity extends Activity {
    for(JSONObject sub:items(prefs.optJSONArray("subs"))){JSONArray nodes=sub.optJSONArray("nodes");for(int i=nodes.length()-1;i>=0;i--)if(n.optString("id").equals(nodes.optJSONObject(i).optString("id")))nodes.remove(i);}
    prefs.optJSONObject("stars").remove(n.optString("id"));save();servers();
   }).show();
+ }
+ void confirmRemoveSubscription(JSONObject sub){
+  if(Subscriptions.find(sub.optString("group"))==null)return;
+  new AlertDialog.Builder(this).setTitle("Удалить подписку?")
+   .setMessage("Подписка и её серверы будут удалены только из Nova. Если VPN использует эту подписку, он будет отключён. Аккаунт и подписка у провайдера сохранятся.")
+   .setNegativeButton("Отмена",null).setPositiveButton("Удалить с устройства",(d,w)->removeSubscription(sub)).show();
+ }
+ void removeSubscription(JSONObject sub){
+  String group=sub.optString("group");if(!deleting.add(group))return;
+  if(Subscriptions.find(group)==null){deleting.remove(group);return;}
+  for(JSONObject n:items(sub.optJSONArray("nodes"))){Net.PingTask task=pingTasks.get(n.optString("id"));if(task!=null)task.stop();}
+  boolean uses=Vpn.state!=Vpn.OFF&&Vpn.current!=null&&Subscriptions.contains(sub,Vpn.current.optString("id"));
+  if(uses)startService(new Intent(this,Vpn.class).setAction("stop"));
+  long deadline=SystemClock.elapsedRealtime()+12000;
+  Runnable finish=new Runnable(){public void run(){
+   if(uses&&Vpn.state!=Vpn.OFF){
+    if(SystemClock.elapsedRealtime()<deadline){clock.postDelayed(this,150);return;}
+    deleting.remove(group);notice("Подписка сохранена","VPN ещё отключается. Повторите удаление после отключения.");return;
+   }
+   for(JSONObject n:items(sub.optJSONArray("nodes"))){String id=n.optString("id");results.remove(id);pinging.remove(id);}
+   Subscriptions.remove(group);deleting.remove(group);if(tab==1&&screen.isEmpty())servers();
+  }};finish.run();
  }
  void web(String url){
   screen="cabinet";body.removeAllViews();LinearLayout box=vertical();body.addView(box);box.addView(button("‹  Вернуться в Nova",()->show(tab)));

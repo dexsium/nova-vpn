@@ -68,7 +68,8 @@ final class ServersScreen {
   LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(15),a.dp(8),a.dp(8),a.dp(8));row.setBackground(Look.panel(a.dp(13)));
   Art layers=new Art(a,"layers",Look.LILAC);row.addView(layers,new LinearLayout.LayoutParams(a.dp(27),a.dp(29)));
   View divider=new View(a);divider.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(28));lp.setMargins(a.dp(15),0,a.dp(12),0);row.addView(divider,lp);
-  LinearLayout names=a.vertical();names.addView(a.text(sub.optString("name"),16,WHITE));names.addView(a.text(sub.optJSONArray("nodes").length()+" серверов",12,Look.SECONDARY));row.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+  int count=sub.optJSONArray("nodes").length();String noun=count%100>=11&&count%100<=14?"серверов":count%10==1?"сервер":count%10>=2&&count%10<=4?"сервера":"серверов";
+  LinearLayout names=a.vertical();names.addView(a.text(sub.optString("name"),16,WHITE));names.addView(a.text(count+" "+noun,12,Look.SECONDARY));row.addView(names,new LinearLayout.LayoutParams(0,-2,1));
   View line=new View(a);line.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(1,a.dp(28));l.rightMargin=a.dp(10);row.addView(line,l);
   String group=sub.optString("group");
   if(sub.has("source")){
@@ -79,10 +80,14 @@ final class ServersScreen {
   }
   final Look.Action[] all=new Look.Action[1];all[0]=new Look.Action(a,"ping","",false,()->{for(JSONObject n:items(sub.optJSONArray("nodes")))a.measure(n,null);});
   all[0].setContentDescription("Проверить пинг серверов");row.addView(all[0],new LinearLayout.LayoutParams(a.dp(34),a.dp(32)));
-  a.page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.setOnLongClickListener(v->{a.subscriptionMenu(sub);return true;});
+  a.page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.setOnClickListener(v->a.subscriptionMenu(sub));row.setOnLongClickListener(v->{a.subscriptionMenu(sub);return true;});
+  row.setContentDescription(sub.optString("name")+". Меню подписки");
   if(sub.has("download")){
    a.gap(a.page,15);TextView caption=a.text("Расход трафика",12,WHITE);caption.setPadding(a.dp(4),0,0,a.dp(8));a.page.addView(caption);
-   TextView meter=a.strong(a.amount(sub.optLong("download")+sub.optLong("upload"))+" · "+(sub.optLong("total")==0?"Безлимит":a.amount(sub.optLong("total"))),16);
+   String suffix=sub.optLong("total")==0?"Безлимит":a.amount(sub.optLong("total"));
+   String value=a.amount(sub.optLong("download")+sub.optLong("upload"))+" · "+suffix;
+   TextView meter=a.strong(value,16);android.text.SpannableString styled=new android.text.SpannableString(value);
+   styled.setSpan(new android.text.style.ForegroundColorSpan(MINT),value.length()-suffix.length(),value.length(),0);meter.setText(styled);
    meter.setGravity(Gravity.CENTER);android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff303f79,0xff49417d});fill.setCornerRadius(a.dp(30));meter.setBackground(fill);a.page.addView(meter,new LinearLayout.LayoutParams(-1,a.dp(31)));
   }
  }

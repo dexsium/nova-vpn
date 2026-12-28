@@ -13,6 +13,7 @@ import static io.github.dexsium.novavpn.Data.*;
 
 public final class Smoke extends Instrumentation{
  MainActivity a;
+ final AtomicInteger connectionLinks=new AtomicInteger();
  void check(boolean value,String what){if(!value)throw new AssertionError(what);}
  void ui(Runnable run){runOnMainSync(run);waitForIdleSync();}
  void waitFor(BooleanSupplier condition)throws Exception{
@@ -30,7 +31,10 @@ public final class Smoke extends Instrumentation{
   if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root;for(int i=0;i<g.getChildCount();i++){T v=find(g.getChildAt(i),cls);if(v!=null)return v;}}return null;
  }
  void shot(String name)throws Exception{
-  SystemClock.sleep(250);waitForIdleSync();Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"screenshot");
+  java.util.concurrent.CountDownLatch committed=new java.util.concurrent.CountDownLatch(1);
+  ui(()->{View decor=a.getWindow().getDecorView();decor.getViewTreeObserver().registerFrameCommitCallback(committed::countDown);decor.invalidate();});
+  check(committed.await(8,java.util.concurrent.TimeUnit.SECONDS),"screen frame committed");
+  SystemClock.sleep(500);waitForIdleSync();Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"screenshot");
   File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();
   try(FileOutputStream out=new FileOutputStream(new File(folder,name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
  }
@@ -44,9 +48,9 @@ public final class Smoke extends Instrumentation{
    TextView login=findText(a.root,"Войти через Telegram");check(login!=null,"native Telegram sign-in is present");
    check(login.isShown()&&login.getHeight()>=a.dp(44),"Telegram sign-in button is visible and tappable");
    shot("01-profile-login");
-   ui(()->a.settings());check(findText(a.root,"Настройки VPN")!=null,"VPN settings title");shot("02-vpn-settings");
+   ui(()->{a.show(0);a.settings();});check(findText(a.root,"Настройки VPN")!=null,"VPN settings title");shot("02-vpn-settings");
    ui(()->new SettingsScreen(a).profile());shot("03-profile-settings");
-   ui(()->a.pingSettings());check(findText(a.root,"Режим (via Proxy)")!=null,"ping modes");shot("04-ping-settings");
+   ui(()->{a.show(0);a.pingSettings();});check(findText(a.root,"Режим (via Proxy)")!=null,"ping modes");shot("04-ping-settings");
    ui(()->{
     try{
      JSONArray nodes=Profiles.parse("vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&type=xhttp&path=%2Fstream&mode=auto#%F0%9F%87%A6%F0%9F%87%B9%20WIFI%20%7C%20%D0%90%D0%B2%D1%81%D1%82%D1%80%D0%B8%D1%8F\n"+
@@ -75,11 +79,40 @@ public final class Smoke extends Instrumentation{
   }
  }
  void pressBack(){getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);SystemClock.sleep(150);}
+ void testRemoval()throws Exception{
+  AtomicReference<JSONObject> removed=new AtomicReference<>(),kept=new AtomicReference<>();
+  AtomicReference<String> selected=new AtomicReference<>();
+  ui(()->{
+   try{
+    removed.set(prefs.getJSONArray("subs").getJSONObject(0));
+    put(removed.get(),"owner",123456);put(removed.get(),"membership",25);
+    JSONObject second=obj("name","Вторая подписка","nodes",Profiles.parse("vless://00000000-0000-4000-8000-000000000004@other.example.org:443?security=tls&type=tcp#Other"));
+    Net.install(second,null);kept.set(second);selected.set(second.getJSONArray("nodes").getJSONObject(0).getString("id"));set("selected",selected.get());a.show(1);
+   }catch(Exception e){throw new RuntimeException(e);}
+  });
+  ui(()->a.confirmRemoveSubscription(removed.get()));shot("13-delete-subscription-confirm");
+  android.view.accessibility.AccessibilityNodeInfo cancel=getUiAutomation().getRootInActiveWindow().findAccessibilityNodeInfosByText("Отмена").get(0);
+  cancel.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);SystemClock.sleep(250);
+  check(Subscriptions.find(removed.get().optString("group"))!=null,"cancel keeps subscription");
+  ui(()->a.confirmRemoveSubscription(removed.get()));SystemClock.sleep(500);
+  java.util.List<android.view.accessibility.AccessibilityNodeInfo> buttons=getUiAutomation().getRootInActiveWindow().findAccessibilityNodeInfosByText("Удалить с устройства");
+  check(!buttons.isEmpty(),"subscription deletion is enabled");
+  buttons.get(0).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+  waitFor(()->Subscriptions.find(removed.get().optString("group"))==null);
+  check(Subscriptions.find(kept.get().optString("group"))!=null,"other subscription preserved");
+  check(selected.get().equals(prefs.optString("selected")),"other selected server preserved");
+  check(Subscriptions.hidden(123456,25,null),"deleted store subscription cannot reappear automatically");
+  Cabinet.reload(true);waitFor(()->!Cabinet.busy);
+  check(Subscriptions.find(removed.get().optString("group"))==null,"profile reload cannot restore deleted subscription");
+  check(connectionLinks.get()==0,"deleted subscription is skipped before requesting a connection link");
+  ui(()->Subscriptions.restore(123456,25,null));
+  check(!Subscriptions.hidden(123456,25,null),"explicit add can restore store subscription");
+ }
  void testLogin()throws Exception{
   // Exercise the real client state machine against synthetic replies. No bot or subscription is contacted.
   Cabinet.Transport original=Cabinet.transport;
   AtomicInteger poll=new AtomicInteger();
-  JSONObject profile=obj("id",123456,"first_name","Александр","username","nova_demo","balance_kopeks",27601);
+  JSONObject profile=obj("id",123456,"first_name","Александр","last_name",JSONObject.NULL,"username","nova_demo","balance_kopeks",27601);
   JSONObject plan=obj("id",25,"tariff_name","Максимальный","is_active",true,"hide_subscription_link",true,"days_left",24,"device_limit",2,"traffic_used_gb",8.19,"traffic_limit_gb",400,"end_date","2027-01-21T00:00:00Z");
   Cabinet.transport=(path,verb,body,bearer)->{
    if(path.equals("auth/deeplink/request"))return new Cabinet.Reply(200,obj("token","test_ticket_123","bot_username","NovaTestBot","expires_in",300));
@@ -89,6 +122,7 @@ public final class Smoke extends Instrumentation{
    }
    if(path.equals("auth/me"))return new Cabinet.Reply(200,profile);
    if(path.equals("subscriptions"))return new Cabinet.Reply(200,obj("subscriptions",new JSONArray().put(plan)));
+   if(path.startsWith("subscription/connection-link")){connectionLinks.incrementAndGet();return new Cabinet.Reply(200,obj("subscription_url","https://not-called.example.invalid/test"));}
    if(path.equals("auth/logout"))return new Cabinet.Reply(200,obj());
    throw new IOException("unexpected test request");
   };
@@ -101,6 +135,7 @@ public final class Smoke extends Instrumentation{
    check(Cabinet.authorized()&&!Cabinet.pending()&&Cabinet.user!=null,"200 persists valid session and opens account");
    ui(()->a.show(4));check(findText(a.root,"Александр")!=null,"native profile after Telegram confirmation");
    shot("12-account");
+   put(plan,"hide_subscription_link",false);testRemoval();
    ui(()->Cabinet.logout());check(!Cabinet.authorized()&&Cabinet.user==null,"logout clears session");
    // A reply received after cancellation cannot recreate the session.
    Cabinet.transport=(path,verb,body,bearer)->{

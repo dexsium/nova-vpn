@@ -462,6 +462,7 @@ enum ShopFailure:LocalizedError {
             var deferred = false
             importNote = nil
             for item in plans where item.allowsLink {
+                if m.library.suppressedShopImports?.contains(item.libraryKey(userID:user.id)) == true {continue}
                 let url:URL
                 do {
                     guard let resolved = try await resolve(item) else {
@@ -475,6 +476,7 @@ enum ShopFailure:LocalizedError {
                     continue
                 }
                 guard authorized, !locked, !Task.isCancelled else {return}
+                if m.library.suppressedSubscriptionSources?.contains(url.absoluteString) == true {continue}
                 if !forceImport,let lastImport,Date().timeIntervalSince(lastImport) < 900,
                    m.library.records.contains(where:{
                        $0.source == url && !$0.revoked && !m.access.needsRegistration(url,record:$0)
@@ -483,6 +485,8 @@ enum ShopFailure:LocalizedError {
                     deferred = true
                     continue
                 }
+                if m.library.suppressedShopImports?.contains(item.libraryKey(userID:user.id)) == true {continue}
+                if m.library.suppressedSubscriptionSources?.contains(url.absoluteString) == true {continue}
                 await m.load(url.absoluteString,shopKey:item.libraryKey(userID:user.id))
                 guard authorized, !locked, !Task.isCancelled else {return}
                 if m.sourcePrompt != nil {return}

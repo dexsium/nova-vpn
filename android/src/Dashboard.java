@@ -27,7 +27,7 @@ final class Dashboard {
   action=a.strong("",21);action.setGravity(Gravity.CENTER);a.page.addView(action,new LinearLayout.LayoutParams(-1,a.dp(40)));action.setOnClickListener(v->a.connect());
   status=a.text("",11,GRAY);status.setGravity(Gravity.CENTER);status.setMaxLines(2);a.page.addView(status,new LinearLayout.LayoutParams(-1,a.dp(38)));
   status.setOnClickListener(v->{if(Vpn.state==Vpn.ON){Vpn.health(true);refresh();}});
-  JSONObject n=selected();LinearLayout endpoint=a.card(a.page);endpoint.setOrientation(LinearLayout.HORIZONTAL);endpoint.setGravity(Gravity.CENTER_VERTICAL);endpoint.setMinimumHeight(a.dp(64));endpoint.setPadding(a.dp(18),a.dp(12),a.dp(14),a.dp(12));
+  JSONObject n=Vpn.state==Vpn.ON&&Vpn.current!=null?Vpn.current:selected();LinearLayout endpoint=a.card(a.page);endpoint.setOrientation(LinearLayout.HORIZONTAL);endpoint.setGravity(Gravity.CENTER_VERTICAL);endpoint.setMinimumHeight(a.dp(64));endpoint.setPadding(a.dp(18),a.dp(12),a.dp(14),a.dp(12));
   View flag;
   if(n!=null&&n.optString("id").equals("telegram"))flag=new Art(a,"telegram",0xff75dcff);else flag=new Look.Flag(a,n==null?"":Look.flag(n.optString("name")));
   LinearLayout.LayoutParams fl=new LinearLayout.LayoutParams(a.dp(33),a.dp(28));fl.rightMargin=a.dp(13);endpoint.addView(flag,fl);

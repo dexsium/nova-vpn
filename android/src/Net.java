@@ -99,6 +99,7 @@ final class Net {
         throw new IOException("empty");
     }
     static void install(JSONObject sub,JSONObject replace)throws Exception{
+        synchronized(Data.class){
         JSONArray list=prefs.getJSONArray("subs");
         int idx=-1;
         for(int i=0;i<list.length();i++){
@@ -114,6 +115,7 @@ final class Net {
         if(idx<0)list.put(sub);else list.put(idx,sub);
         if(selected()==null)put(prefs,"selected",nodes.getJSONObject(0).getString("id"));
         save();log("Серверов в подписке · "+nodes.length());
+        }
     }
     static final ExecutorService pings=Executors.newFixedThreadPool(4);
     static final class PingTask {

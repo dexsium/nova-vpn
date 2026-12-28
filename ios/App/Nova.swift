@@ -213,6 +213,7 @@ struct Servers:View {
     @State var filtering = false
     @State var info:Subscription?
     @State var rename:UUID?
+    @State var deletingSubscription:Subscription?
     @State var title = ""
     @State var work:Task<Void,Never>?
     private enum PendingInput {
@@ -244,6 +245,19 @@ struct Servers:View {
         NavigationStack {
             subscriptionList
                 .novaPageNavigation("Серверы")
+            .confirmationDialog("Удалить подписку?",isPresented:Binding(
+                get:{deletingSubscription != nil},set:{if !$0 {deletingSubscription = nil}}),
+                titleVisibility:.visible) {
+                if let item = deletingSubscription {
+                    Button("Удалить с устройства",role:.destructive) {
+                        deletingSubscription = nil
+                        Task {await m.remove(item)}
+                    }
+                }
+                Button("Отмена",role:.cancel) {deletingSubscription = nil}
+            } message: {
+                Text("Подписка и её серверы будут удалены только из Nova. Если VPN использует эту подписку, он будет отключён. Аккаунт и подписка у провайдера сохранятся.")
+            }
             .alert("Название",isPresented:Binding(get:{rename != nil},set:{_ in})) {
                 TextField("Название",text:$title)
                 Button("Сохранить") { if let i = m.library.records.firstIndex(where:{$0.id == rename}) {m.library.records[i].title = title;m.library.records[i].renamed = true;m.save()};rename = nil }.disabled(title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)

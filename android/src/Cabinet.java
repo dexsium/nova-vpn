@@ -115,6 +115,7 @@ final class Cabinet {
   if(force||System.currentTimeMillis()-lastReload>900000){
    for(JSONObject plan:items(all)){
     if(gen!=generation)return;
+    if(Subscriptions.hidden(person.optLong("id"),plan.optLong("id"),null))continue;
     String status=plan.optString("status");
     if(!plan.optBoolean("is_active",status.matches("(?i)active|trial"))||plan.optBoolean("is_expired")||plan.optBoolean("is_limited")||plan.optBoolean("hide_subscription_link"))continue;
     try{
@@ -122,10 +123,12 @@ final class Cabinet {
      if(link.optBoolean("hide_link"))continue;
      String url=link.optString("subscription_url");
      if(!url.startsWith("https://"))continue;
+     if(Subscriptions.hidden(person.optLong("id"),plan.optLong("id"),url))continue;
      JSONObject old=null;for(JSONObject sub:items(prefs.optJSONArray("subs")))if(url.equals(sub.optString("source"))){old=sub;break;}
      if(old!=null&&!force)continue;
      JSONObject sub=Net.fetch(url);
      if(gen!=generation)return;
+     if(Subscriptions.hidden(person.optLong("id"),plan.optLong("id"),url))continue;
      // Keep manually imported subscriptions when the user signs out.
      if(old==null||old.has("owner")){put(sub,"owner",person.getLong("id"));put(sub,"membership",plan.getLong("id"));}
      Net.install(sub,old);
@@ -133,6 +136,23 @@ final class Cabinet {
    }
    lastReload=System.currentTimeMillis();
   }
+ }
+ static void add(JSONObject plan){
+  if(!authorized()||busy||user==null)return;
+  busy=true;note="";long gen=generation,owner=user.optLong("id");signal();
+  queue.execute(()->{
+   try{
+    JSONObject reply=api("subscription/connection-link?subscription_id="+plan.getInt("id"));
+    String url=reply.optString("subscription_url");
+    if(reply.optBoolean("hide_link")||!url.startsWith("https://"))throw new IOException();
+    JSONObject old=null;for(JSONObject s:items(prefs.optJSONArray("subs")))if(url.equals(s.optString("source"))){old=s;break;}
+    JSONObject sub=Net.fetch(url);
+    if(gen!=generation)return;
+    if(old==null||old.has("owner")){put(sub,"owner",owner);put(sub,"membership",plan.optLong("id"));}
+    Net.install(sub,old);Subscriptions.restore(owner,plan.optLong("id"),url);
+   }catch(Exception e){if(gen==generation)note="Не удалось добавить серверы подписки. Повторите попытку.";}
+   finally{busy=false;signal();}
+  });
  }
  static void logout(){
   JSONObject old=prefs.optJSONObject("session");long owner=user==null?-1:user.optLong("id",-1);

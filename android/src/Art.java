@@ -35,7 +35,7 @@ final class Art extends View {
    for(int i=0;i<120;i++){c.drawLine(0,79,0,i%10==0?72:76,p);c.rotate(3);}
    p.setStrokeWidth(6);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(on?MINT:BLUE);c.drawArc(-28,-28,28,28,-45,270,false,p);c.drawLine(0,-32,0,-2,p);return;
   }
-  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.min(w,h)*.065f);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(color);
+  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.65f);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(color);
   c.translate(w*.08f,h*.08f);c.scale(w*.84f/24,h*.84f/24);
   switch(name){
    case "power":c.drawArc(2,2,22,22,-55,290,false,p);c.drawLine(12,1,12,12,p);break;
@@ -55,6 +55,7 @@ final class Art extends View {
    case "camera":c.drawRoundRect(1,5,16,19,3,3,p);Path cam=new Path();cam.moveTo(16,10);cam.lineTo(23,6);cam.lineTo(23,18);cam.lineTo(16,14);c.drawPath(cam,p);break;
    case "qr":for(int i=0;i<4;i++){Path corner=new Path();corner.moveTo(2,8);corner.lineTo(2,2);corner.lineTo(8,2);c.drawPath(corner,p);c.rotate(90,12,12);}c.drawLine(3,12,21,12,p);break;
    case "file":Path file=new Path();file.moveTo(4,1);file.lineTo(14,1);file.lineTo(20,7);file.lineTo(20,23);file.lineTo(4,23);file.close();file.moveTo(14,1);file.lineTo(14,7);file.lineTo(20,7);c.drawPath(file,p);break;
+   case "trash":c.drawRoundRect(5,6,19,23,2,2,p);c.drawLine(3,5,21,5,p);c.drawRoundRect(9,1,15,5,1,1,p);c.drawLine(10,10,10,18,p);c.drawLine(14,10,14,18,p);break;
    case "gift":c.drawRect(3,10,21,23,p);c.drawRect(1,6,23,11,p);c.drawLine(12,6,12,23,p);c.drawOval(4,0,12,6,p);c.drawOval(12,0,20,6,p);break;
    case "chat":c.drawRoundRect(1,2,23,18,4,4,p);c.drawLine(6,18,5,23,p);c.drawLine(5,23,12,18,p);c.drawLine(6,7,18,7,p);c.drawLine(6,12,14,12,p);break;
    case "people":c.drawCircle(9,6,4,p);c.drawArc(1,13,17,27,180,180,true,p);c.drawArc(12,2,22,12,-100,205,false,p);c.drawArc(14,13,25,26,200,125,false,p);break;

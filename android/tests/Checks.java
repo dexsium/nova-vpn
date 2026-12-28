@@ -31,6 +31,7 @@ public class Checks {
   require(Cellular.classify(false,false,false,false)==Cellular.UNKNOWN,"BS unavailable");
   require(ServersScreen.group(obj("name","🇦🇹 WIFI | Австрия")).equals("WI-FI"),"Wi-Fi grouping");
   require(ServersScreen.name(obj("name","🇦🇹 WIFI | Австрия")).equals("Австрия"),"server display title");
+  require(AccountScreen.displayName(obj("first_name","Александр","last_name",JSONObject.NULL,"username",JSONObject.NULL)).equals("Александр"),"nullable Telegram fields");
   System.out.println("PASS: XHTTP import, JSON roundtrip, routing, TLS, Hysteria2, local endpoints");
  }
 }

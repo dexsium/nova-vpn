@@ -32,6 +32,9 @@ struct Library: Codable {
     var sourceAccess:SourceAccess?
     // Only records created by the store are removed on sign-out.
     var shopRecords:[String:UUID]?
+    // Explicit deletion suppresses background imports until Add to VPN is used again.
+    var suppressedShopImports:Set<String>?
+    var suppressedSubscriptionSources:Set<String>?
     var installedServer:UUID?
 }
 struct SourcePrompt:Identifiable {
@@ -633,10 +636,12 @@ struct SourcePrompt:Identifiable {
                 for node in old.snapshot.nodes {latency[node.id] = nil}
                 library.records[i] = item
             } else { library.records.append(item) }
+            if let source {library.suppressedSubscriptionSources?.remove(source.absoluteString)}
             if let shopKey, old == nil || old?.id == boundID {
                 var ids = library.shopRecords ?? [:]
                 ids[shopKey] = item.id
                 library.shopRecords = ids
+                library.suppressedShopImports?.remove(shopKey)
             }
             log("subscription","Узлов \(item.snapshot.nodes.count), пропущено \(item.snapshot.skipped)",start,network:importPath)
             if reveal {
@@ -831,21 +836,63 @@ struct SourcePrompt:Identifiable {
         save()
     }
 
+    var canRemoveSubscription:Bool { !busy && !restoring && !switching && sourcePrompt == nil }
     func remove(_ item:Subscription) async {
-        guard idle,!busy else {return}
-        stopChecking()
+        guard canRemoveSubscription,let stored = library.records.first(where:{$0.id == item.id}) else {return}
+        let nodes = Set(stored.snapshot.nodes.map(\.id))
+        let plan = SubscriptionRemovalPlan(subscription:stored.id,nodes:nodes,selected:library.selected,
+                                           installed:library.installedServer,
+                                           runningSubscription:idle ? nil : current?.0.id,active:!idle)
+        stopChecking(nodes)
         busy = true;defer { busy = false }
         do {
-            if vpnNotice == nil, let m = manager, let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String,UUID(uuidString:id) != nil {
+            if plan.stopTunnel {
+                guard let m = manager else {
+                    message = "Не удалось получить активный VPN-профиль. Сначала отключите VPN и повторите удаление."
+                    return
+                }
+                if m.isOnDemandEnabled {
+                    m.isOnDemandEnabled = false
+                    m.onDemandRules = []
+                    try await m.saveToPreferences()
+                }
+                userStop = true
+                m.connection.stopVPNTunnel()
+                for _ in 0..<120 {
+                    if m.connection.status == .disconnected || m.connection.status == .invalid {break}
+                    try await Task.sleep(nanoseconds:100_000_000)
+                }
+                sync()
+                guard idle else {
+                    message = "iOS ещё отключает VPN. Подписка сохранена. Повторите удаление после отключения."
+                    return
+                }
+            }
+            if plan.removeConfiguration, let m = manager {
+                let id = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["id"] as? String
                 try await m.removeFromPreferences()
                 manager = nil
                 library.installedServer = nil
-                try? Vault.remove(id)
+                if let id,UUID(uuidString:id) != nil {try? Vault.remove(id)}
+                sync()
             }
-            if current?.0.id == item.id { library.selected = nil }
-            library.records.removeAll { $0.id == item.id }
-            library.shopRecords = library.shopRecords?.filter { $0.value != item.id }
-            library.favorites.subtract(item.snapshot.nodes.map(\.id))
+            if plan.clearSelection {library.selected = nil}
+            if library.installedServer.map(nodes.contains) == true {library.installedServer = nil}
+            let keys = library.shopRecords?.filter{$0.value == stored.id}.map(\.key) ?? []
+            if !keys.isEmpty {
+                var hidden = library.suppressedShopImports ?? []
+                hidden.formUnion(keys)
+                library.suppressedShopImports = hidden
+            }
+            if let source = stored.source {
+                var hidden = library.suppressedSubscriptionSources ?? []
+                hidden.insert(source.absoluteString)
+                library.suppressedSubscriptionSources = hidden
+            }
+            library.records.removeAll { $0.id == stored.id }
+            library.shopRecords = library.shopRecords?.filter { $0.value != stored.id }
+            library.favorites.subtract(nodes)
+            for id in nodes {latency[id] = nil}
             save()
         } catch { message = "Не удалось удалить VPN-профиль." }
     }

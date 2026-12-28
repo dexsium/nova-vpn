@@ -20,7 +20,7 @@ final class Cellular {
  boolean mobile(){
   ConnectivityManager cm=a.getSystemService(ConnectivityManager.class);
   Network n=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(n);
-  return cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)&&!cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+  return cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)&&!cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&!cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
  }
  void stop(){generation++;network=null;state=CHECKING;local=external=null;busy=false;checked=0;}
  boolean poll(){
@@ -62,7 +62,7 @@ final class Cellular {
  static final class LinearDetails{
   final android.widget.LinearLayout content;
   LinearDetails(MainActivity a,Cellular model){
-   content=a.vertical();content.setPadding(a.dp(21),a.dp(23),a.dp(21),a.dp(19));content.setBackground(Look.panel(a.dp(21)));
+   content=a.vertical();content.setPadding(a.dp(21),a.dp(23),a.dp(21),a.dp(19));content.setBackground(Look.modal(a.dp(21)));
    android.widget.LinearLayout head=new android.widget.LinearLayout(a);head.setGravity(android.view.Gravity.CENTER_VERTICAL);
    Art icon=new Art(a,"cell",0xff6092ff);icon.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));icon.setBackground(a.bg(0x302a66d0,0x776a91cb,12));head.addView(icon,new android.widget.LinearLayout.LayoutParams(a.dp(46),a.dp(46)));
    android.widget.TextView title=a.strong("Белый список\nоператора",20);android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=a.dp(14);head.addView(title,lp);content.addView(head);

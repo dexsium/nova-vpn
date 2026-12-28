@@ -18,8 +18,23 @@ final class Look {
  static void line(LinearLayout p,int inset){
   View v=new View(p.getContext());v.setBackgroundColor(RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,1);lp.leftMargin=inset;p.addView(v,lp);
  }
+ static GradientDrawable modal(int radius){
+  GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xfa20345b,0xf7101c32,0xfa151f36});
+  g.setCornerRadius(radius);g.setStroke(1,0xff9eafff);return g;
+ }
  static TextView label(Context c,String title,int size,int color){
   TextView t=new TextView(c);t.setText(title);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);return t;
+ }
+ static final class Toggle extends Switch{
+  final Paint p=new Paint(3);
+  Toggle(Context c){super(c);setPadding(0,0,0,0);}
+  protected void onMeasure(int w,int h){super.onMeasure(w,h);setMeasuredDimension(resolveSize(d(getContext(),52),w),resolveSize(d(getContext(),44),h));}
+  protected void onDraw(Canvas c){
+   float scale=getResources().getDisplayMetrics().density,cy=getHeight()/2f,left=(getWidth()-50*scale)/2;
+   p.setColor(isChecked()?0xff087eff:0xff384052);c.drawRoundRect(left,cy-14*scale,left+50*scale,cy+14*scale,14*scale,14*scale,p);
+   p.setColor(0x22000000);float x=left+(isChecked()?36:14)*scale;c.drawCircle(x,cy+scale,12.5f*scale,p);
+   p.setColor(Color.WHITE);c.drawCircle(x,cy,12.2f*scale,p);
+  }
  }
  static LinearLayout row(MainActivity a,LinearLayout parent,String name,String icon,String detail,Runnable action){
   LinearLayout r=new LinearLayout(a);r.setGravity(Gravity.CENTER_VERTICAL);r.setMinimumHeight(a.dp(48));
@@ -111,7 +126,8 @@ final class Look {
    super(a);this.content=content;span=a.dp(82);setClipChildren(true);
    TextView left=label(a,"★",24,WHITE);left.setGravity(Gravity.CENTER);left.setBackgroundColor(0xffdb9c27);
    FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(span,-1,Gravity.LEFT);addView(left,l);left.setOnClickListener(v->{reset();favorite.run();});
-   TextView right=label(a,"⌫",28,WHITE);right.setGravity(Gravity.CENTER);right.setBackgroundColor(0xffff3946);
+   FrameLayout right=new FrameLayout(a);right.setBackgroundColor(0xffff3946);Art trash=new Art(a,"trash",WHITE);
+   right.addView(trash,new FrameLayout.LayoutParams(a.dp(26),a.dp(28),Gravity.CENTER));right.setContentDescription("Удалить сервер");
    addView(right,new FrameLayout.LayoutParams(span,-1,Gravity.RIGHT));right.setOnClickListener(v->{reset();delete.run();});
    addView(content,new FrameLayout.LayoutParams(-1,-2));
    setBackgroundColor(0xff070e23);

@@ -243,8 +243,8 @@ extension Servers {
             }.disabled(!m.canRefresh || !m.library.records.contains(where:{$0.source != nil}))
             Button {title = sub.displayTitle; rename = sub.id} label:{Label("Переименовать",systemImage:"pencil")}
                 .disabled(!m.idle || m.busy)
-            Button(role:.destructive) {Task {await m.remove(sub)}} label:{Label("Удалить подписку",systemImage:"trash")}
-                .disabled(!m.idle || m.busy)
+            Button(role:.destructive) {deletingSubscription = sub} label:{Label("Удалить подписку",systemImage:"trash")}
+                .disabled(!m.canRemoveSubscription)
         } label:{
             HStack(spacing:0) {
                 Image(systemName:"square.3.layers.3d")

@@ -51,7 +51,7 @@ final class AccountScreen {
   BiometricPrompt prompt=new BiometricPrompt.Builder(a).setTitle("Открыть профиль Nova VPN")
    .setSubtitle("Подтвердите, что это вы").setDeviceCredentialAllowed(true).build();
   prompt.authenticate(new CancellationSignal(),a.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
-   @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){a.prompting=false;a.profileUnlocked=true;if(enable)set("profileProtected",true);if(a.tab==4)draw();}
+   @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){a.prompting=false;a.profileUnlocked=true;if(enable)set("profileProtected",true);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(a.tab==4)draw();}
    @Override public void onAuthenticationError(int code,CharSequence err){a.prompting=false;if(enable)a.notice("Защита профиля",err.toString());}
   });
  }
@@ -59,9 +59,9 @@ final class AccountScreen {
   JSONObject user=Cabinet.user;
   if(user==null){a.page.addView(a.text(Cabinet.note.isEmpty()?"Загружаем профиль…":Cabinet.note,15,GRAY));a.page.addView(a.primary("Повторить",()->Cabinet.reload(true)));if(!Cabinet.busy)Cabinet.reload(false);return;}
   LinearLayout identity=new LinearLayout(a);identity.setGravity(Gravity.CENTER_VERTICAL);identity.setPadding(a.dp(6),a.dp(3),a.dp(6),a.dp(18));
-  String full=(user.optString("first_name","")+" "+user.optString("last_name","")).trim();if(full.isEmpty())full=user.optString("username","Пользователь Telegram");
-  TextView avatar=a.strong(full.substring(0,1).toUpperCase(Locale.ROOT),23);avatar.setTextColor(0xff9fbdff);avatar.setGravity(Gravity.CENTER);avatar.setBackground(a.bg(0xff243658,0x446d8ebc,13));identity.addView(avatar,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));
-  LinearLayout title=a.vertical();title.setPadding(a.dp(13),0,0,0);title.addView(a.strong(full,20));if(!user.optString("username").isEmpty())title.addView(a.text("@"+user.optString("username"),13,GRAY));identity.addView(title);a.page.addView(identity);
+  String full=displayName(user);
+  TextView avatar=a.strong(full.substring(0,full.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),23);avatar.setTextColor(0xff9fbdff);avatar.setGravity(Gravity.CENTER);avatar.setBackground(a.bg(0xff243658,0x446d8ebc,13));identity.addView(avatar,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));
+  LinearLayout title=a.vertical();title.setPadding(a.dp(13),0,0,0);title.addView(a.strong(full,20));if(!str(user,"username").isEmpty())title.addView(a.text("@"+str(user,"username"),13,GRAY));identity.addView(title);a.page.addView(identity);
   LinearLayout balance=a.card(a.page);balance.setPadding(a.dp(18),a.dp(22),a.dp(18),a.dp(17));balance.addView(a.text("Баланс",13,GRAY));
   LinearLayout money=new LinearLayout(a);money.setGravity(Gravity.CENTER_VERTICAL);money.addView(a.strong(money(user.optLong("balance_kopeks")),29),new LinearLayout.LayoutParams(0,-2,1));money.addView(a.button("Пополнить",()->a.web(Net.home)));balance.addView(money);
   for(JSONObject plan:items(Cabinet.plans))membership(plan);
@@ -73,13 +73,15 @@ final class AccountScreen {
   Look.row(a,actions,"Поддержка","chat",null,()->data("Поддержка","tickets?page=1","tickets"));
   section("Настройки");LinearLayout preferences=plain();
   Look.row(a,preferences,"Настройки приложения","gear",null,()->new SettingsScreen(a).profile());Look.line(preferences,a.dp(44));
-  LinearLayout protect=Look.row(a,preferences,"Защитить профиль","lock",null,null);Switch toggle=new Switch(a);toggle.setChecked(prefs.optBoolean("profileProtected"));protect.addView(toggle);
-  toggle.setOnCheckedChangeListener((v,on)->{if(on){toggle.setChecked(false);unlock(true);}else{set("profileProtected",false);a.profileUnlocked=true;}});
+  LinearLayout protect=Look.row(a,preferences,"Защитить профиль","lock",null,null);Switch toggle=new Look.Toggle(a);toggle.setChecked(prefs.optBoolean("profileProtected"));protect.addView(toggle);
+  toggle.setOnCheckedChangeListener((v,on)->{if(on){toggle.setChecked(false);unlock(true);}else{set("profileProtected",false);a.profileUnlocked=true;a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);}});
   TextView privacy=a.text("После сворачивания для входа в профиль потребуется биометрия или код устройства. Серверы останутся доступны.",12,GRAY);privacy.setPadding(0,0,0,a.dp(12));preferences.addView(privacy);Look.line(preferences,0);
   Look.row(a,preferences,Cabinet.busy?"Обновляем профиль…":"Обновить профиль и серверы","refresh",null,()->Cabinet.reload(true));Look.line(preferences,0);
   LinearLayout logout=Look.row(a,preferences,"Выйти из аккаунта","logout",null,null);logout.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Выйти из аккаунта?").setMessage("Сеанс и серверы магазина будут удалены с этого устройства. Вручную добавленные подписки сохранятся.").setNegativeButton("Отмена",null).setPositiveButton("Выйти",(d,w)->Cabinet.logout()).show());
  }
  LinearLayout plain(){LinearLayout p=a.vertical();p.setPadding(a.dp(10),0,a.dp(10),0);a.page.addView(p);return p;}
+ static String str(JSONObject o,String key){return o.isNull(key)?"":o.optString(key,"");}
+ static String displayName(JSONObject o){String full=(str(o,"first_name")+" "+str(o,"last_name")).trim();if(full.isEmpty())full=str(o,"username");return full.isEmpty()?"Пользователь Telegram":full;}
  void section(String text){a.gap(a.page,16);TextView t=a.strong(text,14);t.setTextColor(GRAY);t.setPadding(a.dp(10),0,0,a.dp(7));a.page.addView(t);}
  static String money(long k){return String.format(new Locale("ru","RU"),"%,.2f ₽",k/100d);}
  static String date(String text){try{return java.time.OffsetDateTime.parse(text).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy",new Locale("ru","RU")));}catch(Exception e){return text.isEmpty()?"—":text;}}
@@ -90,7 +92,8 @@ final class AccountScreen {
   heading.addView(a.strong(p.optString("tariff_name","Подписка"),19),new LinearLayout.LayoutParams(0,-2,1));heading.addView(a.text(active?"● Активна":"● Неактивна",12,active?MINT:0xffffbe72));box.addView(heading);a.gap(box,9);
   metric(box,"Действует до",date(p.optString("end_date")),"Осталось дней",p.has("days_left")?p.optString("days_left"):"—");
   Look.line(box,0);metric(box,"Устройства",p.optInt("device_limit")==0?"Без лимита":p.optString("device_limit","—"),"Трафик",p.optString("traffic_used_gb","0")+" / "+(p.optDouble("traffic_limit_gb")==0?"∞":p.optString("traffic_limit_gb"))+" ГБ");
-  a.gap(box,8);box.addView(a.primary("Открыть серверы",()->a.show(1)));
+  if(active){a.gap(box,8);TextView add=a.primary(Cabinet.busy?"Добавляем…":"Добавить в VPN",()->Cabinet.add(p));add.setEnabled(!Cabinet.busy);box.addView(add);}
+  a.gap(box,8);box.addView(a.flat("Открыть серверы",()->a.show(1)));
  }
  void metric(LinearLayout box,String l1,String v1,String l2,String v2){
   LinearLayout row=new LinearLayout(a);
@@ -98,10 +101,11 @@ final class AccountScreen {
  }
  void data(String title,String path,String kind){
   a.screen="account-data";a.base(true);a.heading(title,true);TextView loading=a.text("Загрузка…",14,GRAY);a.page.addView(loading);
+  LinearLayout destination=a.page;
   long owner=Cabinet.user==null?-1:Cabinet.user.optLong("id");
   Cabinet.queue.execute(()->{
    try{JSONObject result=Cabinet.api(path);a.runOnUiThread(()->{
-    if(a.tab!=4||!a.screen.equals("account-data")||Cabinet.user==null||owner!=Cabinet.user.optLong("id"))return;
+    if(a.tab!=4||a.page!=destination||!a.screen.equals("account-data")||Cabinet.user==null||owner!=Cabinet.user.optLong("id"))return;
     loading.setVisibility(View.GONE);
     if(kind.equals("referral")){
      LinearLayout c=a.card(a.page);c.addView(a.strong("Ваш заработок",20));c.addView(a.strong(money(result.optLong("total_earnings_kopeks")),27));
