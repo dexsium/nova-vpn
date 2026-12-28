@@ -12,7 +12,7 @@ curl --fail --retry 3 -sS https://repo.maven.apache.org/maven2/com/google/zxing/
 echo '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  build/zxing.jar' | sha256sum -c
 "$tools/aapt2" compile --dir res -o build/res.zip
 "$tools/aapt2" link -I "$sdk" --manifest AndroidManifest.xml --version-code "$GITHUB_RUN_NUMBER" --version-name "$version" --java build/gen -A build/assets -o build/base.zip build/res.zip
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$sdk" -cp build/classes.jar:build/zxing.jar -d build/classes $(find src build/gen -name '*.java')
+javac -encoding UTF-8 --release 8 -cp "$sdk":build/classes.jar:build/zxing.jar -d build/classes $(find src build/gen -name '*.java')
 jar cf build/app.jar -C build/classes .
 curl --fail --retry 3 -sS https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o build/json.jar
 echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  build/json.jar' | sha256sum -c
