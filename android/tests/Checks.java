@@ -1,0 +1,30 @@
+package io.github.dexsium.novavpn;
+import org.json.*;
+import static io.github.dexsium.novavpn.Data.*;
+public class Checks {
+ static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
+ public static void main(String[] args)throws Exception{
+  String uri="vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&sni=front.example.org&type=xhttp&path=%2Fstream&mode=packet-up&extra=%7B%22uplinkHTTPMethod%22%3A%22GET%22%2C%22uplinkDataPlacement%22%3A%22header%22%7D#Test";
+  JSONObject n=Profiles.parse(uri).getJSONObject(0);
+  JSONObject out=n.getJSONObject("profile").getJSONArray("outbounds").getJSONObject(0);
+  JSONObject stream=out.getJSONObject("streamSettings");
+  require("front.example.org".equals(stream.getJSONObject("tlsSettings").getString("serverName")),"TLS SNI");
+  JSONObject x=stream.getJSONObject("xhttpSettings");
+  require("packet-up".equals(x.getString("mode")),"XHTTP mode");
+  require("/stream".equals(x.getString("path")),"XHTTP path");
+  require("GET".equals(x.getJSONObject("extra").getString("uplinkHTTPMethod")),"XHTTP uplink");
+  JSONObject raw=obj("remarks","Roundtrip","outbounds",new JSONArray().put(out),"dns",obj("servers",new JSONArray().put("1.1.1.1")),"routing",obj("rules",new JSONArray().put(obj("type","field","outboundTag",out.getString("tag"),"domain",new JSONArray().put("example.org")))));
+  JSONObject restored=Profiles.parse(new JSONObject(raw.toString()).toString()).getJSONObject(0);
+  JSONObject profile=restored.getJSONObject("profile");
+  require(profile.getJSONObject("routing").getJSONArray("rules").getJSONObject(0).getString("outboundTag").equals(restored.getString("tag")),"routing primary tag");
+  require(profile.has("dns"),"provider DNS");
+  require("GET".equals(profile.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("xhttpSettings").getJSONObject("extra").getString("uplinkHTTPMethod")),"XHTTP persistence");
+  boolean rejected=false;put(out.getJSONObject("streamSettings").getJSONObject("tlsSettings"),"allowInsecure",true);
+  try{Profiles.parse(raw.toString());}catch(Exception e){rejected=true;}
+  require(rejected,"insecure TLS rejected");
+  require(Profiles.parse("hysteria2://dummy@edge.example.org:443?sni=edge.example.org#HY2").length()==1,"Hysteria2");
+  rejected=false;try{Profiles.parse("vless://00000000-0000-4000-8000-000000000001@localhost:443#Unsafe");}catch(Exception e){rejected=true;}
+  require(rejected,"loopback rejected");
+  System.out.println("PASS: XHTTP import, JSON roundtrip, routing, TLS, Hysteria2, local endpoints");
+ }
+}
