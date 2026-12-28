@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../packages/engine"
+out="$(cd ../../android && pwd)"
+mkdir -p "$out/build"
+version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+go install golang.org/x/mobile/cmd/gomobile@"$version" golang.org/x/mobile/cmd/gobind@"$version"
+export PATH="$(go env GOPATH)/bin:$PATH"
+traced="$(python3 trace_xray.py)"
+cd "$traced"
+go test -tags novatrace -timeout 120s ./...
+cp "$out/bridge_android.go" .
+gomobile bind -target=android/arm64 -androidapi=28 -trimpath -ldflags="-s -w" -o "$out/build/core.aar" . ./control

@@ -1,0 +1,56 @@
+name: Android Release
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/android-vpn', 'main']
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/engine/go.mod
+          cache-dependency-path: packages/engine/go.sum
+      - name: SDK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' > "$RUNNER_TEMP/sdk.log"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        id: core
+        with:
+          path: android/build/core.aar
+          key: android-arm64-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go') }}
+      - name: Bind Nova engine
+        if: steps.core.outputs.cache-hit != 'true'
+        run: bash android/core.sh
+      - name: Check JNI
+        run: |
+          cd android/build
+          unzip -qo core.aar classes.jar 'jni/*'
+          javap -classpath classes.jar engine.Engine engine.Tunnel control.Control control.PingRun
+          readelf -lW jni/arm64-v8a/libgojni.so | grep LOAD
+      - name: Assemble Android
+        if: hashFiles('android/build.sh') != ''
+        run: bash android/build.sh
+        env:
+          NOVA_TELEGRAM_CDN: ${{ secrets.NOVA_TELEGRAM_CDN }}
+      - uses: actions/upload-artifact@v6
+        if: hashFiles('android/build.sh') != ''
+        with:
+          name: NovaVPN-Android
+          path: android/build/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
