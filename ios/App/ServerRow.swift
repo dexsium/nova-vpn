@@ -150,7 +150,6 @@ struct SubscriptionMeter: View {
                     } else {
                         Text(caption).fontWeight(.semibold)
                     }
-                    if compact {Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(Color.serverMint)}
                 }
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.7)
@@ -167,6 +166,9 @@ struct SubscriptionMeter: View {
                         }
                     }
                 }.clipShape(Capsule())
+                    .overlay(alignment:.trailing) {
+                        if compact {Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(Color.serverMint).padding(.trailing,12)}
+                    }
                     .overlay(Capsule().strokeBorder(Color.serverLilac.opacity(compact ? 0.6 : 0),lineWidth:0.8))
                     .contentShape(Capsule()).onTapGesture {details?()}
                     .accessibilityAddTraits(details == nil ? [] : .isButton)

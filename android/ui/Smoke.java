@@ -88,6 +88,7 @@ public final class Smoke extends Instrumentation{
    check(findText(a.root,"edge.example.org")==null,"connection address is hidden");
    shot("05-servers");
    Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"swipe server row");
+   check(((View)row.getParent()).getBackground() instanceof Look.SubscriptionCard,"subscription header, meter and servers share their card");
    ui(()->row.content.setTranslationX(-a.dp(82)));shot("06-server-delete");ui(()->row.content.setTranslationX(a.dp(82)));shot("07-server-favorite");ui(()->row.reset());
    ui(()->a.show(0));shot("08-vpn-off");
    for(int state:new int[]{Cellular.ON,Cellular.OFF,Cellular.UNKNOWN}){
