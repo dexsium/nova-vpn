@@ -48,13 +48,18 @@ func main() {
 	fmt.Println("NOVA_FIXTURE_PUBLIC_KEY", base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()))
 	in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18084, "protocol": "vless", "tag": "reality",
 		"settings":       map[string]any{"decryption": "none", "clients": []any{map[string]any{"id": "11111111-2222-4333-8444-555555555555", "flow": "xtls-rprx-vision"}}},
-		"streamSettings": map[string]any{"network": "tcp", "security": "reality", "realitySettings": map[string]any{"dest": "www.microsoft.com:443", "serverNames": []string{"www.microsoft.com"}, "privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "shortIds": []string{"0123456789abcdef"}}}})
+		"streamSettings": map[string]any{"network": "tcp", "security": "reality", "realitySettings": map[string]any{"dest": "127.0.0.1:18092", "serverNames": []string{"www.microsoft.com"}, "privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "shortIds": []string{"0123456789abcdef"}}}})
 	cert, private, root := fixtureCertificate()
 	fmt.Println("NOVA_FIXTURE_ROOT_CERT", base64.StdEncoding.EncodeToString([]byte(root)))
 	controlCert, err := tls.X509KeyPair([]byte(cert), []byte(private))
 	if err != nil {
 		log.Fatal(err)
 	}
+	camouflage, err := tls.Listen("tcp", "127.0.0.1:18092", &tls.Config{Certificates: []tls.Certificate{controlCert}, MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	go http.Serve(camouflage, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	go func() {
 		control := &http.Server{Addr: "127.0.0.1:18091", TLSConfig: &tls.Config{Certificates: []tls.Certificate{controlCert}}, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/generate_204" {
@@ -98,7 +103,7 @@ func fixtureCertificate() (string, string, string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"nova-fixture.test", "cp.cloudflare.com"}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"nova-fixture.test", "cp.cloudflare.com", "www.microsoft.com"}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &leafKey.PublicKey, caKey)
 	if err != nil {
 		log.Fatal(err)
