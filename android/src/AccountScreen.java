@@ -19,8 +19,8 @@ final class AccountScreen {
   if(Cabinet.authorized())account();else welcome();
  }
  void welcome(){
-  Art envelope=new Art(a,"letter",BLUE);a.page.addView(envelope,new LinearLayout.LayoutParams(-1,a.dp(160)));a.gap(a.page,14);
-  LinearLayout c=a.card(a.page);c.setPadding(a.dp(16),a.dp(18),a.dp(16),a.dp(18));
+  Art envelope=new Art(a,"letter",BLUE);LinearLayout.LayoutParams artwork=new LinearLayout.LayoutParams(-1,a.dp(172));artwork.setMargins(-a.dp(8),a.dp(19),-a.dp(8),a.dp(26));a.page.addView(envelope,artwork);
+  LinearLayout c=a.card(a.page);c.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(16));c.setBackground(Look.glass(a,19,true));
   TextView h=a.strong("Вход в профиль",22);h.setGravity(Gravity.CENTER);c.addView(h);a.gap(c,14);
   TextView intro=a.text(Cabinet.pending()?"Если бот попросил зарегистрироваться, завершите регистрацию в Telegram и нажмите «Войти через Telegram» ещё раз.":"Подтвердите вход в боте и вернитесь в приложение. Подписка и серверы загрузятся автоматически.",14,Look.SECONDARY);
   intro.setGravity(Gravity.CENTER);c.addView(intro);a.gap(c,14);
@@ -31,13 +31,13 @@ final class AccountScreen {
     if(a.isFinishing()||a.isDestroyed())return;
     try{a.startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));}catch(Exception e){a.notice("Telegram","Установите Telegram или откройте ссылку входа в браузере.");}
    }));
-  });login.setEnabled(!Cabinet.busy);login.setContentDescription("Войти в профиль через Telegram");c.addView(login);
+  });android.graphics.drawable.GradientDrawable blue=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff009cff,0xff1f33ff});blue.setCornerRadius(a.dp(13));blue.setStroke(Math.max(1,a.dp(.7f)),0x4dffffff);login.setBackground(blue);login.setEnabled(!Cabinet.busy);login.setContentDescription("Войти в профиль через Telegram");c.addView(login);
   if(Cabinet.pending()){
    a.gap(c,8);c.addView(a.flat("Проверить вход",()->{Cabinet.nextPoll=0;Cabinet.poll();}));
    c.addView(a.flat("Отменить вход",()->{Cabinet.cancel();draw();}));
   }else{a.gap(c,5);c.addView(a.flat("⌁  Своя подписка",()->a.show(1)));}
   TextView lock=a.text("Сеанс хранится в защищённом хранилище Android. Никому не передавайте ссылку для входа.",12,Look.SECONDARY);lock.setPadding(a.dp(16),0,a.dp(16),a.dp(20));a.page.addView(lock);
-  LinearLayout settings=a.card(a.page);settings.setPadding(a.dp(15),0,a.dp(15),0);Look.row(a,settings,"Настройки","gear",null,()->new SettingsScreen(a).profile());
+  LinearLayout settings=a.card(a.page);settings.setPadding(a.dp(15),0,a.dp(15),0);Look.row(a,settings,"Настройки","gear",null,()->a.profileSettings());
  }
  void locked(){
   LinearLayout box=a.card(a.page);box.addView(a.strong("Профиль защищён",22));a.gap(box,10);
@@ -72,7 +72,7 @@ final class AccountScreen {
   Look.row(a,actions,"Пригласить друзей","people",null,()->data("Пригласить друзей","referral","referral"));Look.line(actions,a.dp(44));
   Look.row(a,actions,"Поддержка","chat",null,()->data("Поддержка","tickets?page=1","tickets"));
   section("Настройки");LinearLayout preferences=plain();
-  Look.row(a,preferences,"Настройки приложения","gear",null,()->new SettingsScreen(a).profile());Look.line(preferences,a.dp(44));
+  Look.row(a,preferences,"Настройки приложения","gear",null,()->a.profileSettings());Look.line(preferences,a.dp(44));
   LinearLayout protect=Look.row(a,preferences,"Защитить профиль","lock",null,null);Switch toggle=new Look.Toggle(a);toggle.setChecked(prefs.optBoolean("profileProtected"));protect.addView(toggle);
   toggle.setOnCheckedChangeListener((v,on)->{if(on){toggle.setChecked(false);unlock(true);}else{set("profileProtected",false);a.profileUnlocked=true;a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);}});
   TextView privacy=a.text("После сворачивания для входа в профиль потребуется биометрия или код устройства. Серверы останутся доступны.",12,GRAY);privacy.setPadding(0,0,0,a.dp(12));preferences.addView(privacy);Look.line(preferences,0);
@@ -99,7 +99,8 @@ final class AccountScreen {
   LinearLayout row=new LinearLayout(a);
   for(String[] pair:new String[][]{{l1,v1},{l2,v2}}){LinearLayout c=a.vertical();c.setPadding(0,a.dp(9),a.dp(7),a.dp(9));c.addView(a.text(pair[0],11,GRAY));c.addView(a.text(pair[1],14,WHITE));row.addView(c,new LinearLayout.LayoutParams(0,-2,1));}box.addView(row);
  }
- void data(String title,String path,String kind){
+ void data(String title,String path,String kind){a.openPage(title,()->dataBody(title,path,kind));}
+ void dataBody(String title,String path,String kind){
   a.screen="account-data";a.base(true);a.heading(title,true);TextView loading=a.text("Загрузка…",14,GRAY);a.page.addView(loading);
   LinearLayout destination=a.page;
   long owner=Cabinet.user==null?-1:Cabinet.user.optLong("id");
@@ -129,7 +130,8 @@ final class AccountScreen {
    });}catch(Exception e){a.runOnUiThread(()->{if(a.tab==4&&a.screen.equals("account-data")){loading.setText("Не удалось загрузить данные.");a.page.addView(a.primary("Повторить",()->data(title,path,kind)));}});}
   });
  }
- void promo(){
+ void promo(){a.openPage("Активация промокода",()->promoBody());}
+ void promoBody(){
   a.screen="promo";a.base(true);a.heading("Активация промокода",true);LinearLayout card=a.card(a.page);card.addView(a.text("Промокод",15,WHITE));EditText code=new EditText(a);code.setTextColor(WHITE);code.setHintTextColor(GRAY);code.setHint("Введите код");code.setSingleLine();card.addView(code);
   a.page.addView(a.primary("Активировать",()->{
    String value=code.getText().toString().trim();if(value.isEmpty()){code.setError("Введите код");return;}

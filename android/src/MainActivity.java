@@ -22,7 +22,14 @@ public final class MainActivity extends Activity {
  final Handler clock=new Handler(Looper.getMainLooper());
  Dashboard dashboard; Cellular cellular;
  boolean foreground,profileUnlocked,prompting;
- FrameLayout modal;
+ FrameLayout modal,topBar;
+ ScrollView scroll;
+ View topFade;
+ TextView largeHeading,compactHeading;
+ static final class Page{final String title;final Runnable draw;int offset;Page(String title,Runnable draw){this.title=title;this.draw=draw;}}
+ final ArrayDeque<Page> backStack=new ArrayDeque<>();
+ Page currentPage;
+
  final Set<String> refreshing=new HashSet<>(),deleting=new HashSet<>();
  final Map<String,Net.PingTask> pingTasks=new HashMap<>();
  final Set<String> pinging=new HashSet<>(); final Map<String,String> results=new HashMap<>();
@@ -62,36 +69,75 @@ public final class MainActivity extends Activity {
   b.setBackground(bg(0x30202d54,0xff7484bb,12));b.setOnClickListener(v->action.run());return b;
  }
  LinearLayout card(LinearLayout parent){
-  LinearLayout c=vertical();c.setPadding(dp(16),dp(14),dp(16),dp(14));c.setBackground(Look.panel(dp(15)));
+  LinearLayout c=vertical();c.setPadding(dp(16),dp(14),dp(16),dp(14));c.setBackground(new Visuals.Glass(this,dp(17),0));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);parent.addView(c,lp);return c;
  }
  void heading(String name,boolean back){
-  if(back){
-   TextView b=flat("‹  "+(tab==4?"Профиль":"VPN"),()->show(tab));b.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);b.setTextSize(17);b.setPadding(dp(2),0,0,0);page.addView(b,new LinearLayout.LayoutParams(-1,dp(36)));
-  }
-  TextView h=strong(name,28);h.setPadding(dp(4),0,0,dp(10));page.addView(h,new LinearLayout.LayoutParams(-1,dp(68)));
+  TextView h=strong(name,screen.startsWith("account-")?28:34);h.setPadding(dp(screen.equals("ping")?6:tab==4&&screen.isEmpty()?0:4),dp(6),0,dp(14));h.setMinHeight(dp(58));h.setMaxLines(3);
+  page.addView(h,new LinearLayout.LayoutParams(-1,-2));attachHeading(name,h,back);
  }
- void base(boolean scroll){
-  body.removeAllViews();page=vertical();page.setPadding(dp(16),dp(6),dp(16),dp(24));
-  if(scroll){
-   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setVerticalScrollBarEnabled(false);sc.setClipToPadding(false);sc.addView(page);body.addView(sc);
-   View fade=new View(this);fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xee060c20,0x00060c20}));
-   fade.setAlpha(0);body.addView(fade,new FrameLayout.LayoutParams(-1,dp(24),Gravity.TOP));sc.setOnScrollChangeListener((v,x,y,ox,oy)->fade.setAlpha(Math.min(1,y/(float)dp(16))));
+ void attachHeading(String name,View heading,boolean back){
+  if(heading instanceof TextView)largeHeading=(TextView)heading;else largeHeading=null;
+  if(topBar==null)return;
+  topBar.removeAllViews();
+  compactHeading=strong(name,17);compactHeading.setGravity(Gravity.CENTER);compactHeading.setMaxLines(1);compactHeading.setAlpha(0);
+  FrameLayout.LayoutParams center=new FrameLayout.LayoutParams(-1,-1);center.setMargins(dp(back?80:16),0,dp(back?80:16),0);topBar.addView(compactHeading,center);
+  if(back){
+   String previous=backStack.isEmpty()?(tab==4?"Профиль":tab==2?"Диагностика":"VPN"):backStack.peekLast().title;
+   TextView button=flat(screen.equals("ping")?"‹":"‹ "+previous,()->backPage());button.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);button.setTextSize(screen.equals("ping")?28:17);button.setPadding(dp(6),0,dp(8),0);
+   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-1,Gravity.LEFT);
+   if(screen.equals("ping")){button.setGravity(Gravity.CENTER);button.setBackground(bg(0x17ffffff,0,20));lp.width=dp(32);lp.height=dp(32);lp.gravity=Gravity.LEFT|Gravity.CENTER_VERTICAL;lp.leftMargin=dp(16);}
+   topBar.addView(button,lp);
+  }
+  topBar.setContentDescription(name);
+ }
+ void base(boolean scrolling){
+  body.removeAllViews();scroll=null;topBar=null;compactHeading=null;largeHeading=null;topFade=null;
+  sky.scene=screen.equals("profile-settings")?5:screen.equals("ping")?6:tab==1?1:tab==4&&Cabinet.authorized()?4:0;sky.invalidate();
+  page=vertical();page.setPadding(dp(16),dp(6),dp(16),dp(24));
+  if(scrolling){
+   ScrollView sc=new ScrollView(this);scroll=sc;sc.setFillViewport(true);sc.setVerticalScrollBarEnabled(false);sc.setClipToPadding(false);sc.addView(page);
+   FrameLayout.LayoutParams content=new FrameLayout.LayoutParams(-1,-1);content.topMargin=dp(44);body.addView(sc,content);
+   topFade=new View(this);topFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xee050815,0x00050815}));topFade.setAlpha(0);
+   FrameLayout.LayoutParams fade=new FrameLayout.LayoutParams(-1,dp(24),Gravity.TOP);fade.topMargin=dp(44);body.addView(topFade,fade);
+   topBar=new FrameLayout(this);body.addView(topBar,new FrameLayout.LayoutParams(-1,dp(44),Gravity.TOP));
+   sc.setOnScrollChangeListener((v,x,y,ox,oy)->{if(topFade!=null)topFade.setAlpha(Math.min(1,y/(float)dp(16)));if(topBar!=null)topBar.setBackgroundColor(y>0?0xed050815:Color.TRANSPARENT);if(compactHeading!=null)compactHeading.setAlpha(y>(largeHeading!=null?largeHeading.getBottom():dp(70))?1:0);});
   }else body.addView(page,new FrameLayout.LayoutParams(-1,-1));
  }
- void show(int t){tab=t;screen="";closeOverlay();sky.scene=t;sky.invalidate();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);if(t==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected"))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);drawNav();switch(t){case 0:home();break;case 1:servers();break;case 2:diagnostics();break;case 3:journal();break;case 4:profile();break;}}
+ void openPage(String title,Runnable draw){
+  View focused=getCurrentFocus();if(focused!=null)focused.clearFocus();
+  if(currentPage!=null){if(scroll!=null)currentPage.offset=scroll.getScrollY();backStack.addLast(currentPage);}
+  currentPage=new Page(title,draw);draw.run();
+ }
+ void backPage(){
+  View focused=getCurrentFocus();if(focused!=null)focused.clearFocus();
+  if(backStack.isEmpty()){show(tab);return;}
+  currentPage=backStack.removeLast();currentPage.draw.run();if(scroll!=null){int saved=currentPage.offset;scroll.post(()->{if(scroll!=null)scroll.scrollTo(0,saved);});}
+ }
+ void show(int t){
+  tab=t;screen="";backStack.clear();currentPage=new Page(new String[]{"VPN","Серверы","Диагностика","Журнал","Профиль"}[t],()->renderRoot(t));
+  closeOverlay();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);if(t==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected"))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  drawNav();renderRoot(t);
+ }
+ void renderRoot(int t){screen="";switch(t){case 0:home();break;case 1:servers();break;case 2:diagnostics();break;case 3:journal();break;case 4:profile();break;}}
  void drawNav(){
-  nav.removeAllViews();nav.setBackground(new android.graphics.drawable.ColorDrawable(0xf00c162b));
+  nav.removeAllViews();boolean servers=tab==1;
+  LinearLayout.LayoutParams host=new LinearLayout.LayoutParams(-1,dp(servers?57:64));
+  if(!servers)host.setMargins(dp(9),dp(5),dp(9),dp(2));nav.setLayoutParams(host);
+  nav.setPadding(servers?0:dp(3),servers?0:dp(2),servers?0:dp(3),servers?0:dp(2));
+  nav.setBackground(servers?new android.graphics.drawable.ColorDrawable(0xff0a132b):Look.dock(this));
   String[] names={"VPN","Серверы","Диагностика","Журнал","Профиль"},icons={"power","servers","ping","log","profile"};
   for(int i=0;i<5;i++){
    final int index=i;FrameLayout cell=new FrameLayout(this);
-   View rule=new View(this);rule.setBackgroundColor(i==tab?MINT:Look.RULE);
-   FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(i==tab?dp(32):-1,i==tab?dp(2):1,Gravity.TOP|Gravity.CENTER_HORIZONTAL);cell.addView(rule,rp);
-   LinearLayout item=vertical();item.setGravity(Gravity.CENTER);item.setPadding(0,dp(8),0,0);
-   Art icon=new Art(this,icons[i],tab==i?MINT:GRAY);item.addView(icon,new LinearLayout.LayoutParams(dp(25),dp(25)));
-   TextView label=text(names[i],10,tab==i?MINT:GRAY);label.setGravity(Gravity.CENTER);if(tab==i)label.setTypeface(null,Typeface.BOLD);item.addView(label,new LinearLayout.LayoutParams(-1,dp(25)));
-   cell.addView(item,new FrameLayout.LayoutParams(-1,-1));cell.setOnClickListener(v->show(index));cell.setContentDescription(names[i]);cell.setSelected(tab==i);
-   nav.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
+   if(servers){View rule=new View(this);rule.setBackgroundColor(i==tab?Visuals.SERVER_MINT:Look.RULE);cell.addView(rule,new FrameLayout.LayoutParams(i==tab?dp(32):-1,i==tab?dp(2.5f):1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));}
+   LinearLayout item=vertical();item.setGravity(Gravity.CENTER);item.setPadding(0,dp(3),0,0);
+   if(!servers&&i==tab){GradientDrawable selected=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x338aabff,0x175856d6});selected.setCornerRadius(dp(60));item.setBackground(selected);}
+   int tone=i==tab?(servers?Visuals.SERVER_MINT:BLUE):0xc7ffffff;
+   Art icon=new Art(this,icons[i],tone);item.addView(icon,new LinearLayout.LayoutParams(dp(servers?20:22),dp(servers?20:22)));
+   gap(item,5);TextView label=text(names[i],10.5f,tone);label.setGravity(Gravity.CENTER);label.setMaxLines(1);label.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);if(tab==i)label.setTypeface(null,Typeface.BOLD);
+   item.addView(label,new LinearLayout.LayoutParams(-1,dp(16)));
+   FrameLayout.LayoutParams il=new FrameLayout.LayoutParams(-1,-1);if(!servers)il.setMargins(0,dp(3),0,dp(3));cell.addView(item,il);
+   cell.setOnClickListener(v->show(index));cell.setContentDescription(names[i]);cell.setSelected(tab==i);nav.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
   }
  }
  void home(){dashboard=new Dashboard(this);dashboard.draw();}
@@ -117,7 +163,11 @@ public final class MainActivity extends Activity {
    catch(Exception e){runOnUiThread(()->notice("Не удалось добавить подписку","Поставщик подписки не предоставил совместимый список серверов. Проверьте ссылку и лимит устройств."));}
   });
  }
- void notice(String t,String message){LinearLayout c=vertical();c.setPadding(dp(20),dp(22),dp(20),dp(17));c.setBackground(Look.modal(dp(20)));c.addView(strong(t,20));gap(c,14);c.addView(text(message,15,Look.SECONDARY));gap(c,20);c.addView(primary("Понятно",()->closeOverlay()));overlay(c);}
+ void notice(String t,String message){
+  LinearLayout c=vertical();c.setPadding(dp(20),dp(20),dp(20),dp(15));c.setBackground(Look.modal(dp(20)));
+  LinearLayout title=new LinearLayout(this);title.setGravity(Gravity.CENTER_VERTICAL);Art icon=new Art(this,"warning",0xffffcc80);icon.setPadding(dp(8),dp(8),dp(8),dp(8));icon.setBackground(bg(0x20ffffff,0x446d8ebc,9));LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(dp(42),dp(42));il.rightMargin=dp(14);title.addView(icon,il);title.addView(strong(t,20),new LinearLayout.LayoutParams(0,-2,1));c.addView(title);
+  gap(c,14);c.addView(text(message,15,Look.SECONDARY));gap(c,19);c.addView(primary("Понятно",()->closeOverlay()));overlay(c);
+ }
  void servers(){new ServersScreen(this).draw();}
  void nodeMenu(JSONObject n){
   new AlertDialog.Builder(this).setTitle(n.optString("name")).setItems(new String[]{"Избранное","Удалить"},(d,w)->{
@@ -154,15 +204,20 @@ public final class MainActivity extends Activity {
   dialog.setContentView(sc);Window w=dialog.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);w.setDimAmount(.5f);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
   dialog.show();if(w!=null)w.setLayout(-1,(int)(getResources().getDisplayMetrics().heightPixels*.91));
  }
- void settings(){new SettingsScreen(this).vpn();}
- void routing(){
+ void settings(){openPage("Настройки VPN",()->new SettingsScreen(this).vpn());}
+ void profileSettings(){openPage("Настройки",()->new SettingsScreen(this).profile());}
+ void routing(){openPage("Маршрутизация",()->routingBody());}
+ void routingBody(){
   screen="routing";base(true);heading("Маршрутизация",true);JSONObject r=prefs.optJSONObject("rules");
-  Switch enabled=new Switch(this);enabled.setText("Белый список VPN");enabled.setTextColor(WHITE);enabled.setChecked(r.optBoolean("enabled"));card(page).addView(enabled);
+  LinearLayout enabledPanel=listPanel();LinearLayout enabledRow=Look.row(this,enabledPanel,"Белый список VPN",null,null,null);Switch enabled=new Look.Toggle(this);enabled.setChecked(r.optBoolean("enabled"));enabledRow.addView(enabled);
   enabled.setOnCheckedChangeListener((b,on)->{put(r,"enabled",on);put(r,"version",System.currentTimeMillis());save();notice("Маршрутизация","Правила применятся при следующем подключении VPN.");});
-  page.addView(text("Включено — через VPN идут домены и IP из списка. Остальной трафик идёт напрямую.\nВыключено — применяются правила подписки, если они разрешены.",14,GRAY));
-  for(String kind:new String[]{"domains","ips"})page.addView(button(kind.equals("domains")?"Домены":"IP и подсети",()->editRules(kind)));
-  page.addView(button("Журнал маршрутизации",()->routingLog()));
+  TextView info=text("Домены и IP-адреса из списка открываются через VPN. Остальной трафик идёт напрямую.\n\nПри выключенном списке применяются правила подписки, если они разрешены. Изменения вступят в силу при следующем подключении.",13,GRAY);info.setPadding(dp(4),0,dp(4),dp(20));page.addView(info);
+  for(String kind:new String[]{"domains","ips"}){
+   LinearLayout group=listPanel();Look.row(this,group,kind.equals("domains")?"Домены":"IP и подсети",kind.equals("domains")?"globe":"servers",String.valueOf(r.optJSONArray(kind).length()),()->editRules(kind));
+  }
+  LinearLayout journal=listPanel();Look.row(this,journal,"Журнал маршрутизации","log",null,()->routingLog());
  }
+ LinearLayout listPanel(){LinearLayout panel=card(page);panel.setBackground(bg(0x14ffffff,0,10));panel.setPadding(dp(16),0,dp(16),0);return panel;}
  void editRules(String kind){
   JSONArray current=prefs.optJSONObject("rules").optJSONArray(kind);StringBuilder s=new StringBuilder();for(int i=0;i<current.length();i++)s.append(current.optString(i)).append('\n');
   EditText edit=new EditText(this);edit.setText(s.toString());edit.setTextColor(WHITE);edit.setTextSize(13);edit.setMinLines(6);edit.setMaxLines(15);
@@ -174,14 +229,15 @@ public final class MainActivity extends Activity {
    }catch(Exception e){notice("Не удалось сохранить","Проверьте формат доменов и IP.");}
   }).show();
  }
- void pingSettings(){new SettingsScreen(this).ping();}
- void diagnostics(){screen="";base(true);heading("Диагностика",false);card(page).addView(button("Маршрутизация",()->routingLog()));}
- void routingLog(){
+ void pingSettings(){openPage("Настройки пинга",()->new SettingsScreen(this).ping());}
+ void diagnostics(){screen="";base(true);heading("Диагностика",false);Look.row(this,listPanel(),"Маршрутизация","routing",null,()->routingLog());}
+ void routingLog(){openPage("Маршрутизация",()->routingLogBody());}
+ void routingLogBody(){
   screen="route-log";base(true);heading("Маршрутизация",true);String value="VPN не подключён";
   try{if(Vpn.tunnel!=null){JSONObject j=new JSONObject(txt(Vpn.tunnel.routeJournal(0)));value=j.toString(2);}}catch(Exception e){value="Журнал недоступен";}
   final String report="Nova VPN · "+Net.label()+"\n"+value;
   page.addView(button("Скопировать журнал",()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Nova VPN",report));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}));
-  page.addView(button("Обновить",()->routingLog()));TextView log=text(value,12,GRAY);log.setTextIsSelectable(true);page.addView(log);
+  page.addView(button("Обновить",()->routingLogBody()));TextView log=text(value,12,GRAY);log.setTextIsSelectable(true);page.addView(log);
  }
  void journal(){screen="";base(true);heading("Журнал",false);page.addView(button("Скопировать",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Nova VPN",history()))));TextView h=text(history(),13,GRAY);h.setTextIsSelectable(true);page.addView(h);}
  void profile(){new AccountScreen(this).draw();}
@@ -256,5 +312,5 @@ public final class MainActivity extends Activity {
   w.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){Uri u=req.getUrl();if("https".equals(u.getScheme())&&u.getHost()!=null&&u.getHost().equals(Uri.parse(Net.home).getHost()))return false;try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){}return true;}});
   box.addView(w,new LinearLayout.LayoutParams(-1,0,1));w.loadUrl(url);
  }
- @Override public void onBackPressed(){if(modal!=null){closeOverlay();return;}if(!screen.isEmpty())show(tab);else if(tab!=0)show(0);else super.onBackPressed();}
+ @Override public void onBackPressed(){if(modal!=null){closeOverlay();return;}if(!screen.isEmpty())backPage();else if(tab!=0)show(0);else super.onBackPressed();}
 }

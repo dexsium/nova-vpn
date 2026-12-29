@@ -9,11 +9,17 @@ import android.widget.*;
 import android.text.TextUtils;
 import static io.github.dexsium.novavpn.Art.*;
 final class Look {
- static final int RULE=0xaa788fd1,LILAC=0xffb0b8fc,SECONDARY=0xffcfd6eb,NIGHT=0xff09101e;
+ static final int RULE=0xa8788fd1,LILAC=0xffb0b8fc,SECONDARY=0xffcfd6eb,NIGHT=0xff09101e;
  static int d(Context c,float x){return (int)(x*c.getResources().getDisplayMetrics().density+.5f);}
  static GradientDrawable panel(int radius){
   GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xc024304a,0xc1141f37,0xc01b2845});
   g.setCornerRadius(radius);g.setStroke(1,0xaa788fd1);return g;
+ }
+ static Drawable glass(Context c,int radius,boolean emphasized){return new Visuals.Glass(c,d(c,radius),emphasized?1:0);}
+ static Drawable settings(Context c){return new Visuals.Glass(c,d(c,13),2);}
+ static Drawable subscription(Context c){return new Visuals.Glass(c,d(c,13),3);}
+ static Drawable dock(Context c){
+  GradientDrawable base=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xf31c243a,0xf010172a});base.setCornerRadius(d(c,24));base.setStroke(Math.max(1,d(c,.7f)),0x3b007aff);return base;
  }
  static void line(LinearLayout p,int inset){
   View v=new View(p.getContext());v.setBackgroundColor(RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,1);lp.leftMargin=inset;p.addView(v,lp);
@@ -34,6 +40,16 @@ final class Look {
    p.setColor(isChecked()?0xff087eff:0xff384052);c.drawRoundRect(left,cy-14*scale,left+50*scale,cy+14*scale,14*scale,14*scale,p);
    p.setColor(0x22000000);float x=left+(isChecked()?36:14)*scale;c.drawCircle(x,cy+scale,12.5f*scale,p);
    p.setColor(Color.WHITE);c.drawCircle(x,cy,12.2f*scale,p);
+  }
+ }
+ static final class Slider extends SeekBar{
+  final Paint p=new Paint(3);
+  Slider(Context c){super(c);setPadding(d(c,8),0,d(c,8),0);}
+  protected void onDraw(Canvas c){
+   float start=getPaddingLeft(),end=getWidth()-getPaddingRight(),y=getHeight()/2f,half=d(getContext(),2);
+   p.setColor(0xff515b70);c.drawRoundRect(start,y-half,end,y+half,half,half,p);
+   float x=start+(end-start)*getProgress()/Math.max(1f,getMax());p.setColor(BLUE);c.drawRoundRect(start,y-half,x,y+half,half,half,p);
+   p.setColor(0x33000000);c.drawCircle(x,y+d(getContext(),1),d(getContext(),12.5f),p);p.setColor(Color.WHITE);c.drawCircle(x,y,d(getContext(),12),p);
   }
  }
  static LinearLayout row(MainActivity a,LinearLayout parent,String name,String icon,String detail,Runnable action){
@@ -116,7 +132,7 @@ final class Look {
    p.setColor(0xff070e23);c.drawRect(b,p);
    if(selected){p.setShader(new LinearGradient(b.left,0,b.right,0,new int[]{0x302a3b61,0xaf26387a,0x302a3b61},null,Shader.TileMode.CLAMP));c.drawRect(b,p);p.setShader(null);}
    p.setColor(RULE);c.drawRect(b.left,b.bottom-1,b.right,b.bottom,p);
-   if(selected){p.setColor(MINT);c.drawRect(b.left,b.top,b.left+width,b.bottom,p);}
+   if(selected){p.setColor(Visuals.SERVER_MINT);c.drawRect(b.left,b.top,b.left+width,b.bottom,p);}
   }
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }

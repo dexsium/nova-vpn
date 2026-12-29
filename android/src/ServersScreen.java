@@ -26,7 +26,7 @@ final class ServersScreen {
   LinearLayout header=new LinearLayout(a);header.setGravity(Gravity.CENTER_VERTICAL);
   TextView title=a.strong("Серверы",28);title.setPadding(a.dp(4),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,a.dp(70),1));
   Art plus=new Art(a,"add",Look.LILAC);plus.setContentDescription("Добавить подписку");plus.setOnClickListener(v->a.add());
-  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(a.dp(36),a.dp(36));p.rightMargin=a.dp(2);header.addView(plus,p);a.page.addView(header);a.gap(a.page,8);
+  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(a.dp(36),a.dp(36));p.rightMargin=a.dp(2);header.addView(plus,p);a.page.addView(header);a.attachHeading("Серверы",title,false);a.gap(a.page,8);
   JSONObject tg=prefs.optJSONObject("telegram");
   if(tg!=null)telegram(tg);
   JSONObject stars=prefs.optJSONObject("stars");
@@ -55,17 +55,17 @@ final class ServersScreen {
  }
  void telegram(JSONObject n){
   LinearLayout box=a.card(a.page);
-  box.setPadding(a.dp(13),a.dp(15),a.dp(13),a.dp(13));box.setBackground(Look.panel(a.dp(19)));
+  box.setPadding(a.dp(14),a.dp(12),a.dp(14),a.dp(12));box.setBackground(Look.glass(a,17,n.optString("id").equals(prefs.optString("selected"))));
   LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);
-  Art icon=new Art(a,"telegram",0xff6bd8fa);icon.setBackground(a.bg(0xff087fb5,0,40));LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(a.dp(38),a.dp(38));il.rightMargin=a.dp(10);row.addView(icon,il);
-  LinearLayout labels=a.vertical();labels.addView(a.strong("Доступ к Telegram",16));labels.addView(a.text("Без подписки · 50 МБ в сутки",12,0xff77c7cf));row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+  Art icon=new Art(a,"telegram",0xffffffff);android.graphics.drawable.GradientDrawable telegram=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff32ade6,0xff007aff});telegram.setShape(android.graphics.drawable.GradientDrawable.OVAL);icon.setBackground(telegram);icon.setPadding(a.dp(9),a.dp(9),a.dp(9),a.dp(9));LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(a.dp(40),a.dp(40));il.rightMargin=a.dp(10);row.addView(icon,il);
+  LinearLayout labels=a.vertical();labels.addView(a.strong("Доступ к Telegram",17));labels.addView(a.text("Без подписки · 50 МБ в сутки",13,MINT));row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
   Look.Action ping=ping(n,true);row.addView(ping,new LinearLayout.LayoutParams(a.dp(72),a.dp(30)));box.addView(row);
-  a.gap(box,13);box.addView(a.text("Через VPN идёт только трафик Telegram. Остальные подключения идут напрямую.",12,Look.SECONDARY));
-  a.gap(box,8);box.addView(a.text("◷  Лимит обновляется в 00:00 по МСК",12,0xff77c7cf));
+  a.gap(box,10);box.addView(a.text("Через VPN идёт только трафик Telegram. Остальные подключения идут напрямую.",13,GRAY));
+  a.gap(box,10);box.addView(a.text("◷  Лимит обновляется в 00:00 по МСК",13,Visuals.ICE));
   box.setOnClickListener(v->{set("selected","telegram");a.show(0);});
  }
  void subscription(JSONObject sub){
-  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(15),a.dp(8),a.dp(8),a.dp(8));row.setBackground(Look.panel(a.dp(13)));
+  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(15),a.dp(8),a.dp(8),a.dp(8));row.setBackground(Look.subscription(a));
   Art layers=new Art(a,"layers",Look.LILAC);row.addView(layers,new LinearLayout.LayoutParams(a.dp(27),a.dp(29)));
   View divider=new View(a);divider.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(28));lp.setMargins(a.dp(15),0,a.dp(12),0);row.addView(divider,lp);
   int count=sub.optJSONArray("nodes").length();String noun=count%100>=11&&count%100<=14?"серверов":count%10==1?"сервер":count%10>=2&&count%10<=4?"сервера":"серверов";

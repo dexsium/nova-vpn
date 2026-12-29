@@ -11,14 +11,14 @@ import static io.github.dexsium.novavpn.Art.*;
 final class SettingsScreen{
  final MainActivity a;
  SettingsScreen(MainActivity a){this.a=a;}
- void section(String text){a.gap(a.page,18);TextView t=a.text(text,13,GRAY);t.setPadding(a.dp(8),0,0,a.dp(9));a.page.addView(t);}
- LinearLayout panel(){LinearLayout p=a.card(a.page);p.setBackground(Look.panel(a.dp(15)));p.setPadding(a.dp(16),a.dp(5),a.dp(16),a.dp(5));return p;}
+ void section(String text){boolean ping=a.screen.equals("ping");a.gap(a.page,ping?16:19);TextView t=ping?a.strong(text,17):a.text(text,13,GRAY);if(ping)t.setTextColor(0xbfffffff);t.setPadding(a.dp(8),0,0,a.dp(ping?10:10));a.page.addView(t);}
+ LinearLayout panel(){LinearLayout p=a.card(a.page);boolean profile=a.screen.equals("profile-settings");p.setBackground(profile?Look.settings(a):a.screen.equals("ping")?a.bg(0xd9242e45,0xb38cabdb,15):Look.glass(a,15,false));p.setPadding(a.dp(16),a.dp(profile?0:4),a.dp(16),a.dp(profile?0:4));return p;}
  void vpn(){
   a.screen="settings";a.base(true);a.heading("Настройки VPN",true);
-  LinearLayout p=panel();Look.row(a,p,"Маршрутизация","routing",null,()->a.routing());Look.line(p,a.dp(44));Look.row(a,p,"Настройка пинга","ping",null,()->ping());
+  LinearLayout p=a.listPanel();Look.row(a,p,"Маршрутизация","routing",null,()->a.routing());Look.line(p,a.dp(44));Look.row(a,p,"Настройка пинга","ping",null,()->a.pingSettings());
  }
  void profile(){
-  a.screen="profile-settings";a.base(true);a.heading("Настройки",true);section("VPN");
+  a.screen="profile-settings";a.base(true);a.page.setPadding(a.dp(18),a.dp(10),a.dp(18),a.dp(22));a.heading("Настройки",true);section("VPN");
   LinearLayout p=panel();LinearLayout automatic=Look.row(a,p,"Автоподключение","power",null,null);
   Switch auto=new Look.Toggle(a);auto.setChecked(prefs.optBoolean("autoConnect"));automatic.addView(auto);auto.setOnCheckedChangeListener((b,on)->set("autoConnect",on));
   TextView info=a.text("При открытии Nova VPN",12,GRAY);info.setPadding(a.dp(55),0,0,a.dp(11));p.addView(info);
@@ -45,13 +45,15 @@ final class SettingsScreen{
    mode.setOnClickListener(v->{PopupMenu menu=new PopupMenu(a,mode);for(String m:new String[]{"Default","Double","Keepalive"})menu.getMenu().add(m).setCheckable(true).setChecked(p.optString("Mode").equals(m));menu.setOnMenuItemClickListener(item->{put(p,"Mode",item.getTitle().toString());save();ping();return true;});menu.show();});
    Look.line(options,0);LinearLayout mux=Look.row(a,options,"Отключать Mux при пинге",null,null,null);
    Switch toggle=new Look.Toggle(a);toggle.setChecked(p.optBoolean("DisableMux"));mux.addView(toggle);toggle.setOnCheckedChangeListener((b,on)->{put(p,"DisableMux",on);save();});
-   TextView description=a.text("Default — один запрос до получения полного ответа.\nDouble — два запроса без Keep-Alive.\nKeepalive — второй запрос использует уже открытое соединение, если сервер его сохранил.\nВ Double и Keepalive показывается лучшее время из двух замеров.",12,GRAY);
+   TextView description=a.text("Default — один запрос до получения полного ответа.\n\nDouble — два запроса без Keep-Alive.\n\nKeepalive — второй запрос использует уже открытое соединение, если сервер его сохранил.\n\nВ Double и Keepalive показывается лучшее время из двух замеров.",13,0xc4ffffff);
    description.setPadding(a.dp(8),0,a.dp(8),0);a.page.addView(description);
-   section("Таймаут прокси-пинга");LinearLayout timeout=panel();SeekBar slider=new SeekBar(a);slider.setMax(10);slider.setProgress(p.optInt("Timeout",7)-5);timeout.addView(slider,new LinearLayout.LayoutParams(-1,a.dp(32)));
-   TextView caption=a.text("5 с                             "+p.optInt("Timeout",7)+" с                             15 с",13,WHITE);caption.setGravity(Gravity.CENTER);timeout.addView(caption);
-   slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){save();}public void onProgressChanged(SeekBar s,int v,boolean user){if(user){put(p,"Timeout",v+5);caption.setText("5 с                             "+(v+5)+" с                             15 с");}}});
-   section("Настройки URL-теста");LinearLayout urlPanel=panel();EditText url=new EditText(a);url.setText(p.optString("URL"));url.setTextColor(WHITE);url.setTextSize(15);url.setSingleLine();url.setBackgroundColor(0x00000000);urlPanel.addView(url);
-   url.setOnFocusChangeListener((v,focused)->{if(!focused)try{java.net.URI u=new java.net.URI(url.getText().toString().trim());if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null)throw new Exception();put(p,"URL",u.toString());save();}catch(Exception e){url.setError("Введите HTTPS-адрес");}});
+   section("Таймаут прокси-пинга");LinearLayout timeout=panel();SeekBar slider=new Look.Slider(a);slider.setMax(10);slider.setProgress(p.optInt("Timeout",7)-5);slider.setContentDescription("Таймаут прокси-пинга");timeout.addView(slider,new LinearLayout.LayoutParams(-1,a.dp(32)));
+   LinearLayout labels=new LinearLayout(a);TextView caption=a.strong(p.optInt("Timeout",7)+" с",15);TextView min=a.strong("5 с",15),max=a.strong("15 с",15);caption.setGravity(Gravity.CENTER);max.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);for(TextView t:new TextView[]{min,caption,max})labels.addView(t,new LinearLayout.LayoutParams(0,a.dp(27),1));timeout.addView(labels);
+   slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){save();}public void onProgressChanged(SeekBar s,int v,boolean user){if(user){put(p,"Timeout",v+5);caption.setText((v+5)+" с");}}});
+   section("Настройки URL-теста");LinearLayout urlPanel=panel();LinearLayout entry=new LinearLayout(a);entry.setGravity(Gravity.CENTER_VERTICAL);urlPanel.addView(entry);EditText url=new EditText(a);url.setText(p.optString("URL"));url.setTextColor(WHITE);url.setTextSize(15);url.setSingleLine();url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setBackgroundColor(0x00000000);url.setPadding(0,0,0,0);entry.addView(url,new LinearLayout.LayoutParams(0,a.dp(46),1));
+   TextView reset=a.flat("↺",()->{url.setText("https://www.gstatic.com/generate_204");put(p,"URL",url.getText().toString());save();});reset.setTextSize(23);reset.setContentDescription("Восстановить URL по умолчанию");entry.addView(reset,new LinearLayout.LayoutParams(a.dp(32),a.dp(44)));reset.setVisibility(url.getText().toString().equals("https://www.gstatic.com/generate_204")?View.GONE:View.VISIBLE);
+   url.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){reset.setVisibility(s.toString().equals("https://www.gstatic.com/generate_204")?View.GONE:View.VISIBLE);}public void afterTextChanged(android.text.Editable e){}});
+   url.setOnFocusChangeListener((v,focused)->{if(!focused)try{java.net.URI u=new java.net.URI(url.getText().toString().trim());if(!("https".equals(u.getScheme())||"http".equals(u.getScheme()))||u.getHost()==null||u.getUserInfo()!=null)throw new Exception();put(p,"URL",u.toString());save();}catch(Exception e){url.setError("Введите адрес HTTP или HTTPS без логина и пароля");}});
    url.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);url.setOnEditorActionListener((v,id,event)->{url.clearFocus();return false;});
   }else{
    a.page.addView(a.text(p.optString("Method").equals("TCP")?"Измеряется время подключения к TCP-порту сервера с учётом DNS. Для серверов Hysteria 2 выберите пинг через прокси.":"ICMP проверяет ответ сервера при выключенном Nova VPN. Некоторые серверы не отвечают на такие запросы.",12,GRAY));

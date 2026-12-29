@@ -54,11 +54,12 @@ public final class Smoke extends Instrumentation{
    ui(()->{Cabinet.changed=null;a.foreground=false;});
    ui(()->a.show(4));
    TextView login=findText(a.root,"Войти через Telegram");check(login!=null,"native Telegram sign-in is present");
-   check(login.isShown()&&login.getHeight()>=a.dp(44),"Telegram sign-in button is visible and tappable");
+   Rect loginBounds=new Rect();check(login.isShown()&&login.getHeight()>=a.dp(44)&&login.getGlobalVisibleRect(loginBounds)&&loginBounds.height()>=a.dp(44),"Telegram sign-in button is visible and tappable");
    shot("01-profile-login");
    ui(()->{a.show(0);a.settings();});check(findText(a.root,"Настройки VPN")!=null,"VPN settings title");shot("02-vpn-settings");
    ui(()->new SettingsScreen(a).profile());shot("03-profile-settings");
    ui(()->{a.show(0);a.pingSettings();});check(findText(a.root,"Режим (via Proxy)")!=null,"ping modes");shot("04-ping-settings");
+   testNavigation();
    ui(()->{
     try{
      JSONArray nodes=Profiles.parse("vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&type=xhttp&path=%2Fstream&mode=auto#%F0%9F%87%A6%F0%9F%87%B9%20WIFI%20%7C%20%D0%90%D0%B2%D1%81%D1%82%D1%80%D0%B8%D1%8F\n"+
@@ -75,7 +76,7 @@ public final class Smoke extends Instrumentation{
    ui(()->row.content.setTranslationX(-a.dp(82)));shot("06-server-delete");ui(()->row.content.setTranslationX(a.dp(82)));shot("07-server-favorite");ui(()->row.reset());
    ui(()->a.show(0));shot("08-vpn-off");
    for(int state:new int[]{Cellular.ON,Cellular.OFF,Cellular.UNKNOWN}){
-    ui(()->{a.cellular.state=state;a.cellular.local=state!=Cellular.UNKNOWN;a.cellular.external=state==Cellular.OFF;a.dashboard.badge.setVisibility(View.VISIBLE);a.dashboard.badgeValue.setText(a.cellular.value());a.dashboard.badgeValue.setBackground(a.bg(a.cellular.color(),0,4));});
+    ui(()->{a.cellular.state=state;a.cellular.local=state!=Cellular.UNKNOWN;a.cellular.external=state==Cellular.OFF;a.dashboard.badgeArea.setVisibility(View.VISIBLE);a.dashboard.badge.setVisibility(View.VISIBLE);a.dashboard.badgeValue.setText(a.cellular.value());a.dashboard.badgeValue.setBackground(a.bg(a.cellular.color(),0,4));});
     shot("09-bs-"+state);ui(()->a.cellular.details());shot("10-bs-dialog-"+state);ui(()->a.closeOverlay());
    }
    ui(()->a.show(1));ui(()->a.add());shot("11-add-subscription");pressBack();
@@ -87,6 +88,16 @@ public final class Smoke extends Instrumentation{
   }
  }
  void pressBack(){getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);SystemClock.sleep(150);}
+ void testNavigation(){
+  ui(()->{a.show(0);a.settings();a.routing();a.backPage();});
+  check("settings".equals(a.screen)&&"Настройки VPN".equals(a.currentPage.title),"back returns to the parent settings page");
+  ui(()->a.pingSettings());
+  EditText url=find(a.page,EditText.class);check(url!=null,"ping URL is editable");
+  ui(()->{url.requestFocus();url.setText("https://example.org/ping");a.backPage();});
+  check("https://example.org/ping".equals(prefs.optJSONObject("ping").optString("URL")),"back commits a valid URL without losing it");
+  ui(()->{put(prefs.optJSONObject("ping"),"URL","https://www.gstatic.com/generate_204");save();a.backPage();});
+  check(a.tab==0&&a.screen.isEmpty()&&a.backStack.isEmpty(),"back returns to VPN root");
+ }
  void testRemoval()throws Exception{
   AtomicReference<JSONObject> removed=new AtomicReference<>(),kept=new AtomicReference<>();
   AtomicReference<String> selected=new AtomicReference<>();
