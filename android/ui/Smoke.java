@@ -35,6 +35,8 @@ public final class Smoke extends Instrumentation{
   ui(()->{View decor=a.getWindow().getDecorView();decor.getViewTreeObserver().registerFrameCommitCallback(committed::countDown);decor.invalidate();});
   check(committed.await(8,java.util.concurrent.TimeUnit.SECONDS),"screen frame committed");
   SystemClock.sleep(500);waitForIdleSync();Bitmap image=getUiAutomation().takeScreenshot();check(image!=null,"screenshot");
+  File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();
+  try(FileOutputStream out=new FileOutputStream(new File(folder,name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}
   if(name.equals("05-servers")){
    Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"selected row for pixel check");Rect bounds=new Rect();ui(()->row.content.getGlobalVisibleRect(bounds));
    int x=bounds.left+Math.max(1,a.dp(1));
@@ -48,8 +50,7 @@ public final class Smoke extends Instrumentation{
    int color=image.getPixel(bounds.centerX(),Math.round(bounds.top+(h-stackH)/2+top+diameter*.5f-diameter*.09f));
    check(Color.blue(color)>180&&Color.green(color)>150,"power glyph remains visible over the gradient and glow");
   }
-  File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();
-  try(FileOutputStream out=new FileOutputStream(new File(folder,name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
+  image.recycle();
  }
  public void onCreate(Bundle args){super.onCreate(args);start();}
  public void onStart(){
@@ -70,7 +71,8 @@ public final class Smoke extends Instrumentation{
      JSONArray nodes=Profiles.parse("vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&type=xhttp&path=%2Fstream&mode=auto#%F0%9F%87%A6%F0%9F%87%B9%20WIFI%20%7C%20%D0%90%D0%B2%D1%81%D1%82%D1%80%D0%B8%D1%8F\n"+
        "vless://00000000-0000-4000-8000-000000000002@edge2.example.org:443?security=tls&type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20WIFI%20%7C%20%D0%A4%D0%B8%D0%BD%D0%BB%D1%8F%D0%BD%D0%B4%D0%B8%D1%8F\n"+
        "vless://00000000-0000-4000-8000-000000000003@edge3.example.org:443?security=tls&type=tcp#%F0%9F%87%B0%F0%9F%87%BF%20LTE%20%7C%20%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D1%82%D0%B0%D0%BD");
-     Net.install(obj("name","Velora VPN","nodes",nodes,"download",8190000000L,"total",0),null);
+     set("telegram",obj("id","telegram","name","Доступ к Telegram","kind","vless"));
+     Net.install(obj("name","Velora VPN","source","https://subscription.example.invalid/list","nodes",nodes,"download",8190000000L,"total",0),null);
      set("selected",nodes.getJSONObject(0).getString("id"));a.show(1);
     }catch(Exception e){throw new RuntimeException(e);}
    });

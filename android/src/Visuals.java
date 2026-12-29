@@ -67,7 +67,7 @@ final class Visuals{
   p.setStrokeCap(Paint.Cap.ROUND);
   if(waiting){p.setColor(-1);p.setStrokeWidth(2.5f*density);float rr=11*density;c.drawArc(-rr,-rr,rr,rr,(SystemClock.uptimeMillis()%1000)*.36f,275,false,p);}
   else{
-   p.setShader(new LinearGradient(0,-diameter*.17f,0,diameter*.15f,-1,on?MINT:ICE,Shader.TileMode.CLAMP));p.setStrokeWidth(diameter*.026f);p.setShadowLayer(8*density,0,0,glow);
+   p.setColor(Color.WHITE);p.setShader(new LinearGradient(0,-diameter*.17f,0,diameter*.15f,-1,on?MINT:ICE,Shader.TileMode.CLAMP));p.setStrokeWidth(diameter*.026f);p.setShadowLayer(8*density,0,0,glow);
    float rr=diameter*.14f;c.drawArc(-rr,-rr,rr,rr,-48,276,false,p);c.drawLine(0,-diameter*.17f,0,-diameter*.005f,p);p.clearShadowLayer();p.setShader(null);
   }
   p.setStrokeCap(Paint.Cap.BUTT);c.restore();
