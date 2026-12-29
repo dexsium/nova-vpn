@@ -30,10 +30,11 @@ struct SubscriptionControls: View {
     let nodes:[Endpoint]
     let work: Task<Void,Never>?
     let refresh: () -> Void
+    var compact = false
 
     var body: some View {
         HStack(spacing:1) {
-            ServerVerticalRule().padding(.trailing,7)
+            if !compact {ServerVerticalRule().padding(.trailing,7)}
             if sub.source != nil {
                 let refreshing = m.subscriptionActivity == .refreshing(sub.id)
                 let canStop = refreshing && work != nil
@@ -157,7 +158,7 @@ struct SubscriptionMeter: View {
                 .background {
                     GeometryReader { geo in
                         ZStack(alignment:.leading) {
-                            LinearGradient(colors:compact ? [Color(red:0.40,green:0.22,blue:0.72),Color(red:0.14,green:0.34,blue:0.74),Color(red:0,green:0.6,blue:0.75)] : [Color(red:0.17,green:0.24,blue:0.45),Color(red:0.24,green:0.26,blue:0.52)],
+                            LinearGradient(colors:compact ? [Color(red:0.29,green:0.18,blue:0.64),Color(red:0.14,green:0.29,blue:0.69),Color(red:0,green:0.49,blue:0.67)] : [Color(red:0.17,green:0.24,blue:0.45),Color(red:0.24,green:0.26,blue:0.52)],
                                            startPoint:.leading,endPoint:.trailing)
                             if let fraction = usage.fraction {
                                 LinearGradient(colors:[.blue,.novaViolet],startPoint:.leading,endPoint:.trailing)
@@ -254,6 +255,7 @@ struct ServerRow: View {
     @State private var confirmSwitch = false
     let row:ServerListing
     @Binding var tab:Int
+    var compact = false
     private var node:Endpoint { row.node }
     private var selected:Bool { m.library.selected == row.id }
     private var favorite:Bool { m.library.favorites.contains(row.id) }
@@ -291,8 +293,8 @@ struct ServerRow: View {
                     }
                 }
                 .multilineTextAlignment(.leading)
-                .padding(.vertical,7).padding(.leading,19)
-                .frame(maxWidth:.infinity,minHeight:64,alignment:.leading).contentShape(Rectangle())
+                .padding(.vertical,7).padding(.leading,compact ? 5 : 19)
+                .frame(maxWidth:.infinity,minHeight:compact ? 58 : 64,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .confirmationDialog("Переключиться на \(row.title)?",isPresented:$confirmSwitch,titleVisibility:.visible) {
@@ -310,7 +312,7 @@ struct ServerRow: View {
                 Text("UDP").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(.trailing,7)
+        .padding(.trailing,compact ? 2 : 7)
         .background(alignment:.bottomLeading) {
             // Each divider also forms the top edge of the next row.
             // Keep all three layers in the same full-width bounds during a swipe.

@@ -69,14 +69,14 @@ final class ServersScreen {
   box.setOnClickListener(v->{set("selected","telegram");a.show(0);});
  }
  void subscription(JSONObject sub){
-  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(15),a.dp(8),a.dp(8),a.dp(8));if(!enclosed)row.setBackground(Look.subscription(a));
+  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(enclosed?4:15),a.dp(8),a.dp(enclosed?2:8),a.dp(8));if(!enclosed)row.setBackground(Look.subscription(a));
   Art layers=new Art(a,"layers",Look.LILAC);row.addView(layers,new LinearLayout.LayoutParams(a.dp(27),a.dp(29)));
-  View divider=new View(a);divider.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(28));lp.setMargins(a.dp(15),0,a.dp(12),0);row.addView(divider,lp);
+  View divider=new View(a);divider.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(28));lp.setMargins(a.dp(enclosed?10:15),0,a.dp(enclosed?8:12),0);row.addView(divider,lp);
   int count=sub.optJSONArray("nodes").length();String noun=count%100>=11&&count%100<=14?"серверов":count%10==1?"сервер":count%10>=2&&count%10<=4?"сервера":"серверов";
-  LinearLayout names=a.vertical();LinearLayout heading=new LinearLayout(a);heading.setGravity(Gravity.CENTER_VERTICAL);TextView subscriptionTitle=a.strong(sub.optString("name"),16);subscriptionTitle.setMaxLines(2);heading.addView(subscriptionTitle,new LinearLayout.LayoutParams(-2,-2));
+  LinearLayout names=a.vertical();LinearLayout heading=new LinearLayout(a);heading.setGravity(Gravity.CENTER_VERTICAL);TextView subscriptionTitle=a.strong(sub.optString("name"),enclosed?14:16);subscriptionTitle.setMaxLines(2);heading.addView(subscriptionTitle,new LinearLayout.LayoutParams(-2,-2));
   if(enclosed&&!sub.optString("name").toLowerCase(Locale.ROOT).contains("active")){long expiry=sub.optLong("expire");boolean expired=expiry>0&&expiry*1000L<=System.currentTimeMillis();TextView status=a.text(expired?"  Истекла":expiry>0?"  ✓ Active":"  Доступна",12,expired?0xffffbd69:MINT);heading.addView(status);}
   names.addView(heading);names.addView(a.text(count+" "+noun,12,Look.SECONDARY));row.addView(names,new LinearLayout.LayoutParams(0,-2,1));
-  View line=new View(a);line.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(1,a.dp(28));l.rightMargin=a.dp(10);row.addView(line,l);
+  View line=new View(a);line.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(1,a.dp(28));l.rightMargin=a.dp(10);if(!enclosed)row.addView(line,l);
   String group=sub.optString("group");
   if(sub.has("source")){
    final Look.Action[] ref=new Look.Action[1];
@@ -94,7 +94,7 @@ final class ServersScreen {
    String value=a.amount(sub.optLong("download")+sub.optLong("upload"))+" · "+suffix;
    TextView meter=a.strong(value,16);android.text.SpannableString styled=new android.text.SpannableString(value);
    styled.setSpan(new android.text.style.ForegroundColorSpan(MINT),value.length()-suffix.length(),value.length(),0);meter.setText(styled);
-   meter.setGravity(Gravity.CENTER);android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,enclosed?new int[]{0xff683bb6,0xff245bbc,0xff049dc0}:new int[]{0xff303f79,0xff49417d});fill.setCornerRadius(a.dp(30));if(enclosed)fill.setStroke(1,0xff8493f1);meter.setBackground(fill);meter.setOnClickListener(v->a.subscriptionMenu(sub));meter.setContentDescription(value+". Меню подписки");if(enclosed){FrameLayout pill=new FrameLayout(a);pill.addView(meter,new FrameLayout.LayoutParams(-1,-1));TextView arrow=a.text("›",24,MINT);arrow.setGravity(Gravity.CENTER);FrameLayout.LayoutParams arrowLayout=new FrameLayout.LayoutParams(a.dp(28),-1,Gravity.RIGHT);pill.addView(arrow,arrowLayout);pill.setOnClickListener(v->a.subscriptionMenu(sub));target.addView(pill,new LinearLayout.LayoutParams(-1,a.dp(31)));}else target.addView(meter,new LinearLayout.LayoutParams(-1,a.dp(31)));
+   meter.setGravity(Gravity.CENTER);android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,enclosed?new int[]{0xff4b2da3,0xff244bb0,0xff007eaa}:new int[]{0xff303f79,0xff49417d});fill.setCornerRadius(a.dp(30));if(enclosed)fill.setStroke(1,0xff8493f1);meter.setBackground(fill);meter.setOnClickListener(v->a.subscriptionMenu(sub));meter.setContentDescription(value+". Меню подписки");if(enclosed){FrameLayout pill=new FrameLayout(a);pill.addView(meter,new FrameLayout.LayoutParams(-1,-1));TextView arrow=a.text("›",24,MINT);arrow.setGravity(Gravity.CENTER);FrameLayout.LayoutParams arrowLayout=new FrameLayout.LayoutParams(a.dp(28),-1,Gravity.RIGHT);pill.addView(arrow,arrowLayout);pill.setOnClickListener(v->a.subscriptionMenu(sub));target.addView(pill,new LinearLayout.LayoutParams(-1,a.dp(31)));}else target.addView(meter,new LinearLayout.LayoutParams(-1,a.dp(31)));
   }
  }
  Look.Action ping(JSONObject n,boolean tg){
@@ -105,9 +105,9 @@ final class ServersScreen {
   return ref[0];
  }
  void node(JSONObject n,boolean favorite){
-  LinearLayout content=new LinearLayout(a);content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(0,0,a.dp(7),0);
+  LinearLayout content=new LinearLayout(a);content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(0,0,a.dp(enclosed?2:7),0);
   content.setBackground(new Look.Stripe(n.optString("id").equals(prefs.optString("selected")),a.dp(3)));
-  LinearLayout main=new LinearLayout(a);main.setGravity(Gravity.CENTER_VERTICAL);main.setPadding(a.dp(19),a.dp(7),0,a.dp(7));main.setMinimumHeight(a.dp(enclosed?72:65));
+  LinearLayout main=new LinearLayout(a);main.setGravity(Gravity.CENTER_VERTICAL);main.setPadding(a.dp(enclosed?5:19),a.dp(7),0,a.dp(7));main.setMinimumHeight(a.dp(enclosed?58:65));
   Look.Flag flag=new Look.Flag(a,Look.flag(n.optString("name")));LinearLayout.LayoutParams f=new LinearLayout.LayoutParams(a.dp(29),a.dp(22));f.rightMargin=a.dp(17);main.addView(flag,f);
   LinearLayout texts=a.vertical();TextView title=a.strong(name(n)+(favorite?"  ★":""),14);title.setMaxLines(2);texts.addView(title);
   String detail=(favorite&&!group(n).isEmpty()?group(n)+" · ":"")+n.optString("kind").toUpperCase(Locale.ROOT)+" · "+n.optString("net")+" · "+n.optString("security");

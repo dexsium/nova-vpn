@@ -107,7 +107,10 @@ struct SubscriptionFrame:View {
             let rect = CGRect(origin:.zero,size:geo.size)
             let corners:UIRectCorner = top ? (bottom ? .allCorners : [.topLeft,.topRight]) : (bottom ? [.bottomLeft,.bottomRight] : [])
             let fill = Path(UIBezierPath(roundedRect:rect,byRoundingCorners:corners,cornerRadii:CGSize(width:radius,height:radius)).cgPath)
-            fill.fill(LinearGradient(colors:[Color(red:0.065,green:0.09,blue:0.22),Color(red:0.025,green:0.065,blue:0.16)],startPoint:.leading,endPoint:.trailing))
+            fill.fill(Color(red:0.027,green:0.055,blue:0.137))
+            if top {
+                fill.fill(RadialGradient(colors:[Color(red:0.20,green:0.34,blue:0.75).opacity(0.35),.clear],center:UnitPoint(x:0.8,y:0),startRadius:0,endRadius:geo.size.width*0.6))
+            }
             Path { p in
                 let w = rect.width,h = rect.height,r = radius
                 p.move(to:CGPoint(x:0.6,y:top ? r : 0))
@@ -123,7 +126,7 @@ struct SubscriptionFrame:View {
                     p.addLine(to:CGPoint(x:r,y:0.6))
                     p.addQuadCurve(to:CGPoint(x:0.6,y:r),control:CGPoint(x:0.6,y:0.6))
                 }
-            }.stroke(LinearGradient(colors:[Color.purple.opacity(0.8),Color.serverLilac.opacity(0.65),Color.cyan.opacity(0.65)],startPoint:.leading,endPoint:.trailing),lineWidth:1)
+            }.stroke(LinearGradient(colors:[Color(red:0.55,green:0.49,blue:0.81),Color.serverLilac.opacity(0.6),Color.cyan.opacity(0.45)],startPoint:.leading,endPoint:.trailing),lineWidth:1)
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }

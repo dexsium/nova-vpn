@@ -22,8 +22,11 @@ final class Look {
   final Paint p=new Paint(3); final float radius;
   SubscriptionCard(Context c){radius=d(c,18);}
   public void draw(Canvas c){Rect r=getBounds();RectF box=new RectF(r.left+.75f,r.top+.75f,r.right-.75f,r.bottom-.75f);
-   p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.right,r.bottom,new int[]{0xe01d3267,0xf0081838,0xf0061228},null,Shader.TileMode.CLAMP));c.drawRoundRect(box,radius,radius,p);
-   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);p.setShader(new LinearGradient(r.left,r.bottom,r.right,r.top,new int[]{0xff9b79d9,0xff596398,0xff62bad4},null,Shader.TileMode.CLAMP));c.drawRoundRect(box,radius,radius,p);p.setShader(null);p.setStyle(Paint.Style.FILL);
+   p.setStyle(Paint.Style.FILL);p.setColor(0xff070e23);c.drawRoundRect(box,radius,radius,p);
+   c.save();Path clip=new Path();clip.addRoundRect(box,radius,radius,Path.Direction.CW);c.clipPath(clip);
+   float glow=Math.max(1,r.width()*.6f);p.setShader(new RadialGradient(r.right*.8f,r.top,glow,new int[]{0x663456c0,0x11223b88,0x00223b88},null,Shader.TileMode.CLAMP));c.drawRect(box,p);c.restore();
+   p.setStyle(Paint.Style.STROKE);p.setShader(new LinearGradient(r.left,r.bottom,r.right,r.top,new int[]{0xff8d7ece,0xff596398,0xff477ea6},null,Shader.TileMode.CLAMP));
+   p.setAlpha(45);p.setStrokeWidth(5);c.drawRoundRect(box,radius,radius,p);p.setAlpha(255);p.setStrokeWidth(1.5f);c.drawRoundRect(box,radius,radius,p);p.setShader(null);p.setStyle(Paint.Style.FILL);
   }
   public void setAlpha(int alpha){} public void setColorFilter(ColorFilter filter){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }

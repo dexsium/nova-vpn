@@ -151,8 +151,8 @@ extension Servers {
         let rows = ServerGroup.allCases.flatMap {listing.groups[$0] ?? []}
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
-                actions(sub,count:all.count)
-                SubscriptionControls(sub:sub, nodes:all.map(\.node), work:work) { refresh(sub) }
+                actions(sub,count:all.count,compact:enclosed)
+                SubscriptionControls(sub:sub,nodes:all.map(\.node),work:work,refresh:{refresh(sub)},compact:enclosed)
             }
             .padding(.trailing,5).frame(minHeight:54)
             .background {
@@ -191,7 +191,7 @@ extension Servers {
                 }
                 ForEach(groupRows) { row in
                     let last = row.id == rows.last?.id
-                    serverLine(row,for:sub)
+                    serverLine(row,for:sub,enclosed:enclosed)
                         .padding(.horizontal,enclosed ? 12 : 0)
                         .padding(.bottom,enclosed && last ? 12 : 0)
                         .listRowBackground(enclosed ? AnyView(SubscriptionFrame(bottom:last)) : AnyView(Color.clear))
@@ -201,9 +201,9 @@ extension Servers {
         Color.clear.frame(height:18).serverListRow().accessibilityHidden(true)
     }
 
-    private func serverLine(_ row:ServerListing, for sub:Subscription) -> some View {
+    private func serverLine(_ row:ServerListing, for sub:Subscription,enclosed:Bool = false) -> some View {
         let node = row.node
-        return ServerRow(row:row,tab:$tab)
+        return ServerRow(row:row,tab:$tab,compact:enclosed)
             .disabled(!m.canPing || m.busy || sub.revoked)
             .serverListRow()
             .swipeActions(edge:.trailing,allowsFullSwipe:sub.source != nil) {
@@ -224,7 +224,7 @@ extension Servers {
             }
     }
 
-    private func actions(_ sub:Subscription, count:Int) -> some View {
+    private func actions(_ sub:Subscription, count:Int,compact:Bool = false) -> some View {
         Menu {
             Button { filtering = true } label:{Label("Поиск серверов",systemImage:"magnifyingglass")}
             if !m.library.favorites.isEmpty {
@@ -259,11 +259,11 @@ extension Servers {
             HStack(spacing:0) {
                 Image(systemName:"square.3.layers.3d")
                     .font(.system(size:23,weight:.regular)).foregroundStyle(Color.serverLilac)
-                    .frame(width:56)
+                    .frame(width:compact ? 34 : 56)
                 ServerVerticalRule()
                 VStack(alignment:.leading,spacing:2) {
                     HStack(spacing:5) {
-                        Text(sub.displayTitle).font(.body.weight(.semibold)).foregroundStyle(.white)
+                        Text(sub.displayTitle).font(.system(size:compact ? 14 : 17,weight:.semibold)).foregroundStyle(.white)
                             .lineLimit(2).minimumScaleFactor(0.78)
                         if sub.source != nil,!sub.displayTitle.lowercased().contains("active") {
                             let expiry = SubscriptionTraffic(header:sub.usage).expiry

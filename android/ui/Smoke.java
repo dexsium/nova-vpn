@@ -96,12 +96,27 @@ public final class Smoke extends Instrumentation{
     shot("09-bs-"+state);ui(()->a.cellular.details());shot("10-bs-dialog-"+state);ui(()->a.closeOverlay());
    }
    ui(()->a.show(1));ui(()->a.add());shot("11-add-subscription");pressBack();
-   testLogin();testJournal();
+   testLogin();testJournal();testSubscriptionDesign();
    Bundle result=new Bundle();result.putString("stream","NOVA_UI_PASS — native sign-in, session, server UI, settings, BS, profile, screenshots\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    failure.printStackTrace();Bundle result=new Bundle();result.putString("stream","NOVA_UI_FAILURE "+failure+"\n");finish(Activity.RESULT_CANCELED,result);
   }
+ }
+ void testSubscriptionDesign()throws Exception{
+  JSONObject before=copy(prefs);
+  try{
+   ui(()->{try{
+    String[] titles={"🇫🇮 Финляндия через РФ-1","🇬🇧 Великобритания через РФ-2","🇰🇷 Южная Корея","🇫🇮 Финляндия через РФ-2","🇺🇸 США через РФ-2"};
+    JSONArray nodes=new JSONArray();
+    for(int i=0;i<titles.length;i++)nodes.put(Profiles.build("vless","00000000-0000-4000-8000-000000000001","fixture.example.org",443,titles[i],obj("security","reality","sni","fixture.example.org","pbk","AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE","type","tcp")));
+    put(prefs,"subs",new JSONArray());prefs.remove("telegram");put(prefs,"stars",obj());put(prefs,"selected","");
+    Net.install(obj("name","trokl.space","source","https://subscription.example.invalid/sub/abcdefgh","nodes",nodes,"download",1772722387681L,"upload",0,"total",0,"expire",2000000000L),null);
+    // Screenshot data only: never request this URL or connect these nodes.
+    a.show(1);
+   }catch(Exception e){throw new RuntimeException(e);}});
+   shot("22-subscription-design");
+  }finally{ui(()->{Data.prefs=before;save();});}
  }
  void pressBack(){getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);SystemClock.sleep(150);}
  void testNavigation(){
