@@ -60,7 +60,7 @@ final class DiagnosticsScreen {
  void update(boolean force,int action){
   if(target!=a.page)return;Object current=source.identity();if(owner!=current){owner=current;epoch++;snapshot=null;last="";failed=false;if(!summaryMode)paused=false;}
   if(!source.active()){snapshot=null;if(summaryMode)renderSummary();else renderJournal();return;}
-  long now=android.os.SystemClock.elapsedRealtime();if(loading){if(force){pending=action;epoch++;}return;}if(!force&&(now<nextRead||!summaryMode&&paused))return;
+  long now=android.os.SystemClock.elapsedRealtime();if(loading){if(force){if(pending!=1)pending=action;epoch++;}return;}if(!force&&(now<nextRead||!summaryMode&&paused))return;
   loading=true;nextRead=now+2000;long stamp=epoch;boolean full=!summaryMode;int request=action==0&&filter==3&&full?2:action;Object token=current;Source reader=source;LinearLayout page=target;
   work.execute(()->{JSONObject result=null;try{result=reader.read(full,request);}catch(Exception ignored){}final JSONObject value=result;a.runOnUiThread(()->{loading=false;if(pending>=0){int queued=pending;pending=-1;if(target==a.page)update(true,queued);return;}if(stamp!=epoch||a.page!=page||source!=reader||source.identity()!=token||!source.active())return;boolean wasFailed=failed;failed=value==null;if(value!=null){String raw=value.toString();if(raw.equals(last)&&!failed&&!wasFailed)return;last=raw;snapshot=value;}if(summaryMode)renderSummary();else renderJournal();});});
  }

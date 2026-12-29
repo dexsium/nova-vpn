@@ -82,11 +82,11 @@ public final class MainActivity extends Activity {
   if(heading instanceof TextView)largeHeading=(TextView)heading;else largeHeading=null;
   if(topBar==null)return;
   topBar.removeAllViews();
-  compactHeading=strong(name,17);compactHeading.setGravity(Gravity.CENTER);compactHeading.setMaxLines(1);compactHeading.setAlpha(0);
-  FrameLayout.LayoutParams center=new FrameLayout.LayoutParams(-1,-1);center.setMargins(dp(back?80:16),0,dp(back?80:16),0);topBar.addView(compactHeading,center);
+  compactHeading=strong(name,17);compactHeading.setGravity(Gravity.CENTER);compactHeading.setSingleLine(true);compactHeading.setEllipsize(android.text.TextUtils.TruncateAt.END);compactHeading.setAlpha(0);
+  FrameLayout.LayoutParams center=new FrameLayout.LayoutParams(-1,-1);center.setMargins(dp(back?(screen.equals("route-log")?44:80):16),0,dp(back?(screen.equals("route-log")?44:80):16),0);topBar.addView(compactHeading,center);
   if(back){
    String previous=backStack.isEmpty()?(tab==4?"Профиль":tab==2?"Диагностика":"VPN"):backStack.peekLast().title;
-   TextView button=flat(screen.equals("ping")?"‹":"‹ "+previous,()->backPage());button.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);button.setTextSize(screen.equals("ping")?28:17);button.setPadding(dp(6),0,dp(8),0);
+   TextView button=flat(screen.equals("ping")||screen.equals("route-log")?"‹":"‹ "+previous,()->backPage());button.setSingleLine(true);button.setMaxWidth(dp(80));button.setEllipsize(android.text.TextUtils.TruncateAt.END);button.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);button.setTextSize(screen.equals("ping")?28:17);button.setPadding(dp(6),0,dp(8),0);
    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-1,Gravity.LEFT);
    if(screen.equals("ping")){button.setGravity(Gravity.CENTER);button.setBackground(bg(0x17ffffff,0,20));lp.width=dp(32);lp.height=dp(32);lp.gravity=Gravity.LEFT|Gravity.CENTER_VERTICAL;lp.leftMargin=dp(16);}
    topBar.addView(button,lp);
