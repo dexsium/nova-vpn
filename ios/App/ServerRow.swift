@@ -124,6 +124,9 @@ struct SubscriptionMeter: View {
     @EnvironmentObject private var shop:Shop
     let sub:Subscription
 
+    var compact = false
+    var details: (() -> Void)? = nil
+
     private var membership:Cabinet.Membership? {
         guard shop.authorized, !shop.locked, let user = shop.profile else {return nil}
         return shop.plans.first { plan in
@@ -136,7 +139,7 @@ struct SubscriptionMeter: View {
         let usage = SubscriptionTraffic(header:sub.usage,membership:membership)
         if let caption = usage.caption {
             VStack(alignment:.leading,spacing:9) {
-                Text("Расход трафика").font(.caption).foregroundStyle(.white).padding(.leading,3)
+                if !compact {Text("Расход трафика").font(.caption).foregroundStyle(.white).padding(.leading,3)}
                 HStack(spacing:6) {
                     if usage.limitGB == 0 {
                         if let used = usage.usedCaption {
@@ -147,6 +150,7 @@ struct SubscriptionMeter: View {
                     } else {
                         Text(caption).fontWeight(.semibold)
                     }
+                    if compact {Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(Color.serverMint)}
                 }
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.7)
@@ -154,7 +158,7 @@ struct SubscriptionMeter: View {
                 .background {
                     GeometryReader { geo in
                         ZStack(alignment:.leading) {
-                            LinearGradient(colors:[Color(red:0.17,green:0.24,blue:0.45),Color(red:0.24,green:0.26,blue:0.52)],
+                            LinearGradient(colors:compact ? [Color(red:0.40,green:0.22,blue:0.72),Color(red:0.14,green:0.34,blue:0.74),Color(red:0,green:0.6,blue:0.75)] : [Color(red:0.17,green:0.24,blue:0.45),Color(red:0.24,green:0.26,blue:0.52)],
                                            startPoint:.leading,endPoint:.trailing)
                             if let fraction = usage.fraction {
                                 LinearGradient(colors:[.blue,.novaViolet],startPoint:.leading,endPoint:.trailing)
@@ -163,6 +167,9 @@ struct SubscriptionMeter: View {
                         }
                     }
                 }.clipShape(Capsule())
+                    .overlay(Capsule().strokeBorder(Color.serverLilac.opacity(compact ? 0.6 : 0),lineWidth:0.8))
+                    .contentShape(Capsule()).onTapGesture {details?()}
+                    .accessibilityAddTraits(details == nil ? [] : .isButton)
             }.padding(.top,16).accessibilityElement(children:.combine)
         }
     }

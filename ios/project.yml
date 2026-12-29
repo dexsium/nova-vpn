@@ -7,7 +7,7 @@ packages:
     path: ../packages/NovaCore
 settings:
   base:
-    MARKETING_VERSION: 1.29.2
+    MARKETING_VERSION: 1.30.0
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
@@ -20,7 +20,13 @@ targets:
   NovaVPN:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources:
+      - App
+      - path: Shared
+        excludes: [RoutingData]
+      - path: Shared/RoutingData
+        type: folder
+        buildPhase: resources
     info:
       path: NovaVPN-Info.plist
       properties:
@@ -51,7 +57,13 @@ targets:
   PacketTunnel:
     type: app-extension
     platform: iOS
-    sources: [Tunnel, Shared]
+    sources:
+      - Tunnel
+      - path: Shared
+        excludes: [RoutingData]
+      - path: Shared/RoutingData
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.dexsium.novavpn.PacketTunnel

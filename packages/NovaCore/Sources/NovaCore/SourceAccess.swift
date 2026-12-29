@@ -56,6 +56,16 @@ public struct SourceAccess: Codable {
         grants[origin]?.enabled = false
     }
 
+    static func jsonURL(_ url:URL) -> URL? {
+        guard var parts = URLComponents(url:url,resolvingAgainstBaseURL:false),
+              parts.scheme == "https",parts.host != nil,parts.user == nil,parts.password == nil,
+              parts.query == nil,parts.fragment == nil,
+              parts.path.range(of:"^/(?:sub/)?[A-Za-z0-9_-]{8,128}/?$",options:.regularExpression) != nil else {return nil}
+        parts.path = parts.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
+        parts.path = "/" + parts.path + "/json"
+        return parts.url
+    }
+
     func request(for url:URL, previous:Subscription?, xrayCompatibility:Bool = false) throws -> URLRequest {
         guard let origin = Self.origin(url) else {throw ImportError.invalid}
         // Reject anonymous downloads before any HTTP request, including legacy disabled grants.

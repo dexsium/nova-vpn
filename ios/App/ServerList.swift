@@ -147,6 +147,8 @@ extension Servers {
     @ViewBuilder private func card(_ listing:SubscriptionListing) -> some View {
         let sub = listing.subscription
         let all = listing.all
+        let enclosed = sub.source != nil
+        let rows = ServerGroup.allCases.flatMap {listing.groups[$0] ?? []}
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
                 actions(sub,count:all.count)
@@ -154,10 +156,11 @@ extension Servers {
             }
             .padding(.trailing,5).frame(minHeight:54)
             .background {
-                let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
-                shape.fill(LinearGradient(colors:[.white.opacity(0.085),Color.indigo.opacity(0.16),.white.opacity(0.045)],
-                                          startPoint:.leading,endPoint:.trailing))
-                    .overlay(shape.strokeBorder(Color.serverRule,lineWidth:0.65))
+                if !enclosed {
+                    let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
+                    shape.fill(LinearGradient(colors:[.white.opacity(0.085),Color.indigo.opacity(0.16),.white.opacity(0.045)],startPoint:.leading,endPoint:.trailing))
+                        .overlay(shape.strokeBorder(Color.serverRule,lineWidth:0.65))
+                }
             }
             if sub.revoked {
                 Label(sub.deviceLimitReached == true ? "Достигнут лимит устройств" : "Подписка отозвана",systemImage:"exclamationmark.triangle")
@@ -166,8 +169,8 @@ extension Servers {
             if let issue = sub.snapshot.serviceError {
                 ServiceNotice(sub:sub,issue:issue) { refresh(sub) }.padding(.vertical,12)
             } else {
-                SubscriptionMeter(sub:sub)
-                if listing.groups.isEmpty && listing.favorites.isEmpty {
+                SubscriptionMeter(sub:sub,compact:enclosed) {info = sub}
+                if rows.isEmpty {
                     Text(all.isEmpty ? (sub.deletedServerCount > 0 ? "Серверы удалены. Вернуть их можно в меню подписки." : "В подписке нет серверов") : "Нет серверов по этому фильтру")
                         .foregroundStyle(Color.novaMuted).font(.subheadline).padding(.vertical,10)
                 }
@@ -176,15 +179,22 @@ extension Servers {
                 Text("Пропущено строк: \(sub.snapshot.skipped)").font(.caption).foregroundStyle(.orange).padding(.top,8)
             }
         }
-        .padding(.horizontal,2).serverListRow().id(sub.id)
+        .padding(.horizontal,enclosed ? 12 : 2).padding(.top,enclosed ? 9 : 0).padding(.bottom,enclosed ? 14 : 0)
+        .serverListRow().listRowBackground(enclosed ? AnyView(SubscriptionFrame(top:true,bottom:rows.isEmpty)) : AnyView(Color.clear)).id(sub.id)
 
-        ForEach(ServerGroup.allCases, id:\.self) { group in
-            if let rows = listing.groups[group] {
-                if group != .other || all.contains(where: { $0.group != .other }) {
+        ForEach(ServerGroup.allCases,id:\.self) { group in
+            if let groupRows = listing.groups[group] {
+                if group != .other || all.contains(where:{$0.group != .other}) {
                     groupHeading(group.rawValue)
+                        .padding(.horizontal,enclosed ? 12 : 0)
+                        .listRowBackground(enclosed ? AnyView(SubscriptionFrame()) : AnyView(Color.clear))
                 }
-                ForEach(rows) { row in
-                    serverLine(row, for:sub)
+                ForEach(groupRows) { row in
+                    let last = row.id == rows.last?.id
+                    serverLine(row,for:sub)
+                        .padding(.horizontal,enclosed ? 12 : 0)
+                        .padding(.bottom,enclosed && last ? 12 : 0)
+                        .listRowBackground(enclosed ? AnyView(SubscriptionFrame(bottom:last)) : AnyView(Color.clear))
                 }
             }
         }
@@ -252,8 +262,16 @@ extension Servers {
                     .frame(width:56)
                 ServerVerticalRule()
                 VStack(alignment:.leading,spacing:2) {
-                    Text(sub.displayTitle).font(.body.weight(.medium)).foregroundStyle(.white)
-                        .lineLimit(2).minimumScaleFactor(0.78)
+                    HStack(spacing:5) {
+                        Text(sub.displayTitle).font(.body.weight(.semibold)).foregroundStyle(.white)
+                            .lineLimit(2).minimumScaleFactor(0.78)
+                        if sub.source != nil,!sub.displayTitle.lowercased().contains("active") {
+                            let expiry = SubscriptionTraffic(header:sub.usage).expiry
+                            let expired = expiry.map {$0 <= Date()} ?? false
+                            Text(sub.revoked ? "Недоступна" : expired ? "Истекла" : expiry == nil ? "Доступна" : "✓ Active")
+                                .font(.caption.weight(.medium)).foregroundStyle(sub.revoked || expired ? Color.orange : Color.serverMint).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                    }
                     Text(ServerListing.countLabel(count)).font(.caption).foregroundStyle(Color.serverSecondary)
                 }.padding(.leading,11).padding(.trailing,4).padding(.vertical,6)
                 Spacer(minLength:0)

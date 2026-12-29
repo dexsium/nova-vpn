@@ -28,8 +28,22 @@ enum XrayProfile {
         var proxies:[Map] = [], auxiliary:[Map] = []
         var primary:Endpoint?
         let hasRules = input["routing"] != nil || input["dns"] != nil
-        for out in outputs {
-            guard let kind = out["protocol"] as? String else {throw ImportError.invalid}
+        for original in outputs {
+            var out = original
+            guard var kind = out["protocol"] as? String else {throw ImportError.invalid}
+            if ["hy2","hysteria2"].contains(kind) {
+                kind = "hysteria";out["protocol"] = kind
+                guard var settings = out["settings"] as? Map else {throw ImportError.invalid}
+                settings["version"] = 2
+                var stream = out["streamSettings"] as? Map ?? [:]
+                stream["network"] = "hysteria";stream["security"] = "tls"
+                var hy = stream["hysteriaSettings"] as? Map ?? [:]
+                hy["version"] = 2
+                if hy["auth"] == nil {hy["auth"] = settings["auth"] ?? settings["password"]}
+                stream["hysteriaSettings"] = hy
+                if stream["tlsSettings"] == nil {stream["tlsSettings"] = ["serverName":settings["address"] as? String ?? ""]}
+                out["settings"] = settings;out["streamSettings"] = stream
+            }
             if let tag = out["tag"] as? String {
                 guard !tag.isEmpty,tag != dnsTag,tags.insert(tag).inserted else {throw ImportError.invalid}
             } else if out["tag"] != nil {throw ImportError.invalid}
@@ -86,6 +100,7 @@ enum XrayProfile {
         guard out["proxySettings"] == nil, out["sendThrough"] == nil || out["sendThrough"] as? String == "0.0.0.0" else {throw ImportError.unsupported}
         guard out["streamSettings"] == nil || out["streamSettings"] is Map else {throw ImportError.invalid}
         var stream = out["streamSettings"] as? Map ?? [:]
+        if let mask = stream["finalmask"] {try validateMask(mask,network:stream["network"] as? String ?? "tcp")}
         let network = (stream["network"] as? String ?? "tcp").lowercased()
         let security = (stream["security"] as? String ?? "none").lowercased()
         guard ["none","tls","reality"].contains(security),
@@ -159,6 +174,25 @@ enum XrayProfile {
         return (node,proxy)
     }
 
+    private static func validateMask(_ raw:Any,network:String) throws {
+        guard let mask = raw as? Map,Set(mask.keys).isSubset(of:["tcp","udp","quicParams"]) else {throw ImportError.unsupported}
+        if let tcp = mask["tcp"] {guard let list = tcp as? [Any],list.isEmpty else {throw ImportError.unsupported}}
+        if let udp = mask["udp"] {
+            guard let list = udp as? [Map],list.count <= 8,network == "hysteria" || list.isEmpty else {throw ImportError.unsupported}
+            for item in list {
+                guard Set(item.keys).isSubset(of:["type","settings"]),item["type"] as? String == "salamander",
+                      let settings = item["settings"] as? Map,Set(settings.keys) == ["password"],
+                      let password = settings["password"] as? String,!password.isEmpty,password.count <= 1024 else {throw ImportError.unsupported}
+            }
+        }
+        if let value = mask["quicParams"] {
+            let fields:Set<String> = ["congestion","debug","brutalUp","brutalDown","udpHop","initStreamReceiveWindow","maxStreamReceiveWindow","initConnectionReceiveWindow","maxConnectionReceiveWindow","maxIdleTimeout","keepAlivePeriod","disablePathMTUDiscovery","maxIncomingStreams"]
+            guard network == "hysteria",let q = value as? Map,Set(q.keys).isSubset(of:fields),q["debug"] as? Bool != true else {throw ImportError.unsupported}
+            if let congestion = q["congestion"] {guard let c = congestion as? String,["reno","bbr","brutal","force-brutal"].contains(c) else {throw ImportError.unsupported}}
+            try validateTree(q)
+        }
+    }
+
     private static func validateRouting(_ routing:Map,tags:Set<String>) throws {
         guard routing["rules"] == nil || routing["rules"] is [Map] else {throw ImportError.invalid}
         let balancers = routing["balancers"] as? [Map] ?? []
@@ -190,8 +224,7 @@ enum XrayProfile {
             for item in list {try validateTree(item)}
         } else if let s = value as? String {
             let key = s.lowercased()
-            if key.hasPrefix("ext:") || key.hasPrefix("ext-ip:") || key.hasPrefix("ext-domain:") ||
-               key.hasPrefix("geoip:") || key.hasPrefix("geosite:") {
+            if key.hasPrefix("ext:") || key.hasPrefix("ext-ip:") || key.hasPrefix("ext-domain:") {
                 throw ImportError.unsupported
             }
         }

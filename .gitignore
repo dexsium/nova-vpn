@@ -21,3 +21,5 @@ DerivedData/
 *.xcarchive/
 xcuserdata/
 server/agent*
+
+/ios/Shared/RoutingData/

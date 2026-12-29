@@ -165,10 +165,28 @@ public struct Subscription: Codable, Identifiable {
         if text.lowercased().hasPrefix("https://") {
             guard let url = URL(string:text), url.host != nil, url.user == nil, url.password == nil, url.fragment == nil else { throw ImportError.invalid }
             var compatible = previous?.source == url && previous?.xrayCompatibility == true
+            var alternate = SourceAccess.jsonURL(url)
             while true {
                 try Task.checkCancellation()
-                let req = try access.request(for:url,previous:previous,xrayCompatibility:compatible)
-                let (body,http) = try await fetch(req)
+                let explicit = alternate != nil
+                let requestURL = alternate ?? url
+                alternate = nil
+                let req = try access.request(for:requestURL,previous:explicit ? nil : previous,xrayCompatibility:compatible)
+                let body:Data
+                let http:HTTPURLResponse
+                do { (body,http) = try await fetch(req) }
+                catch {
+                    if error is CancellationError {throw error}
+                    if explicit {continue}
+                    throw error
+                }
+                if explicit {
+                    guard http.statusCode == 200,
+                          let object = try? JSONSerialization.jsonObject(with:body),
+                          object is [String:Any] || object is [Any],
+                          let preview = try? SubscriptionParser.parse(body,previous:previous?.snapshot),
+                          preview.serviceError == nil,!preview.nodes.isEmpty else {continue}
+                }
                 try Task.checkCancellation()
                 let limitActive = try validate(http)
                 switch http.statusCode {
@@ -194,8 +212,8 @@ public struct Subscription: Codable, Identifiable {
                 record.hwidLimitActive = limitActive
                 record.source = url
                 record.sentHWID = req.value(forHTTPHeaderField:"x-hwid") != nil
-                record.etag = http.value(forHTTPHeaderField:"ETag")
-                record.modified = http.value(forHTTPHeaderField:"Last-Modified")
+                record.etag = explicit ? nil : http.value(forHTTPHeaderField:"ETag")
+                record.modified = explicit ? nil : http.value(forHTTPHeaderField:"Last-Modified")
                 record.usage = http.value(forHTTPHeaderField:"subscription-userinfo")
                 titleHeader = SubscriptionParser.title(http.value(forHTTPHeaderField:"profile-title"))
                 break

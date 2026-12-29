@@ -138,6 +138,16 @@ public enum SubscriptionParser {
             else if auth.isEmpty || (["vmess","vless"].contains(kind) && UUID(uuidString:auth) == nil) { reason = "Проверьте учётные данные" }
             if !(kind == "hysteria2" ? net == "hysteria" : ["tcp","raw","ws","grpc","httpupgrade","xhttp"].contains(net)) { reason = "Неизвестный транспорт" }
             if ["1","true"].contains(str("allowInsecure")) || tls?["insecure"] as? Bool == true { reason = "Проверка TLS отключена в профиле" }
+            if kind == "hysteria2",reason == nil,str("obfs").lowercased() == "salamander" {
+                var tls:Map = ["serverName":opts["sni"] ?? host]
+                if let alpn = opts["alpn"] {tls["alpn"] = alpn.components(separatedBy:",")}
+                let stream:Map = ["network":"hysteria","security":"tls","tlsSettings":tls,
+                                  "hysteriaSettings":["version":2,"auth":auth] as Map,
+                                  "finalmask":["udp":[["type":"salamander","settings":["password":str("obfs-password")]] as Map]] as Map]
+                let outbound:Map = ["protocol":"hysteria","tag":"proxy","settings":["version":2,"address":host,"port":port] as Map,"streamSettings":stream]
+                let (node,profile) = try XrayProfile.parse(["remarks":str("name")],outputs:[outbound])
+                result.credentials[node.id] = profile;result.nodes.append(node);return
+            }
             result.credentials[id] = auth
             result.nodes.append(Endpoint(name:str("name").isEmpty ? host : str("name"), host:host, kind:kind,
                 transport:net, security:secure, port:port, options:opts, authRef:id, restriction:reason))
@@ -255,8 +265,10 @@ public enum SubscriptionParser {
             m[item.name] = item.value ?? ""
         }
         if hy2 {
-            let keys:Set<String> = ["sni","insecure","alpn"]
+            let keys:Set<String> = ["sni","insecure","alpn","obfs","obfs-password"]
             if !Set(m.keys).isSubset(of:keys) || !(c.path.isEmpty || c.path == "/") {m["blocked"] = true}
+            let obfs = (m["obfs"] as? String ?? "").lowercased()
+            if !["","none","salamander"].contains(obfs) || (obfs == "salamander" && (m["obfs-password"] as? String ?? "").isEmpty) {m["blocked"] = true}
             if !["0","false"].contains((m["insecure"] as? String ?? "0").lowercased()) {m["allowInsecure"] = "1"}
             m["password"] = user + (c.password.map {":" + $0} ?? "")
             m["type"] = "hysteria2"

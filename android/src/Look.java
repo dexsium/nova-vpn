@@ -18,6 +18,15 @@ final class Look {
  static Drawable glass(Context c,int radius,boolean emphasized){return new Visuals.Glass(c,d(c,radius),emphasized?1:0);}
  static Drawable settings(Context c){return new Visuals.Glass(c,d(c,13),2);}
  static Drawable subscription(Context c){return new Visuals.Glass(c,d(c,13),3);}
+ static final class SubscriptionCard extends Drawable {
+  final Paint p=new Paint(3); final float radius;
+  SubscriptionCard(Context c){radius=d(c,18);}
+  public void draw(Canvas c){Rect r=getBounds();RectF box=new RectF(r.left+.75f,r.top+.75f,r.right-.75f,r.bottom-.75f);
+   p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(r.left,r.top,r.right,r.bottom,new int[]{0xe01d3267,0xf0081838,0xf0061228},null,Shader.TileMode.CLAMP));c.drawRoundRect(box,radius,radius,p);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);p.setShader(new LinearGradient(r.left,r.bottom,r.right,r.top,new int[]{0xff9b79d9,0xff596398,0xff62bad4},null,Shader.TileMode.CLAMP));c.drawRoundRect(box,radius,radius,p);p.setShader(null);p.setStyle(Paint.Style.FILL);
+  }
+  public void setAlpha(int alpha){} public void setColorFilter(ColorFilter filter){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+ }
  static Drawable dock(Context c){
   GradientDrawable base=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xf31c243a,0xf010172a});base.setCornerRadius(d(c,24));base.setStroke(Math.max(1,d(c,.7f)),0x3b007aff);return base;
  }
@@ -120,15 +129,16 @@ final class Look {
    else if(flag.equals("🇷🇺"))colors=new int[]{-1,0xff275bb9,0xffdf3542};
    else if(flag.equals("🇫🇮")){c.drawColor(-1);p.setColor(0xff003978);c.drawRect(0,h*.36f,w,h*.64f,p);c.drawRect(w*.32f,0,w*.5f,h,p);return;}
    else if(flag.equals("🇰🇿")){c.drawColor(0xff04b3d2);p.setColor(0xffffd750);c.drawCircle(w*.53f,h*.43f,h*.19f,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(h*.05f);c.drawArc(w*.25f,h*.25f,w*.8f,h*.88f,25,130,false,p);p.setStyle(Paint.Style.FILL);return;}
+   else if(!flag.isEmpty()){p.setTextSize(h*1.05f);p.setTextAlign(Paint.Align.CENTER);Paint.FontMetrics metrics=p.getFontMetrics();c.drawText(flag,w/2,(h-metrics.ascent-metrics.descent)/2,p);return;}
    else {p.setColor(LILAC);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);c.drawCircle(w/2,h/2,h*.45f,p);c.drawOval(w*.3f,h*.05f,w*.7f,h*.95f,p);c.drawLine(w*.13f,h/2,w*.87f,h/2,p);return;}
    for(int i=0;i<colors.length;i++){p.setColor(colors[i]);c.drawRect(0,h*i/colors.length,w,h*(i+1)/colors.length,p);}
   }
  }
  static String flag(String name){
-  for(String f:new String[]{"🇦🇹","🇫🇮","🇩🇪","🇰🇿","🇷🇺"})if(name.contains(f))return f;
+  java.util.regex.Matcher emoji=java.util.regex.Pattern.compile("[\\x{1F1E6}-\\x{1F1FF}]{2}").matcher(name);if(emoji.find())return emoji.group();
   String s=name.toLowerCase(java.util.Locale.ROOT);
   if(s.contains("австр")||s.contains("austria"))return "🇦🇹";if(s.contains("финл")||s.contains("helsinki"))return "🇫🇮";
-  if(s.contains("герман")||s.contains("germany"))return "🇩🇪";if(s.contains("казах"))return "🇰🇿";return "";
+  if(s.contains("герман")||s.contains("germany"))return "🇩🇪";if(s.contains("казах"))return "🇰🇿";if(s.contains("великобрит")||s.contains("united kingdom"))return "🇬🇧";if(s.contains("корея")||s.contains("korea"))return "🇰🇷";if(s.contains("сша")||s.contains("united states"))return "🇺🇸";return "";
  }
  static final class Stripe extends android.graphics.drawable.Drawable{
   final Paint p=new Paint();final boolean selected;final int width;

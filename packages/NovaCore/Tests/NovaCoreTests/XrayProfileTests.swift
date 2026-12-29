@@ -265,4 +265,57 @@ final class XrayProfileTests:XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField:"If-None-Match"))
         XCTAssertNil(request.value(forHTTPHeaderField:"If-Modified-Since"))
     }
+    func testThirteenMixedProfilesKeepHysteriaMasksAndBundledRules() async throws {
+        var profiles:[Map] = []
+        for i in 0..<13 {
+            var out = i < 5 ? vless() : hysteria()
+            if i >= 5 {
+                var stream = out["streamSettings"] as! Map
+                stream["finalmask"] = ["udp":[["type":"salamander","settings":["password":"fixture-mask"]] as Map],"quicParams":["congestion":"bbr","maxIdleTimeout":60,"disablePathMTUDiscovery":true] as Map] as Map
+                out["streamSettings"] = stream
+                if i == 12 {out["protocol"] = "hy2"}
+            }
+            var entry = profile(out,"Sample \(i)")
+            entry["routing"] = ["rules":[["type":"field","outboundTag":"proxy","domain":["geosite:category-ru"],"ip":["geoip:ru"]] as Map]] as Map
+            profiles.append(entry)
+        }
+        let first = try await Subscription.load(try encoded(profiles))
+        let copy = try JSONDecoder().decode(Subscription.self,from:JSONEncoder().encode(first))
+        XCTAssertEqual(copy.snapshot.nodes.count,13)
+        XCTAssertEqual(copy.snapshot.nodes.filter {$0.kind == "hysteria2"}.count,8)
+        XCTAssertEqual(copy.snapshot.skipped,0)
+        for node in copy.snapshot.nodes {
+            let config = try object(copy.tunnelConfiguration(for:node))
+            XCTAssertNotNil(config["routing"])
+            if node.kind == "hysteria2" {
+                let out = (config["outbounds"] as! [Map])[0]
+                let stream = out["streamSettings"] as! Map
+                let mask = stream["finalmask"] as! Map
+                XCTAssertEqual(((mask["udp"] as! [Map])[0]["settings"] as! Map)["password"] as? String,"fixture-mask")
+            }
+        }
+        let linked = try SubscriptionParser.parse(Data("hy2://fixture@hy.test:443?sni=hy.test&obfs=salamander&obfs-password=fixture-mask#H2".utf8))
+        XCTAssertNil(linked.nodes.first?.restriction)
+        XCTAssertTrue(linked.nodes.first?.isXrayJSON == true)
+        XCTAssertNoThrow(try linked.configuration(for:linked.nodes[0]))
+    }
+
+    func testExplicitJSONEndpointKeepsOneIdentityAndOriginalSource() async throws {
+        let url = URL(string:"https://source.test/sub/abcdefgh")!
+        var access = SourceAccess();access.authorize(url)
+        var requests:[URLRequest] = []
+        let data = Data(try encoded([profile(vless()),profile(hysteria())]).utf8)
+        let result = try await Subscription.load(url.absoluteString,previous:nil,access:access) { req in
+            requests.append(req)
+            return (data,HTTPURLResponse(url:req.url!,statusCode:200,httpVersion:nil,headerFields:[:])!)
+        }
+        XCTAssertEqual(requests.count,1)
+        XCTAssertEqual(requests.first?.url?.path,"/sub/abcdefgh/json")
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField:"x-hwid"),try access.request(for:url,previous:nil).value(forHTTPHeaderField:"x-hwid"))
+        XCTAssertEqual(result.source,url)
+        XCTAssertEqual(result.snapshot.nodes.count,2)
+        XCTAssertNil(SourceAccess.jsonURL(URL(string:"https://source.test/api/subscribe?token=dummy")!))
+        XCTAssertNil(SourceAccess.jsonURL(URL(string:"https://source.test/sub/abcdefgh/json")!))
+    }
+
 }

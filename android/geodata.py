@@ -2,12 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import sys
 from pathlib import Path
 import urllib.request
 
 base = Path(__file__).resolve().parent
 manifest = json.loads((base / 'geodata.lock.json').read_text())
-folder = base / 'build/geodata'
+folder = Path(sys.argv[1]) if len(sys.argv) > 1 else base / 'build/geodata'
 folder.mkdir(parents=True, exist_ok=True)
 
 def obtain(item):

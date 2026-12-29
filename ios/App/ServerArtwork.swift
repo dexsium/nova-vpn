@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     static let serverMint = Color(red:0.53,green:0.96,blue:0.88)
@@ -93,5 +94,36 @@ struct ServerFlag: View {
             }
             context.stroke(details,with:gold,lineWidth:0.6)
         }
+    }
+}
+
+// Separate list rows share one continuous card; native swipe actions stay available.
+struct SubscriptionFrame:View {
+    var top = false
+    var bottom = false
+    private let radius:CGFloat = 18
+    var body:some View {
+        GeometryReader { geo in
+            let rect = CGRect(origin:.zero,size:geo.size)
+            let corners:UIRectCorner = top ? (bottom ? .allCorners : [.topLeft,.topRight]) : (bottom ? [.bottomLeft,.bottomRight] : [])
+            let fill = Path(UIBezierPath(roundedRect:rect,byRoundingCorners:corners,cornerRadii:CGSize(width:radius,height:radius)).cgPath)
+            fill.fill(LinearGradient(colors:[Color(red:0.065,green:0.09,blue:0.22),Color(red:0.025,green:0.065,blue:0.16)],startPoint:.leading,endPoint:.trailing))
+            Path { p in
+                let w = rect.width,h = rect.height,r = radius
+                p.move(to:CGPoint(x:0.6,y:top ? r : 0))
+                p.addLine(to:CGPoint(x:0.6,y:bottom ? h-r : h))
+                if bottom {
+                    p.addQuadCurve(to:CGPoint(x:r,y:h-0.6),control:CGPoint(x:0.6,y:h-0.6))
+                    p.addLine(to:CGPoint(x:w-r,y:h-0.6))
+                    p.addQuadCurve(to:CGPoint(x:w-0.6,y:h-r),control:CGPoint(x:w-0.6,y:h-0.6))
+                } else {p.move(to:CGPoint(x:w-0.6,y:h))}
+                p.addLine(to:CGPoint(x:w-0.6,y:top ? r : 0))
+                if top {
+                    p.addQuadCurve(to:CGPoint(x:w-r,y:0.6),control:CGPoint(x:w-0.6,y:0.6))
+                    p.addLine(to:CGPoint(x:r,y:0.6))
+                    p.addQuadCurve(to:CGPoint(x:0.6,y:r),control:CGPoint(x:0.6,y:0.6))
+                }
+            }.stroke(LinearGradient(colors:[Color.purple.opacity(0.8),Color.serverLilac.opacity(0.65),Color.cyan.opacity(0.65)],startPoint:.leading,endPoint:.trailing),lineWidth:1)
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }

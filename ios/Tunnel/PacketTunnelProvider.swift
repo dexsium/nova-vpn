@@ -63,6 +63,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     // System-initiated connections have no per-launch options.
                     data = try Vault.read(id)
                 }
+                guard EngineConfigureAssets(try RoutingAssets.path()) else {throw CocoaError(.fileReadCorruptFile)}
                 var error:NSError?
                 guard let core = EngineStart(data,&error) else { throw error ?? NSError(domain:"Nova.Core",code:1) }
                 let routes: String = core.telegramRoutes()

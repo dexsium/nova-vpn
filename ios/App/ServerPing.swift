@@ -77,7 +77,7 @@ struct ServerPing {
             let data: Data?
             if let tunnel {
                 data = await self.send(request, via: tunnel)
-            } else if let handle = ControlNewPingRun() {
+            } else if let assets = try? RoutingAssets.path(),ControlConfigureAssets(assets),let handle = ControlNewPingRun() {
                 data = await withTaskCancellationHandler(operation: {
                     await Task.detached(priority: .userInitiated) { () -> Data? in
                         // Build only the selected outbound, off the UI thread.

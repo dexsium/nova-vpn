@@ -8,6 +8,7 @@ import static io.github.dexsium.novavpn.Data.*;
 import static io.github.dexsium.novavpn.Art.*;
 final class ServersScreen {
  final MainActivity a;
+ LinearLayout target; boolean enclosed;
  ServersScreen(MainActivity a){this.a=a;}
  static String group(JSONObject node){
   String n=node.optString("name").toUpperCase(Locale.ROOT).replace('‑','-');
@@ -17,34 +18,37 @@ final class ServersScreen {
  }
  static String name(JSONObject node){
   String n=node.optString("name");
-  for(String f:new String[]{"🇦🇹","🇫🇮","🇩🇪","🇰🇿","🇷🇺"})n=n.replace(f,"");
+  n=n.replaceAll("[\\x{1F1E6}-\\x{1F1FF}]{2}","");
   return n.replaceFirst("(?iu)^\\s*(?:WI[ -]?FI|LTE|4G|5G)\\s*[|·:]?\\s*","").trim();
  }
- void caption(String text){a.gap(a.page,18);TextView title=a.strong(text.toUpperCase(Locale.ROOT),15);title.setTextColor(Look.LILAC);title.setPadding(a.dp(5),0,0,a.dp(8));a.page.addView(title);}
+ void caption(String text){a.gap(target,18);TextView title=a.strong(text.toUpperCase(Locale.ROOT),15);title.setTextColor(Look.LILAC);title.setPadding(a.dp(5),0,0,a.dp(8));target.addView(title);}
  void draw(){
-  a.screen="";a.base(true);a.page.setPadding(a.dp(12),a.dp(5),a.dp(12),a.dp(24));
+  a.screen="";a.base(true);target=a.page;enclosed=false;a.page.setPadding(a.dp(12),a.dp(5),a.dp(12),a.dp(24));
   LinearLayout header=new LinearLayout(a);header.setGravity(Gravity.CENTER_VERTICAL);
   TextView title=a.strong("Серверы",28);title.setPadding(a.dp(4),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,a.dp(70),1));
   Art plus=new Art(a,"add",Look.LILAC);plus.setContentDescription("Добавить подписку");plus.setOnClickListener(v->a.add());
-  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(a.dp(36),a.dp(36));p.rightMargin=a.dp(2);header.addView(plus,p);a.page.addView(header);a.attachHeading("Серверы",title,false);a.gap(a.page,8);
+  LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(a.dp(36),a.dp(36));p.rightMargin=a.dp(2);header.addView(plus,p);target.addView(header);a.attachHeading("Серверы",title,false);a.gap(target,8);
   JSONObject tg=prefs.optJSONObject("telegram");
   if(tg!=null)telegram(tg);
   JSONObject stars=prefs.optJSONObject("stars");
   List<JSONObject> subs=items(prefs.optJSONArray("subs"));
   List<JSONObject> favorites=new ArrayList<>();
   for(JSONObject sub:subs)for(JSONObject n:items(sub.optJSONArray("nodes")))if(stars.optBoolean(n.optString("id")))favorites.add(n);
-  if(!favorites.isEmpty()){caption("Избранные");for(JSONObject n:favorites)node(n,true);a.gap(a.page,14);}
+  if(!favorites.isEmpty()){caption("Избранные");for(JSONObject n:favorites)node(n,true);a.gap(target,14);}
   for(JSONObject sub:subs){
+   LinearLayout root=target;
+   enclosed=sub.has("source");
+   if(enclosed){target=a.vertical();target.setPadding(a.dp(11),a.dp(10),a.dp(11),a.dp(11));target.setBackground(new Look.SubscriptionCard(a));root.addView(target,new LinearLayout.LayoutParams(-1,-2));}
    subscription(sub);
    for(String g:new String[]{"WI-FI","LTE",""}){
     List<JSONObject> nodes=new ArrayList<>();
     for(JSONObject n:items(sub.optJSONArray("nodes")))if(!stars.optBoolean(n.optString("id"))&&group(n).equals(g))nodes.add(n);
     if(nodes.isEmpty())continue;
     if(!g.isEmpty()||sub.optJSONArray("nodes").length()!=nodes.size())caption(g.isEmpty()?"Другие":g);
-    else a.gap(a.page,16);
+    else a.gap(target,16);
     for(JSONObject n:nodes)node(n,false);
    }
-   a.gap(a.page,16);
+   target=root;enclosed=false;a.gap(target,16);
   }
   if(subs.isEmpty()){
    LinearLayout empty=a.card(a.page);empty.addView(a.strong("Добавьте первую подписку",19));a.gap(empty,10);
@@ -65,11 +69,13 @@ final class ServersScreen {
   box.setOnClickListener(v->{set("selected","telegram");a.show(0);});
  }
  void subscription(JSONObject sub){
-  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(15),a.dp(8),a.dp(8),a.dp(8));row.setBackground(Look.subscription(a));
+  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(15),a.dp(8),a.dp(8),a.dp(8));if(!enclosed)row.setBackground(Look.subscription(a));
   Art layers=new Art(a,"layers",Look.LILAC);row.addView(layers,new LinearLayout.LayoutParams(a.dp(27),a.dp(29)));
   View divider=new View(a);divider.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(28));lp.setMargins(a.dp(15),0,a.dp(12),0);row.addView(divider,lp);
   int count=sub.optJSONArray("nodes").length();String noun=count%100>=11&&count%100<=14?"серверов":count%10==1?"сервер":count%10>=2&&count%10<=4?"сервера":"серверов";
-  LinearLayout names=a.vertical();names.addView(a.text(sub.optString("name"),16,WHITE));names.addView(a.text(count+" "+noun,12,Look.SECONDARY));row.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+  LinearLayout names=a.vertical();LinearLayout heading=new LinearLayout(a);heading.setGravity(Gravity.CENTER_VERTICAL);TextView subscriptionTitle=a.strong(sub.optString("name"),16);subscriptionTitle.setMaxLines(2);heading.addView(subscriptionTitle,new LinearLayout.LayoutParams(-2,-2));
+  if(enclosed&&!sub.optString("name").toLowerCase(Locale.ROOT).contains("active")){long expiry=sub.optLong("expire");boolean expired=expiry>0&&expiry*1000L<=System.currentTimeMillis();TextView status=a.text(expired?"  Истекла":expiry>0?"  ✓ Active":"  Доступна",12,expired?0xffffbd69:MINT);heading.addView(status);}
+  names.addView(heading);names.addView(a.text(count+" "+noun,12,Look.SECONDARY));row.addView(names,new LinearLayout.LayoutParams(0,-2,1));
   View line=new View(a);line.setBackgroundColor(Look.RULE);LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(1,a.dp(28));l.rightMargin=a.dp(10);row.addView(line,l);
   String group=sub.optString("group");
   if(sub.has("source")){
@@ -80,15 +86,15 @@ final class ServersScreen {
   }
   final Look.Action[] all=new Look.Action[1];all[0]=new Look.Action(a,"ping","",false,()->{for(JSONObject n:items(sub.optJSONArray("nodes")))a.measure(n,null);});
   all[0].setContentDescription("Проверить пинг серверов");row.addView(all[0],new LinearLayout.LayoutParams(a.dp(34),a.dp(32)));
-  a.page.addView(row,new LinearLayout.LayoutParams(-1,-2));row.setOnClickListener(v->a.subscriptionMenu(sub));row.setOnLongClickListener(v->{a.subscriptionMenu(sub);return true;});
+  target.addView(row,new LinearLayout.LayoutParams(-1,-2));row.setOnClickListener(v->a.subscriptionMenu(sub));row.setOnLongClickListener(v->{a.subscriptionMenu(sub);return true;});
   row.setContentDescription(sub.optString("name")+". Меню подписки");
   if(sub.has("download")){
-   a.gap(a.page,15);TextView caption=a.text("Расход трафика",12,WHITE);caption.setPadding(a.dp(4),0,0,a.dp(8));a.page.addView(caption);
+   a.gap(target,15);if(!enclosed){TextView caption=a.text("Расход трафика",12,WHITE);caption.setPadding(a.dp(4),0,0,a.dp(8));target.addView(caption);}
    String suffix=sub.optLong("total")==0?"Безлимит":a.amount(sub.optLong("total"));
    String value=a.amount(sub.optLong("download")+sub.optLong("upload"))+" · "+suffix;
    TextView meter=a.strong(value,16);android.text.SpannableString styled=new android.text.SpannableString(value);
    styled.setSpan(new android.text.style.ForegroundColorSpan(MINT),value.length()-suffix.length(),value.length(),0);meter.setText(styled);
-   meter.setGravity(Gravity.CENTER);android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff303f79,0xff49417d});fill.setCornerRadius(a.dp(30));meter.setBackground(fill);a.page.addView(meter,new LinearLayout.LayoutParams(-1,a.dp(31)));
+   meter.setGravity(Gravity.CENTER);android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,enclosed?new int[]{0xff683bb6,0xff245bbc,0xff049dc0}:new int[]{0xff303f79,0xff49417d});fill.setCornerRadius(a.dp(30));if(enclosed)fill.setStroke(1,0xff8493f1);meter.setBackground(fill);meter.setOnClickListener(v->a.subscriptionMenu(sub));meter.setContentDescription(value+". Меню подписки");target.addView(meter,new LinearLayout.LayoutParams(-1,a.dp(31)));
   }
  }
  Look.Action ping(JSONObject n,boolean tg){
@@ -101,7 +107,7 @@ final class ServersScreen {
  void node(JSONObject n,boolean favorite){
   LinearLayout content=new LinearLayout(a);content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(0,0,a.dp(7),0);
   content.setBackground(new Look.Stripe(n.optString("id").equals(prefs.optString("selected")),a.dp(3)));
-  LinearLayout main=new LinearLayout(a);main.setGravity(Gravity.CENTER_VERTICAL);main.setPadding(a.dp(19),a.dp(7),0,a.dp(7));main.setMinimumHeight(a.dp(65));
+  LinearLayout main=new LinearLayout(a);main.setGravity(Gravity.CENTER_VERTICAL);main.setPadding(a.dp(19),a.dp(7),0,a.dp(7));main.setMinimumHeight(a.dp(enclosed?72:65));
   Look.Flag flag=new Look.Flag(a,Look.flag(n.optString("name")));LinearLayout.LayoutParams f=new LinearLayout.LayoutParams(a.dp(29),a.dp(22));f.rightMargin=a.dp(17);main.addView(flag,f);
   LinearLayout texts=a.vertical();TextView title=a.strong(name(n)+(favorite?"  ★":""),14);title.setMaxLines(2);texts.addView(title);
   String detail=(favorite&&!group(n).isEmpty()?group(n)+" · ":"")+n.optString("kind").toUpperCase(Locale.ROOT)+" · "+n.optString("net")+" · "+n.optString("security");
@@ -109,6 +115,6 @@ final class ServersScreen {
   content.addView(main,new LinearLayout.LayoutParams(0,-2,1));content.addView(ping(n,false),new LinearLayout.LayoutParams(a.dp(n.optString("kind").equals("olcrtc")?86:72),a.dp(29)));
   main.setOnClickListener(v->a.selectNode(n));main.setOnLongClickListener(v->{a.nodeMenu(n);return true;});
   Look.Swipe wrapper=new Look.Swipe(a,content,()->{JSONObject stars=prefs.optJSONObject("stars");put(stars,n.optString("id"),!stars.optBoolean(n.optString("id")));save();draw();},()->a.confirmDelete(n));
-  a.page.addView(wrapper,new LinearLayout.LayoutParams(-1,-2));
+  target.addView(wrapper,new LinearLayout.LayoutParams(-1,-2));
  }
 }

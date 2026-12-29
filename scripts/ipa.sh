@@ -9,6 +9,8 @@ mkdir -p Builds
 check="$(mktemp -d)"
 swiftc ios/Shared/RouteStore.swift ios/App/RouteReportText.swift scripts/route-check.swift -o "$check/check-routes"
 "$check/check-routes"
+python3 android/geodata.py ios/Shared/RoutingData
+cp android/geodata.lock.json ios/Shared/RoutingData/geodata.json
 cd ios
 swift ../scripts/icon.swift
 xcodegen generate
@@ -23,6 +25,15 @@ app="$stage/Payload/NovaVPN.app"
 ditto "$root/.cache/Derived/Build/Products/Release-iphoneos/NovaVPN.app" "$app"
 ext="$app/PlugIns/PacketTunnel.appex"
 cmp App/Jeton.json "$app/Jeton.json"
+for bundle in "$app" "$ext"; do
+ python3 - "$bundle/RoutingData" <<'ASSETS'
+import hashlib,json,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+for entry in json.loads((root/'geodata.json').read_text())['files']:
+ data=(root/entry['name']).read_bytes()
+ assert len(data)==entry['size'] and hashlib.sha256(data).hexdigest()==entry['sha256']
+ASSETS
+done
 python3 - "$app/Info.plist" <<'PY'
 import os
 import plistlib
