@@ -18,9 +18,16 @@ jobs:
       - uses: actions/checkout@v6
       - run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
       - uses: ./.github/actions/engine
-      - run: brew install xcodegen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
+      - name: Install verified XcodeGen release
+        run: |
+          tool="$RUNNER_TEMP/nova-xcodegen"
+          mkdir -p "$tool"
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$tool/tool.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $tool/tool.zip" | shasum -a 256 -c
+          unzip -q "$tool/tool.zip" -d "$tool"
+          "$tool/xcodegen/bin/xcodegen" --version
+          echo "$tool/xcodegen/bin" >> "$GITHUB_PATH"
       - run: swift test --package-path packages/NovaCore
       - name: Package Release
         env:
