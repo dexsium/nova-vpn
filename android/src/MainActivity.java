@@ -22,6 +22,7 @@ public final class MainActivity extends Activity {
  final Handler clock=new Handler(Looper.getMainLooper());
  Dashboard dashboard; Cellular cellular;
  TopUpScreen topUp;JournalScreen journalScreen;
+ ConnectivityManager.NetworkCallback pathObserver;
  boolean foreground,profileUnlocked,prompting;
  FrameLayout modal,topBar;
  ScrollView scroll;
@@ -44,7 +45,7 @@ public final class MainActivity extends Activity {
   root.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;});
   body=new FrameLayout(this);shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));
   nav=new LinearLayout(this);shell.addView(nav,new LinearLayout.LayoutParams(-1,dp(72)));setContentView(root);
-  cellular=new Cellular(this);
+  cellular=new Cellular(this);pathObserver=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network n){Journal.pathChanged();}@Override public void onLost(Network n){Journal.pathChanged();}@Override public void onCapabilitiesChanged(Network n,NetworkCapabilities cap){Journal.pathChanged();}};getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(pathObserver);
   Cabinet.changed=()->runOnUiThread(()->{if(!isFinishing()&&foreground&&tab==4&&screen.isEmpty())profile();});
   show(0);clock.post(tick);
   if(prefs.optBoolean("autoConnect")&&selected()!=null&&Vpn.state==Vpn.OFF&&VpnService.prepare(this)==null)startVpn();
@@ -54,7 +55,7 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onResume(){super.onResume();foreground=true;if(cellular!=null&&tab==0&&screen.isEmpty())refreshHome();if(tab==4){if(Cabinet.authorized()&&prefs.optBoolean("profileProtected")&&!profileUnlocked||screen.isEmpty())profile();if(topUp!=null)topUp.resume();}}
  @Override protected void onPause(){foreground=false;closeOverlay();if(cellular!=null)cellular.stop();if(tab==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected")){profileUnlocked=false;body.removeAllViews();TextView lock=text("Профиль защищён",20,GRAY);lock.setGravity(Gravity.CENTER);body.addView(lock);}super.onPause();}
- @Override public void onDestroy(){clock.removeCallbacksAndMessages(null);Cabinet.changed=null;if(cellular!=null)cellular.stop();super.onDestroy();}
+ @Override public void onDestroy(){clock.removeCallbacksAndMessages(null);Cabinet.changed=null;if(cellular!=null)cellular.stop();if(pathObserver!=null)try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(pathObserver);}catch(Exception ignored){}super.onDestroy();}
  TextView text(String s,float size,int color){
   TextView v=new TextView(this);v.setIncludeFontPadding(false);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setGravity(Gravity.CENTER_VERTICAL);return v;
  }

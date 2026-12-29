@@ -61,7 +61,7 @@ public final class Smoke extends Instrumentation{
  public void onStart(){
   try{
    Intent intent=new Intent(Intent.ACTION_MAIN).setClassName("io.github.dexsium.novavpn","io.github.dexsium.novavpn.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-   a=(MainActivity)startActivitySync(intent);waitForIdleSync();
+   a=(MainActivity)startActivitySync(intent);waitForIdleSync();checkIcon();
    ui(()->{Cabinet.changed=null;a.foreground=false;});
    ui(()->a.show(4));
    TextView login=findText(a.root,"Войти через Telegram");check(login!=null,"native Telegram sign-in is present");
@@ -192,7 +192,7 @@ public final class Smoke extends Instrumentation{
   try{
    ui(()->{a.foreground=true;TextView top=exactButton(a.root,"+  Пополнить");check(top!=null,"profile top-up button");top.performClick();});
    waitFor(()->findText(a.root,"СБП")!=null);check(a.screen.equals("topup")&&Cabinet.authorized(),"top-up does not reopen sign-in");shot("14-payment-methods");
-   ui(()->findText(a.root,"СБП").getParent().performClick());waitFor(()->a.screen.equals("invoice"));
+   ui(()->((View)findText(a.root,"СБП").getParent()).performClick());waitFor(()->a.screen.equals("invoice"));
    ui(()->find(a.page,EditText.class).setText("10"));shot("15-invoice-form");
    ui(()->exactButton(a.page,"Создать счёт").performClick());shot("16-invoice-confirm");
    ui(()->exactButton(a.modal,"Отмена").performClick());check(created.get()==0,"cancelling invoice has no POST");
@@ -200,6 +200,11 @@ public final class Smoke extends Instrumentation{
    waitFor(()->a.topUp.bill!=null&&!a.topUp.checking&&!a.topUp.submitting);check(created.get()==1,"one confirmed invoice is created");shot("17-invoice-pending");
    paid.set(true);ui(()->a.topUp.resume());waitFor(()->a.topUp.bill.optString("state").equals("paid")&&!a.topUp.checking);check(created.get()==1,"payment check never creates another invoice");check(a.topUp.bill.optLong("balance")==28601,"paid invoice refreshes the same owner's balance");shot("18-invoice-paid");
   }finally{Cabinet.transport=original;ui(()->{a.foreground=false;a.show(4);});}
+ }
+ void checkIcon()throws Exception{
+  Bitmap bitmap=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);ui(()->{android.graphics.drawable.Drawable icon=a.getDrawable(R.drawable.nova);icon.setBounds(0,0,256,256);icon.draw(new Canvas(bitmap));});
+  int star=bitmap.getPixel(191,63),mark=bitmap.getPixel(92,66);check(Color.green(star)>200&&Color.blue(star)>220&&Color.red(star)<100,"launcher icon uses the cyan iOS star");check(Color.red(mark)>240&&Color.green(mark)>240,"launcher icon uses the white iOS N");
+  File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();try(FileOutputStream out=new FileOutputStream(new File(folder,"21-app-icon.png"))){bitmap.compress(Bitmap.CompressFormat.PNG,100,out);}bitmap.recycle();
  }
  void testJournal()throws Exception{
   JSONObject node=obj("id","fixture-node","name","Тестовый сервер","host","edge.example.org","port",443,"kind","vless","net","xhttp","security","tls");

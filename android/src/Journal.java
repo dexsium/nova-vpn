@@ -5,12 +5,13 @@ import org.json.*;
 import java.util.*;
 import static io.github.dexsium.novavpn.Data.*;
 final class Journal{
- static Context context;static volatile long revision;
+ static Context context;static volatile long revision;static String lastNetwork="";
  static void init(Context c){context=c.getApplicationContext();}
  static String network(){
   if(context==null)return "unknown";try{ConnectivityManager cm=context.getSystemService(ConnectivityManager.class);NetworkCapabilities cap=cm.getNetworkCapabilities(cm.getActiveNetwork());if(cap==null)return "offline";boolean wifi=cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),cell=cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),wired=cap.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);if((wifi?1:0)+(cell?1:0)+(wired?1:0)!=1)return "unknown";return wifi?"wifi":cell?"cellular":"ethernet";}catch(Exception e){return "unknown";}
  }
  static String networkName(String type){return type.equals("wifi")?"Wi-Fi":type.equals("cellular")?"Сотовая сеть":type.equals("ethernet")?"Ethernet":type.equals("offline")?"Нет сетевого пути":"Сеть не определена";}
+ static void pathChanged(){String now=network();synchronized(Data.class){if(now.equals(lastNetwork))return;lastNetwork=now;record("network.change","Сетевой путь обновлён","info",null,0,null);}}
  static String title(String stage){return stage.equals("vpn.session")?"Подключение VPN":stage.equals("network.change")?"Смена сети":stage.equals("subscription")?"Подписка":stage.equals("ping.proxy")?"Пинг через прокси":stage.equals("ping.icmp")?"Пинг ICMP":stage.equals("ping")?"Пинг TCP":stage.equals("xray")?"Контроль HTTPS через Xray":"Событие";}
  static String alias(JSONObject node){try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(bytes(node.optString("id")));StringBuilder s=new StringBuilder("Узел ");for(int i=0;i<5;i++)s.append(String.format(Locale.ROOT,"%02X",hash[i]&255));return s.toString();}catch(Exception e){return "Узел";}}
  static void record(String stage,String result,String state,JSONObject node,long duration,String attempt){
