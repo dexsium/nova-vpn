@@ -106,18 +106,18 @@ final class Visuals{
  }
  static final class Sheet extends Drawable{
   final Paint p=new Paint(3);final float scale;Sheet(Context c){scale=c.getResources().getDisplayMetrics().density;}
-  public void draw(Canvas c){Rect b=getBounds();RectF r=new RectF(b);c.save();Path clip=new Path();clip.addRoundRect(r,19*scale,19*scale,Path.Direction.CW);c.clipPath(clip);p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,b.top,0,b.bottom,0xff111726,0xff0a1125,Shader.TileMode.CLAMP));c.drawRect(r,p);p.setShader(null);radial(c,p,b.centerX(),b.top,220*scale,0x217a87ff,0x007a87ff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.8f*scale);p.setShader(new LinearGradient(0,b.top,0,b.top+b.height()*.08f,0x577a87ff,0x007a87ff,Shader.TileMode.CLAMP));c.drawRoundRect(r,19*scale,19*scale,p);p.setShader(null);c.restore();}
+  public void draw(Canvas c){Rect b=getBounds();RectF r=new RectF(b);c.save();Path clip=new Path();clip.addRoundRect(r,19*scale,19*scale,Path.Direction.CW);c.clipPath(clip);p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new LinearGradient(0,b.top,0,b.bottom,0xff111726,0xff0a1125,Shader.TileMode.CLAMP));c.drawRect(r,p);p.setShader(null);radial(c,p,b.centerX(),b.top,220*scale,0x217a87ff,0x007a87ff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.8f*scale);p.setShader(new LinearGradient(0,b.top,0,b.top+b.height()*.08f,0x577a87ff,0x007a87ff,Shader.TileMode.CLAMP));c.drawRoundRect(r,19*scale,19*scale,p);p.setShader(null);c.restore();}
   public void setAlpha(int a){}public void setColorFilter(ColorFilter f){}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
  static final class Waves extends Drawable{
   final Paint p=new Paint(3);final float scale;Waves(Context c){scale=c.getResources().getDisplayMetrics().density;}
   public void draw(Canvas c){
    Rect b=getBounds();float w=b.width(),h=b.height();c.save();c.translate(b.left,b.top);Path clip=new Path();clip.addRoundRect(new RectF(0,0,w,h),16*scale,16*scale,Path.Direction.CW);c.clipPath(clip);
-   p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff1a3063,0xff09132b,0xff162654},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
+   p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff1a3063,0xff09132b,0xff162654},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
    for(int k=0;k<3;k++){
     float tx=w*(.83f+k*.075f),ty=-.05f*h,bx=w*(.48f-k*.08f),by=1.15f*h;Path edge=new Path();edge.moveTo(bx,by);edge.cubicTo(.62f*w,(.31f+k*.15f)*h,(.65f+k*.09f)*w,(.85f-k*.22f)*h,tx,ty);
     p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(18*scale);p.setColor(0x16007aff);c.drawPath(edge,p);p.setStrokeWidth(6*scale);p.setColor(0x478aabff);c.drawPath(edge,p);
-    Path band=new Path(edge);band.lineTo(1.05f*w,-.05f*h);band.lineTo(1.05f*w,1.15f*h);band.close();p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(tx,ty,.91f*w,h,0xff040917,0xff122145,Shader.TileMode.CLAMP));c.drawPath(band,p);
+    Path band=new Path(edge);band.lineTo(1.05f*w,-.05f*h);band.lineTo(1.05f*w,1.15f*h);band.close();p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new LinearGradient(tx,ty,.91f*w,h,0xff040917,0xff122145,Shader.TileMode.CLAMP));c.drawPath(band,p);
     p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.85f*scale);p.setShader(new LinearGradient(tx,ty,bx,by,new int[]{-1,0xff8aabff,0x14007aff,0xff8aabff,-1},null,Shader.TileMode.CLAMP));c.drawPath(edge,p);p.setShader(null);
    }
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.45f*scale);for(int i=0;i<180;i++){float y=i/90f-.9f;p.setColor(i%3==0?0x09ffffff:0x04ffffff);c.drawLine(0,y*h,w,(y+.88f)*h,p);}p.setStrokeWidth(.65f*scale);p.setColor(0x618aabff);c.drawRoundRect(new RectF(.5f,.5f,w-.5f,h-.5f),16*scale,16*scale,p);c.restore();
