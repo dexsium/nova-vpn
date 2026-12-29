@@ -3,13 +3,21 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"log"
+	"math/big"
 	"net/http"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/xtls/xray-core/core"
 	_ "github.com/xtls/xray-core/main/distro/all"
@@ -40,6 +48,12 @@ func main() {
 	in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18084, "protocol": "vless", "tag": "reality",
 		"settings":       map[string]any{"decryption": "none", "clients": []any{map[string]any{"id": "11111111-2222-4333-8444-555555555555", "flow": "xtls-rprx-vision"}}},
 		"streamSettings": map[string]any{"network": "tcp", "security": "reality", "realitySettings": map[string]any{"dest": "www.microsoft.com:443", "serverNames": []string{"www.microsoft.com"}, "privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "shortIds": []string{"0123456789abcdef"}}}})
+	cert, private, root := fixtureCertificate()
+	fmt.Println("NOVA_FIXTURE_ROOT_CERT", base64.StdEncoding.EncodeToString([]byte(root)))
+	in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18085, "protocol": "hysteria", "tag": "hysteria",
+		"settings": map[string]any{"version": 2, "clients": []any{map[string]any{"auth": "nova-fixture-auth"}}},
+		"streamSettings": map[string]any{"network": "hysteria", "security": "tls", "hysteriaSettings": map[string]any{"version": 2},
+			"tlsSettings": map[string]any{"alpn": []string{"h3"}, "certificates": []any{map[string]any{"certificate": strings.Split(cert, "\n"), "key": strings.Split(private, "\n")}}}}})
 	// 10.0.2.2 means the host only inside the emulator. Translate the probe
 	// destination at the fixture's outbound, while real HTTPS controls keep
 	// the normal internet outbound. Never apply this to production profiles.
@@ -53,4 +67,33 @@ func main() {
 	defer instance.Close()
 	log.Print("NOVA_FIXTURE_READY")
 	log.Fatal(http.ListenAndServe("0.0.0.0:18090", nil))
+}
+
+func fixtureCertificate() (string, string, string) {
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Nova disposable fixture CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
+	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	if err != nil {
+		log.Fatal(err)
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"nova-fixture.test"}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &leafKey.PublicKey, caKey)
+	if err != nil {
+		log.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(leafKey)
+	if err != nil {
+		log.Fatal(err)
+	}
+	encode := func(kind string, data []byte) string {
+		return strings.TrimSpace(string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: data})))
+	}
+	return encode("CERTIFICATE", leafDER), encode("PRIVATE KEY", keyDER), encode("CERTIFICATE", caDER)
 }

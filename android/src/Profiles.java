@@ -64,8 +64,21 @@ final class Profiles {
         String tag="nova-"+id(),old=null;
         JSONObject main=null;
         JSONArray outs=new JSONArray(),extras=new JSONArray();
-        for(JSONObject ob:items(raw.getJSONArray("outbounds"))){
+        for(JSONObject original:items(raw.getJSONArray("outbounds"))){
+            JSONObject ob=copy(original);
             String proto=ob.optString("protocol");
+            if(proto.matches("hy2|hysteria2")){
+                proto="hysteria";put(ob,"protocol",proto);
+                JSONObject settings=ob.getJSONObject("settings"),stream=ob.optJSONObject("streamSettings");if(stream==null)stream=obj();
+                if(!settings.has("address")||!settings.has("port"))throw new IllegalArgumentException();
+                put(settings,"version",2);put(stream,"network","hysteria");put(stream,"security","tls");
+                JSONObject hy=stream.optJSONObject("hysteriaSettings");if(hy==null)hy=obj();put(hy,"version",2);
+                if(!hy.has("auth"))put(hy,"auth",settings.optString("auth",settings.optString("password")));
+                if(hy.optString("auth").isEmpty())throw new IllegalArgumentException();
+                put(stream,"hysteriaSettings",hy);
+                if(!stream.has("tlsSettings"))put(stream,"tlsSettings",obj("serverName",settings.optString("address")));
+                put(ob,"streamSettings",stream);
+            }
             if(proto.matches("vless|vmess|trojan|shadowsocks|hysteria")){
                 if(main!=null)throw new IllegalArgumentException();
                 main=copy(ob);old=main.optString("tag");put(main,"tag",tag);
@@ -144,7 +157,7 @@ final class Profiles {
     }
     static JSONObject build(String proto,String auth,String host,int port,String label,JSONObject q)throws Exception{
         boolean hy=proto.matches("hy2|hysteria2");
-        if(auth.isEmpty()||q.optString("insecure").matches("1|true")||q.optString("allowInsecure").matches("1|true")||q.has("plugin")||q.has("obfs"))throw new IllegalArgumentException();
+        if(auth.isEmpty()||q.optString("insecure").matches("1|true")||q.optString("allowInsecure").matches("1|true")||q.has("plugin")||(q.has("obfs")&&!q.optString("obfs").matches("(?i)none|")))throw new IllegalArgumentException();
         String net=hy?"hysteria":proto.equals("vmess")?q.optString("net","tcp"):q.optString("type","tcp");
         String security=q.optString("security",hy||proto.equals("trojan")||"tls".equals(q.optString("tls"))?"tls":"none");
         String server=q.optString("sni",q.optString("serverName",""));if(server.isEmpty())server=q.optString("host","");if(server.isEmpty())server=host;

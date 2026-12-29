@@ -122,6 +122,12 @@ func TestXrayProfileDNSPriority(t *testing.T) {
 }
 
 func TestXrayProfileResolver(t *testing.T) {
+	for _, virtual := range []bool{false, true} {
+		t.Run(fmt.Sprint("virtual=", virtual), func(t *testing.T) { testProfileResolver(t, virtual) })
+	}
+}
+
+func testProfileResolver(t *testing.T, virtual bool) {
 	config := `{
         "log":{"loglevel":"none"},
         "dns":{"hosts":{"full:static.test":"192.0.2.55"},"servers":["127.0.0.1"]},
@@ -135,9 +141,16 @@ func TestXrayProfileResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tunnel.Stop()
+	resolver := novaDNS4
+	if virtual {
+		if !tunnel.UseVirtualDNS() {
+			t.Fatal("virtual resolver setup")
+		}
+		resolver = virtualDNS4
+	}
 	g := tunnel.generation()
-	d := choose(g.Rules, novaDNS4, "static.test", "DNS/UDP")
-	c, err := tunnel.connect(g.ctx, g, novaDNS4, 53, true, &d)
+	d := choose(g.Rules, resolver, "static.test", "DNS/UDP")
+	c, err := tunnel.connect(g.ctx, g, resolver, 53, true, &d)
 	if err != nil {
 		t.Fatal(err)
 	}

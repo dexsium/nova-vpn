@@ -176,6 +176,10 @@ func (p profileRouting) handlesDNS(ip netip.Addr, port uint16) bool {
 // Read the policy on every flow, not just at tunnel start. Committing a new
 // whitelist cancels the old generation including connections to the resolver.
 func (p profileRouting) context(ctx context.Context, whitelist bool, ip netip.Addr, port uint16) context.Context {
+	return p.contextDNS(ctx, whitelist, port, p.handlesDNS(ip, port))
+}
+
+func (p profileRouting) contextDNS(ctx context.Context, whitelist bool, port uint16, profileDNS bool) context.Context {
 	if p.primary == "" {
 		return ctx
 	}
@@ -184,7 +188,7 @@ func (p profileRouting) context(ctx context.Context, whitelist bool, ip netip.Ad
 		// route to freedom must never override an explicit VPN decision.
 		return session.SetForcedOutboundTagToContext(ctx, p.primary)
 	}
-	if p.handlesDNS(ip, port) {
+	if profileDNS {
 		return session.SetForcedOutboundTagToContext(ctx, "nova-profile-dns")
 	}
 	if p.rules {
@@ -209,7 +213,7 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 	}
 	var c net.Conn
 	var err error
-	if ip.Is4In6() || !ip.IsValid() || ip.IsUnspecified() || port == 0 {
+	if ip.Is4In6() || !ip.IsValid() || ip.IsUnspecified() || port == 0 || (t.stub4.IsValid() && t.isDNSStub(ip) && port != 53) {
 		err = errors.New("invalid destination")
 	} else if t.telegram != nil {
 		if udp {
@@ -225,9 +229,10 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 		}
 		index := int(t.physical.Load())
 		d.Bound = index > 0
-		c, err = dial(ctx, network, netip.AddrPortFrom(ip, port), index)
+		c, err = dial(ctx, network, netip.AddrPortFrom(t.dnsTarget(ip), port), index)
 	} else {
-		addr := xnet.IPAddress(ip.AsSlice())
+		target := t.dnsTarget(ip)
+		addr := xnet.IPAddress(target.AsSlice())
 		dst := xnet.TCPDestination(addr, xnet.Port(port))
 		if udp {
 			dst = xnet.UDPDestination(addr, xnet.Port(port))
@@ -235,7 +240,7 @@ func (t *Tunnel) connect(ctx context.Context, g *generation, ip netip.Addr, port
 		if t.nova != nil {
 			c, err = t.nova.Dial(ctx, network, dst.NetAddr())
 		} else {
-			c, err = core.Dial(t.profile.context(ctx, g.Enabled, ip, port), t.core, dst)
+			c, err = core.Dial(t.profile.contextDNS(ctx, g.Enabled, port, t.handlesProfileDNS(ip, port)), t.core, dst)
 		}
 	}
 	d.Stage = "dial"
@@ -448,7 +453,7 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 	t.begin(&d, port, q.Name.String())
 	d.Request = dnsKind(q)
 	servers := t.dnsServers(g, ip, port, d)
-	direct := d.Route == "direct" && port == 53 && (ip == novaDNS4 || ip == novaDNS6)
+	direct := d.Route == "direct" && port == 53 && t.isDNSStub(ip)
 	for _, server := range servers {
 		if g.ctx.Err() != nil {
 			return false
@@ -459,7 +464,7 @@ func (t *Tunnel) answerDNS(g *generation, c net.Conn, ip netip.Addr, port uint16
 		attempt.Bound = d.Route == "direct" && t.physical.Load() > 0
 		if direct {
 			attempt.Reason = "nova-dns"
-			if server != ip {
+			if server != t.dnsTarget(ip) {
 				attempt.Reason = "network-dns"
 			}
 		}
@@ -547,15 +552,16 @@ var novaDNS4 = netip.MustParseAddr("1.1.1.1")
 var novaDNS6 = netip.MustParseAddr("2606:4700:4700::1111")
 
 func (t *Tunnel) dnsServers(g *generation, ip netip.Addr, port uint16, d decision) []netip.Addr {
-	if d.Route != "direct" || port != 53 || (ip != novaDNS4 && ip != novaDNS6) {
+	if d.Route != "direct" || port != 53 || !t.isDNSStub(ip) {
 		return []netip.Addr{ip}
 	}
+	ip = t.dnsTarget(ip)
 	var list []netip.Addr
 	seen := map[netip.Addr]bool{ip: true}
 	t.dnsMu.RLock()
 	defer t.dnsMu.RUnlock()
 	for _, a := range t.networkDNS {
-		if !seen[a] && !g.IP(a) {
+		if !seen[a] && !g.IP(a) && !t.isDNSStub(a) {
 			list = append(list, a)
 			seen[a] = true
 		}

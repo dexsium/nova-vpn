@@ -22,9 +22,10 @@ public final class VpnCase extends Instrumentation {
                 check(Vpn.state==Vpn.OFF,"service stopped");
             }else{
                 String transport=args.getString("transport","tcp");
-                int port=transport.equals("tcp")?18081:transport.equals("ws")?18082:transport.equals("reality")?18084:18083;
+                int port=transport.equals("tcp")?18081:transport.equals("ws")?18082:transport.equals("reality")?18084:transport.equals("hysteria")?18085:18083;
                 String params=transport.equals("reality")?"security=reality&type=tcp&flow=xtls-rprx-vision&sni=www.microsoft.com&fp=chrome&sid=0123456789abcdef&pbk="+args.getString("key"):"security=none&type="+transport+"&path=%2Fnova-vless&mode=packet-up";
                 String link="vless://11111111-2222-4333-8444-555555555555@10.0.2.2:"+port+"?encryption=none&"+params+"#Fixture";
+                if(transport.equals("hysteria"))link="hysteria2://nova-fixture-auth@10.0.2.2:18085?sni=nova-fixture.test&alpn=h3#Fixture";
                 JSONObject node=Profiles.parse(link).getJSONObject(0);
                 boolean dns=args.getString("shape","").equals("json-dns");
                 if(dns){
@@ -34,6 +35,13 @@ public final class VpnCase extends Instrumentation {
                     put(source,"routing",obj("rules",new JSONArray().put(obj("type","field","inboundTag",new JSONArray().put("dns-only"),"outboundTag","fixture-deny")).put(obj("type","field","domain",new JSONArray().put("full:nova-fixture.test"),"outboundTag",node.getString("tag")))));
                     // Import -> serialize -> reload -> compile, the same path as a subscription.
                     node=Profiles.parse(source.toString()).getJSONObject(0);node=new JSONObject(node.toString());
+                }
+                if(transport.equals("hysteria")){
+                    // Trust only this disposable fixture's public CA in this test
+                    // profile. Verification stays enabled; production import is unchanged.
+                    String root=txt(java.util.Base64.getDecoder().decode(args.getString("cert")));
+                    JSONObject tls=node.getJSONObject("profile").getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings");
+                    put(tls,"certificates",new JSONArray().put(obj("usage","verify","certificate",new JSONArray(java.util.Arrays.asList(root.split("\n"))))));
                 }
                 put(prefs,"subs",new JSONArray().put(obj("id","fixture","nodes",new JSONArray().put(node))));
                 put(prefs,"selected",node.getString("id"));

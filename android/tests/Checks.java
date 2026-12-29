@@ -18,6 +18,9 @@ public class Checks {
   JSONObject profile=restored.getJSONObject("profile");
   require(profile.getJSONObject("routing").getJSONArray("rules").getJSONObject(0).getString("outboundTag").equals(restored.getString("tag")),"routing primary tag");
   require(profile.has("dns"),"provider DNS");
+  String detail=ConnectionCheck.summary(obj("Stage","node.reality","Code","timeout","Steps",new JSONArray().put(obj("Stage","tcp","Code","ok"))));
+  require(detail.contains("REALITY")&&detail.contains("timeout")&&detail.contains("TCP"),"classified connection errors explain the failing stage");
+  require(!ConnectionCheck.summary(obj("Stage","secret://credential","Code","private.example.org","Steps",new JSONArray().put(obj("Stage","secret://credential","Code","private.example.org")))).contains("private")&&!ConnectionCheck.summary(obj("Stage","secret://credential")).contains("secret"),"diagnostics never echo arbitrary engine strings");
   JSONObject scoped=new JSONObject(raw.toString());put(scoped,"inbounds",new JSONArray().put(obj("protocol","socks","tag","socks-in")));
   put(scoped.getJSONObject("routing"),"rules",new JSONArray().put(obj("type","field","inboundTag",new JSONArray().put("socks-in"),"outboundTag",out.getString("tag"))).put(obj("type","field","inboundTag",new JSONArray().put("dns-in"),"outboundTag",out.getString("tag"))));
   JSONArray scopedRules=Profiles.parse(scoped.toString()).getJSONObject(0).getJSONObject("profile").getJSONObject("routing").getJSONArray("rules");
@@ -39,6 +42,11 @@ public class Checks {
   try{Profiles.parse(raw.toString());}catch(Exception e){rejected=true;}
   require(rejected,"insecure TLS rejected");
   require(Profiles.parse("hysteria2://dummy@edge.example.org:443?sni=edge.example.org#HY2").length()==1,"Hysteria2");
+  require(Profiles.parse("hy2://dummy@edge.example.org:443/?sni=edge.example.org&obfs=none&insecure=0#HY2").length()==1,"Hysteria URI with explicit no-obfuscation");
+  JSONObject hy=Profiles.parse("hysteria2://dummy@edge.example.org:443?sni=edge.example.org#HY2").getJSONObject(0).getJSONObject("profile").getJSONArray("outbounds").getJSONObject(0);
+  put(hy,"protocol","hysteria2");put(hy.getJSONObject("streamSettings"),"network","hysteria2");
+  JSONArray mixed=Profiles.parse(new JSONArray().put(Profiles.parse(uri).getJSONObject(0).getJSONObject("profile")).put(obj("remarks","HY2 JSON","outbounds",new JSONArray().put(hy))).toString());
+  require(mixed.length()==2&&mixed.getJSONObject(1).optString("kind").equals("hysteria"),"Hysteria aliases survive mixed JSON subscriptions");
   rejected=false;try{Profiles.parse("vless://00000000-0000-4000-8000-000000000001@localhost:443#Unsafe");}catch(Exception e){rejected=true;}
   require(rejected,"loopback rejected");
   require(Cellular.classify(true,false,false,false)==Cellular.ON,"BS ON");

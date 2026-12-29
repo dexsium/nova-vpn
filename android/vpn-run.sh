@@ -15,11 +15,13 @@ done
 # The normal UI instrumentation deliberately closes its app after completion.
 # Each service test is driven separately and the probe has a different UID.
 key=$(awk '/^NOVA_FIXTURE_PUBLIC_KEY / {print $2}' android/build/fixture.log)
+cert=$(awk '/^NOVA_FIXTURE_ROOT_CERT / {print $2}' android/build/fixture.log)
 test -n "$key"
-for transport in tcp ws xhttp reality; do
+test -n "$cert"
+for transport in tcp ws xhttp reality hysteria; do
  for shape in uri json-dns; do
   report="android/build/vpn-$transport-$shape.txt"
-  adb shell am instrument -w -e transport "$transport" -e shape "$shape" -e key "$key" io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.VpnCase | tee "$report"
+  adb shell am instrument -w -e transport "$transport" -e shape "$shape" -e key "$key" -e cert "$cert" io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.VpnCase | tee "$report"
   grep -q NOVA_VPN_READY "$report"
   grep -q NOVA_TUN_DATA_PASS "$report"
  done

@@ -31,23 +31,24 @@ import (
 )
 
 type Tunnel struct {
-	pings      activePing
-	physical   atomic.Int64
-	dialDirect directDial
-	dnsMu      sync.RWMutex
-	networkDNS []netip.Addr
-	routes     routeState
-	ctx        context.Context
-	cancel     context.CancelFunc
-	core       *core.Instance
-	nova       *novalink.Client
-	telegram   *telegram.Client
-	tag        string
-	profile    profileRouting
-	link       *channel.Endpoint
-	stack      *stack.Stack
-	once       sync.Once
-	flows      flowBudget
+	pings        activePing
+	physical     atomic.Int64
+	dialDirect   directDial
+	dnsMu        sync.RWMutex
+	networkDNS   []netip.Addr
+	stub4, stub6 netip.Addr // immutable once packet processing begins
+	routes       routeState
+	ctx          context.Context
+	cancel       context.CancelFunc
+	core         *core.Instance
+	nova         *novalink.Client
+	telegram     *telegram.Client
+	tag          string
+	profile      profileRouting
+	link         *channel.Endpoint
+	stack        *stack.Stack
+	once         sync.Once
+	flows        flowBudget
 }
 
 func Start(config []byte) (*Tunnel, error) {
@@ -198,7 +199,7 @@ func (t *Tunnel) relay(local net.Conn, id stack.TransportEndpointID, datagram bo
 		}
 	}
 	d := choose(g.Rules, ip, host, transport)
-	if !g.Enabled && t.profile.handlesDNS(ip, id.LocalPort) {
+	if !g.Enabled && t.handlesProfileDNS(ip, id.LocalPort) {
 		d.Reason = "xray-dns"
 		// The iOS stub address is not the resolver chosen by the profile.
 		d.Address = ""

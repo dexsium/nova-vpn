@@ -26,11 +26,12 @@ public final class Vpn extends VpnService {
     private ConnectivityManager cm;
     private ConnectivityManager.NetworkCallback observer;
     private int lastLink=-1;private String attempt;static int lastHealth=-1;
+    private volatile boolean detailedChecked;
 
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null||"stop".equals(intent.getAction())){disconnect();return START_NOT_STICKY;}
         if(state!=OFF)return START_NOT_STICKY;
-        init(this);Journal.init(this);current=selected();error="";state=CONNECTING;service=this;closing=false;attempt=id();lastHealth=-1;
+        init(this);Journal.init(this);current=selected();error="";state=CONNECTING;service=this;closing=false;detailedChecked=false;attempt=id();lastHealth=-1;
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("tunnel","Подключение VPN",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
@@ -67,6 +68,7 @@ public final class Vpn extends VpnService {
             Journal.record("vpn.session","Запуск VPN","started",node,0,attempt);
             step="Ядро не смогло запустить профиль";
             t=Engine.start(bytes(config(node,false)));
+            if(!node.optString("id").equals("telegram")&&!t.useVirtualDNS())throw new IOException();
             if(closing)return;
             final Tunnel active=t;tunnel=t;
             observer=new ConnectivityManager.NetworkCallback(){
@@ -89,7 +91,7 @@ public final class Vpn extends VpnService {
                 b.allowFamily(OsConstants.AF_INET).allowFamily(OsConstants.AF_INET6);
             }else{
                 if(!t.prepareRules(bytes(rules))||!t.commitRules(rules.getLong("version")))throw new IOException();
-                b.addRoute("0.0.0.0",0).addRoute("::",0).addDnsServer("1.1.1.1").addDnsServer("2606:4700:4700::1111");
+                b.addRoute("0.0.0.0",0).addRoute("::",0).addDnsServer("198.18.0.1").addDnsServer("fd72:6e6f:7661::1");
             }
             if(closing)return;
             step="Android не разрешил подключение";tun=b.establish();
@@ -136,12 +138,26 @@ public final class Vpn extends VpnService {
             if(used<0)return used==-1?"Проверяем лимит…":"Лимит недоступен";
             return used>=50000000?"Лимит исчерпан":String.format(Locale.getDefault(),"Telegram · %.2f из 50 МБ",used/1e6);
         }
+        Vpn s=service;if(refresh&&s!=null)s.detailedChecked=false;
         int health=(int)t.internetStatus(n.optString("tag"),refresh);if(health!=lastHealth){lastHealth=health;Journal.record("xray",health==3?"Получены два контрольных HTTPS-ответа через VPN":health==2?"Получен один из двух контрольных ответов":health==1?"Контрольные ответы не получены":"Проверка HTTPS через VPN началась",health==3?"ok":health==1?"timeout":"started",n,0,null);}
+        if(health==1&&s!=null)s.diagnose(t,n);
         switch(health){
             case 3:return "Туннель запущен · связь подтверждена (2 из 2)";
             case 2:return "Частичная связь (1 из 2)";
             case 1:return "Туннель запущен · связь не подтверждена";
             default:return "Ждём ответа через VPN…";
         }
+    }
+    synchronized void diagnose(Tunnel t,JSONObject node){
+        if(detailedChecked||closing||t!=tunnel)return;detailedChecked=true;
+        final String session=attempt;
+        final Network network=cm.getActiveNetwork();
+        work.execute(()->{
+            try{
+                JSONObject result=new JSONObject(txt(t.checkOutbound(node.optString("tag"))));
+                if(closing||t!=tunnel||!Objects.equals(network,cm.getActiveNetwork()))return;
+                Journal.record("xray",ConnectionCheck.summary(result),"ok".equals(result.optString("Stage"))?"ok":"failed",node,result.optLong("HTTPSMS"),session);
+            }catch(Exception ignored){}
+        });
     }
 }
