@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-adb install android/build/probe/probe.apk
+adb install --no-incremental android/build/probe/probe.apk
 adb shell appops set io.github.dexsium.novavpn ACTIVATE_VPN allow
 android/build/fixture >android/build/fixture.log 2>&1 &
 fixture=$!
@@ -11,10 +11,12 @@ for i in {1..30}; do
 done
 # The normal UI instrumentation deliberately closes its app after completion.
 # Each service test is driven separately and the probe has a different UID.
-for transport in tcp ws xhttp; do
+key=$(awk '/^NOVA_FIXTURE_PUBLIC_KEY / {print $2}' android/build/fixture.log)
+test -n "$key"
+for transport in tcp ws xhttp reality; do
  for shape in uri json-dns; do
   report="android/build/vpn-$transport-$shape.txt"
-  adb shell am instrument -w -e transport "$transport" -e shape "$shape" io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.VpnCase | tee "$report"
+  adb shell am instrument -w -e transport "$transport" -e shape "$shape" -e key "$key" io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.VpnCase | tee "$report"
   grep -q NOVA_VPN_READY "$report"
   grep -q NOVA_TUN_DATA_PASS "$report"
  done

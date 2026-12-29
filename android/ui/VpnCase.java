@@ -22,8 +22,9 @@ public final class VpnCase extends Instrumentation {
                 check(Vpn.state==Vpn.OFF,"service stopped");
             }else{
                 String transport=args.getString("transport","tcp");
-                int port=transport.equals("tcp")?18081:transport.equals("ws")?18082:18083;
-                String link="vless://11111111-2222-4333-8444-555555555555@10.0.2.2:"+port+"?encryption=none&security=none&type="+transport+"&path=%2Fnova-vless&mode=packet-up#Fixture";
+                int port=transport.equals("tcp")?18081:transport.equals("ws")?18082:transport.equals("reality")?18084:18083;
+                String params=transport.equals("reality")?"security=reality&type=tcp&flow=xtls-rprx-vision&sni=www.microsoft.com&fp=chrome&sid=0123456789abcdef&pbk="+args.getString("key"):"security=none&type="+transport+"&path=%2Fnova-vless&mode=packet-up";
+                String link="vless://11111111-2222-4333-8444-555555555555@10.0.2.2:"+port+"?encryption=none&"+params+"#Fixture";
                 JSONObject node=Profiles.parse(link).getJSONObject(0);
                 boolean dns=args.getString("shape","").equals("json-dns");
                 if(dns){
@@ -36,6 +37,8 @@ public final class VpnCase extends Instrumentation {
                 put(prefs,"subs",new JSONArray().put(obj("id","fixture","nodes",new JSONArray().put(node))));
                 put(prefs,"selected",node.getString("id"));
                 JSONObject rules=prefs.getJSONObject("rules");put(rules,"enabled",false);Data.save();
+                put(prefs,"ping",obj("Method","GET","Mode","Default","URL","https://www.gstatic.com/generate_204","Timeout",7,"DisableMux",true));
+                String beforePing=Net.ping(node);check(beforePing.endsWith(" мс"),"imported profile GET ping before VPN: "+beforePing);
                 check(android.net.VpnService.prepare(c)==null,"VPN permission granted by emulator");
                 c.startForegroundService(new Intent(c,Vpn.class).setAction("start"));
                 long end=SystemClock.elapsedRealtime()+20000;
@@ -44,6 +47,7 @@ public final class VpnCase extends Instrumentation {
                 JSONObject diagnostic=new JSONObject(txt(Vpn.tunnel.checkOutbound(node.getString("tag"))));
                 // This JSON has classified stages/codes, never addresses or credentials.
                 diagnostic.remove("Tag");
+                String livePing=Net.ping(node);check(livePing.endsWith(" мс"),"selected live GET ping: "+livePing+" control="+diagnostic);
                 result.putString("diagnostic",diagnostic.toString());
                 String probe;
                 try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(

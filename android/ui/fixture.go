@@ -2,6 +2,9 @@
 package main
 
 import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -29,6 +32,14 @@ func main() {
 		in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18081 + i, "protocol": "vless", "tag": transport,
 			"settings": map[string]any{"decryption": "none", "clients": []any{map[string]any{"id": "11111111-2222-4333-8444-555555555555"}}}, "streamSettings": stream})
 	}
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("NOVA_FIXTURE_PUBLIC_KEY", base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()))
+	in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18084, "protocol": "vless", "tag": "reality",
+		"settings":       map[string]any{"decryption": "none", "clients": []any{map[string]any{"id": "11111111-2222-4333-8444-555555555555", "flow": "xtls-rprx-vision"}}},
+		"streamSettings": map[string]any{"network": "tcp", "security": "reality", "realitySettings": map[string]any{"dest": "www.microsoft.com:443", "serverNames": []string{"www.microsoft.com"}, "privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "shortIds": []string{"0123456789abcdef"}}}})
 	// 10.0.2.2 means the host only inside the emulator. Translate the probe
 	// destination at the fixture's outbound, while real HTTPS controls keep
 	// the normal internet outbound. Never apply this to production profiles.
