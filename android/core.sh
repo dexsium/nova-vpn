@@ -8,6 +8,7 @@ go install golang.org/x/mobile/cmd/gomobile@"$version" golang.org/x/mobile/cmd/g
 export PATH="$(go env GOPATH)/bin:$PATH"
 traced="$(python3 trace_xray.py)"
 cd "$traced"
+go test -tags novatrace -timeout 120s github.com/xtls/xray-core/transport/internet/websocket
 go test -tags novatrace -timeout 120s ./...
 cp "$out/bridge_android.go" .
 if [[ "${NOVA_ANDROID_TARGET:-android/arm64}" == 'android/amd64' ]]; then

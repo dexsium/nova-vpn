@@ -70,10 +70,13 @@ func main() {
 		})}
 		log.Fatal(control.ListenAndServeTLS("", ""))
 	}()
-	in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18085, "protocol": "hysteria", "tag": "hysteria",
-		"settings": map[string]any{"version": 2, "clients": []any{map[string]any{"auth": "nova-fixture-auth"}}},
-		"streamSettings": map[string]any{"network": "hysteria", "security": "tls", "hysteriaSettings": map[string]any{"version": 2},
-			"tlsSettings": map[string]any{"alpn": []string{"h3"}, "certificates": []any{map[string]any{"certificate": strings.Split(cert, "\n"), "key": strings.Split(private, "\n")}}}}})
+	for _, port := range []int{18085, 18086} {
+		stream := map[string]any{"network": "hysteria", "security": "tls", "hysteriaSettings": map[string]any{"version": 2}, "tlsSettings": map[string]any{"alpn": []string{"h3"}, "certificates": []any{map[string]any{"certificate": strings.Split(cert, "\n"), "key": strings.Split(private, "\n")}}}}
+		if port == 18086 {
+			stream["finalmask"] = map[string]any{"udp": []any{map[string]any{"type": "salamander", "settings": map[string]any{"password": "fixture-mask"}}}, "quicParams": map[string]any{"congestion": "bbr", "maxIdleTimeout": 60, "disablePathMTUDiscovery": true}}
+		}
+		in = append(in, map[string]any{"listen": "0.0.0.0", "port": port, "protocol": "hysteria", "tag": fmt.Sprint("hysteria-", port), "settings": map[string]any{"version": 2, "clients": []any{map[string]any{"auth": "nova-fixture-auth"}}}, "streamSettings": stream})
+	}
 	// 10.0.2.2 means the host only inside the emulator. Translate the probe
 	// destination at the fixture's outbound, while real HTTPS controls keep
 	// the normal internet outbound. Never apply this to production profiles.

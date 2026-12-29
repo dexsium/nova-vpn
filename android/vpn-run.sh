@@ -19,7 +19,7 @@ cert=$(awk '/^NOVA_FIXTURE_ROOT_CERT / {print $2}' android/build/fixture.log)
 test -n "$key"
 test -n "$cert"
 failed=0
-for transport in tcp ws xhttp reality hysteria; do
+for transport in tcp ws xhttp reality hysteria hysteria-obfs; do
  for shape in uri json-dns; do
   report="android/build/vpn-$transport-$shape.txt"
   adb shell am instrument -w -e transport "$transport" -e shape "$shape" -e key "$key" -e cert "$cert" io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.VpnCase | tee "$report"

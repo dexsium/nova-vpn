@@ -67,6 +67,7 @@ public final class Vpn extends VpnService {
             if(node==null)throw new IOException();
             Journal.record("vpn.session","Запуск VPN","started",node,0,attempt);
             step="Ядро не смогло запустить профиль";
+            if(!node.optString("id").equals("telegram"))EngineAssets.prepare(this);
             t=Engine.start(bytes(config(node,false)));
             if(!node.optString("id").equals("telegram")&&!t.useVirtualDNS())throw new IOException();
             if(closing)return;

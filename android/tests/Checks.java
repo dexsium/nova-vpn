@@ -6,6 +6,10 @@ public class Checks {
  public static void main(String[] args)throws Exception{
   String uri="vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&sni=front.example.org&type=xhttp&path=%2Fstream&mode=packet-up&extra=%7B%22uplinkHTTPMethod%22%3A%22GET%22%2C%22uplinkDataPlacement%22%3A%22header%22%7D#Test";
   JSONObject n=Profiles.parse(uri).getJSONObject(0);
+  require("https://example.org/sub/abcdefgh/json".equals(SourceFormat.jsonURL("https://example.org/sub/abcdefgh"))&&"https://example.org/abcdefgh/json".equals(SourceFormat.jsonURL("https://example.org/abcdefgh/")),"explicit JSON negotiation is provider-independent");
+  require(SourceFormat.jsonURL("https://example.org/sub/abcdefgh/json")==null&&SourceFormat.jsonURL("https://example.org/api/subscribe?token=dummy")==null&&SourceFormat.jsonURL("http://example.org/abcdefgh")==null,"format negotiation never changes arbitrary API routes, query tokens or origin security");
+  require(Profiles.unsupportedApp("App not supported")&&Profiles.unsupportedApp("Application is not supported")&&Profiles.unsupportedApp("Приложение не поддерживается")&&!Profiles.unsupportedApp("Supported server"),"format negotiation recognizes English and Russian provider markers");
+  require(Profiles.deviceLimit("Превышен лимит устройств")&&Profiles.deviceLimit("Device limit exceeded"),"device-limit markers cannot become fake servers");
   JSONObject out=n.getJSONObject("profile").getJSONArray("outbounds").getJSONObject(0);
   JSONObject stream=out.getJSONObject("streamSettings");
   require("front.example.org".equals(stream.getJSONObject("tlsSettings").getString("serverName")),"TLS SNI");
@@ -47,6 +51,15 @@ public class Checks {
   put(hy,"protocol","hysteria2");put(hy.getJSONObject("streamSettings"),"network","hysteria2");
   JSONArray mixed=Profiles.parse(new JSONArray().put(Profiles.parse(uri).getJSONObject(0).getJSONObject("profile")).put(obj("remarks","HY2 JSON","outbounds",new JSONArray().put(hy))).toString());
   require(mixed.length()==2&&mixed.getJSONObject(1).optString("kind").equals("hysteria"),"Hysteria aliases survive mixed JSON subscriptions");
+  JSONObject mask=obj("udp",new JSONArray().put(obj("type","salamander","settings",obj("password","fixture-mask"))),"quicParams",obj("congestion","bbr","maxIdleTimeout",60,"disablePathMTUDiscovery",true));
+  put(hy,"protocol","hysteria");put(hy.getJSONObject("streamSettings"),"network","hysteria");put(hy.getJSONObject("streamSettings"),"finalmask",mask);
+  JSONObject masked=Profiles.parse(obj("outbounds",new JSONArray().put(hy)).toString()).getJSONObject(0);JSONObject maskOut=masked.getJSONObject("profile").getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("finalmask");
+  require(maskOut.getJSONArray("udp").getJSONObject(0).getJSONObject("settings").getString("password").equals("fixture-mask")&&maskOut.getJSONObject("quicParams").getLong("maxIdleTimeout")==60,"Salamander and QUIC survive full JSON import");
+  require(Profiles.parse("hy2://dummy@edge.example.org:443?sni=edge.example.org&obfs=salamander&obfs-password=fixture-mask#H2").getJSONObject(0).getJSONObject("profile").getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").has("finalmask"),"Hysteria share-link obfuscation is preserved");
+  JSONObject unsafeMask=copy(hy);put(unsafeMask.getJSONObject("streamSettings").getJSONObject("finalmask"),"file","/tmp/not-allowed");
+  rejected=false;try{Profiles.parse(obj("outbounds",new JSONArray().put(unsafeMask)).toString());}catch(Exception e){rejected=true;}require(rejected,"transport masks cannot bypass external-file audit");
+  unsafeMask=copy(hy);put(unsafeMask.getJSONObject("streamSettings").getJSONObject("finalmask").getJSONArray("udp").getJSONObject(0),"type","unknown");
+  rejected=false;try{Profiles.parse(obj("outbounds",new JSONArray().put(unsafeMask)).toString());}catch(Exception e){rejected=true;}require(rejected,"unknown transport masks are rejected rather than silently removed");
   rejected=false;try{Profiles.parse("vless://00000000-0000-4000-8000-000000000001@localhost:443#Unsafe");}catch(Exception e){rejected=true;}
   require(rejected,"loopback rejected");
   require(Cellular.classify(true,false,false,false)==Cellular.ON,"BS ON");

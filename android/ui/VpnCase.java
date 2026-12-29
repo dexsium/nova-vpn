@@ -14,7 +14,7 @@ public final class VpnCase extends Instrumentation {
     public void onStart(){
         Bundle result=new Bundle();
         try{
-            Context c=getTargetContext();Data.init(c);Journal.init(c);
+            Context c=getTargetContext();Net.initApp(c);Journal.init(c);
             if(args.getString("mode","").equals("stop")){
                 c.startService(new Intent(c,Vpn.class).setAction("stop"));
                 long end=SystemClock.elapsedRealtime()+8000;
@@ -26,17 +26,18 @@ public final class VpnCase extends Instrumentation {
                 String params=transport.equals("reality")?"security=reality&type=tcp&flow=xtls-rprx-vision&sni=www.microsoft.com&fp=chrome&sid=0123456789abcdef&pbk="+args.getString("key"):"security=none&type="+transport+"&path=%2Fnova-vless&mode=packet-up";
                 String link="vless://11111111-2222-4333-8444-555555555555@10.0.2.2:"+port+"?encryption=none&"+params+"#Fixture";
                 if(transport.equals("hysteria"))link="hysteria2://nova-fixture-auth@10.0.2.2:18085?sni=nova-fixture.test&alpn=h3#Fixture";
+                if(transport.equals("hysteria-obfs"))link="hy2://nova-fixture-auth@10.0.2.2:18086?sni=nova-fixture.test&alpn=h3&obfs=salamander&obfs-password=fixture-mask#Fixture";
                 JSONObject node=Profiles.parse(link).getJSONObject(0);
                 boolean dns=args.getString("shape","").equals("json-dns");
                 if(dns){
                     JSONObject source=copy(node.getJSONObject("profile"));
                     source.getJSONArray("outbounds").put(obj("protocol","blackhole","tag","fixture-deny"));
                     put(source,"dns",obj("hosts",obj("full:nova-fixture.test","10.0.2.2"),"servers",new JSONArray().put("127.0.0.1"),"queryStrategy","UseIPv4"));
-                    put(source,"routing",obj("rules",new JSONArray().put(obj("type","field","inboundTag",new JSONArray().put("dns-only"),"outboundTag","fixture-deny")).put(obj("type","field","domain",new JSONArray().put("full:nova-fixture.test"),"outboundTag",node.getString("tag")))));
+                    put(source,"routing",obj("rules",new JSONArray().put(obj("type","field","inboundTag",new JSONArray().put("dns-only"),"outboundTag","fixture-deny")).put(obj("type","field","domain",new JSONArray().put("full:nova-fixture.test").put("geosite:category-ru"),"outboundTag",node.getString("tag"))).put(obj("type","field","ip",new JSONArray().put("geoip:ru"),"outboundTag",node.getString("tag")))));
                     // Import -> serialize -> reload -> compile, the same path as a subscription.
                     node=Profiles.parse(source.toString()).getJSONObject(0);node=new JSONObject(node.toString());
                 }
-                if(transport.equals("hysteria")){
+                if(transport.startsWith("hysteria")){
                     // Trust only this disposable fixture's public CA in this test
                     // profile. Verification stays enabled; production import is unchanged.
                     String root=txt(java.util.Base64.getDecoder().decode(args.getString("cert")));

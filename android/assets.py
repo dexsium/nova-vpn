@@ -7,6 +7,11 @@ from pathlib import Path
 
 target = Path("build/assets")
 target.mkdir(parents=True, exist_ok=True)
+geodata = json.loads(Path('geodata.lock.json').read_text())
+for entry in geodata['files']:
+    shutil.copy(Path('build/geodata') / entry['name'], target / entry['name'])
+(target / 'geodata.json').write_text(json.dumps(geodata))
+(target / 'GEODATA-NOTICE.txt').write_text('Routing datasets: Loyalsoldier/v2ray-rules-dat, release ' + geodata['release'] + '\nSource and corresponding build scripts: ' + geodata['source'] + '\nSource revision: 049bec03da07839e96c9b061f7b51547bd713ee9\nSee GEODATA-LICENSE.txt for the accompanying GPL-3.0 license.\n')
 app = Path("../ios/App")
 routes = json.loads((app / "Jeton.json").read_text())
 (target / "routes.json").write_text(json.dumps({k: routes[k] for k in ("domains", "ips")} | {"version": 1, "enabled": False}))

@@ -69,6 +69,63 @@ for path, ctx, call in [
     change(path, "if err := "+call+"; err != nil {",
            'done := internet.NovaObserve('+ctx+', "tls")\nhandshakeErr := '+call+'\ndone(handshakeErr)\nif err := handshakeErr; err != nil {')
 
+# WebSocket is exposed to Xray as a byte stream. Its normal close frame must
+# become EOF, otherwise VLESS interrupts its downlink pipe and discards buffered
+# response bytes. Preserve abnormal closes and payload returned together with EOF.
+change("websocket/connection.go", '''reader, err := c.getReader()
+		if err != nil {
+			return 0, err
+		}''', '''reader, err := c.getReader()
+		if err != nil {
+			if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+				return 0, io.EOF
+			}
+			return 0, err
+		}''')
+change("websocket/connection.go", '''if errors.Cause(err) == io.EOF {
+			c.reader = nil
+			continue
+		}''', '''if errors.Cause(err) == io.EOF {
+			c.reader = nil
+			if nBytes > 0 { return nBytes, nil }
+			continue
+		}''')
+ws_test = base / "websocket/nova_stream_test.go"
+ws_test.parent.chmod(ws_test.parent.stat().st_mode | stat.S_IWUSR)
+ws_test.write_text('''package websocket
+import (
+ "io"
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "testing"
+ "time"
+ ws "github.com/gorilla/websocket"
+)
+func TestNovaWebSocketStreamClose(t *testing.T){
+ for _,code:=range []int{ws.CloseNormalClosure,ws.CloseGoingAway,ws.CloseAbnormalClosure}{
+  t.Run(string(rune(code)),func(t *testing.T){
+   server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+    raw,e:=(&ws.Upgrader{}).Upgrade(w,r,nil);if e!=nil{return};defer raw.Close()
+    raw.WriteMessage(ws.BinaryMessage,[]byte("complete response"))
+    if code!=ws.CloseAbnormalClosure{raw.WriteControl(ws.CloseMessage,ws.FormatCloseMessage(code,""),time.Now().Add(time.Second))}
+   }));defer server.Close()
+   raw,_,err:=ws.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL,"http"),nil);if err!=nil{t.Fatal(err)}
+   stream:=NewConnection(raw,raw.RemoteAddr(),nil,0);defer stream.Close()
+   data,err:=io.ReadAll(stream)
+   if string(data)!="complete response"{t.Fatal("payload lost")}
+   if code==ws.CloseAbnormalClosure {if err==nil{t.Fatal("abnormal close became success")}} else if err!=nil{t.Fatal("normal stream close discarded the response",err)}
+  })
+ }
+}
+type novaEOFPayload struct{}
+func(novaEOFPayload)Read(b []byte)(int,error){return copy(b,[]byte("end")),io.EOF}
+func TestNovaWebSocketEOFPayload(t *testing.T){
+ c:=&connection{reader:novaEOFPayload{}};b:=make([]byte,16);n,err:=c.Read(b)
+ if n!=3||string(b[:n])!="end"||err!=nil{t.Fatal("EOF payload lost",n,err)}
+}
+''',encoding="utf-8")
+
 # Bound retries for manual ping connections only. Ordinary traffic and
 # health checks retain Xray's original strategy and delay for each protocol.
 retry = work / "xray/common/retry/novaping.go"

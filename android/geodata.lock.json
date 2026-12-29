@@ -1,0 +1,9 @@
+{
+  "release": "202612290344",
+  "source": "https://github.com/Loyalsoldier/v2ray-rules-dat",
+  "files": [
+    {"name":"geoip.dat","size":16857557,"sha256":"ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc","url":"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612290344/geoip.dat"},
+    {"name":"geosite.dat","size":12771786,"sha256":"ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd","url":"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612290344/geosite.dat"},
+    {"name":"GEODATA-LICENSE.txt","size":35149,"sha256":"3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986","url":"https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/049bec03da07839e96c9b061f7b51547bd713ee9/LICENSE"}
+  ]
+}

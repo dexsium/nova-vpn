@@ -9,6 +9,7 @@ output=$(printf "build/NovaVPN-v%s-b%03d.apk" "$version" "$GITHUB_RUN_NUMBER")
 mkdir -p build/{classes,gen,dex,lib/arm64-v8a}
 abi="${NOVA_ANDROID_ABI:-arm64-v8a}"
 mkdir -p "build/lib/$abi"
+python3 geodata.py
 python3 assets.py
 curl --fail --retry 3 -sS https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o build/zxing.jar
 echo '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  build/zxing.jar' | sha256sum -c

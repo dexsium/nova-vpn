@@ -8,12 +8,47 @@ import java.util.regex.*;
 import static io.github.dexsium.novavpn.Data.*;
 
 final class Profiles {
+    static boolean unsupportedApp(String value){return value.matches("(?isu).*(приложение не поддерживается|не поддерживает приложение|unsupported (?:app|application|client)|(?:app|application|client)(?: is)? not supported).*");}
+    static boolean deviceLimit(String value){return value.matches("(?isu).*(лимит устройств превышен|превышен лимит устройств|device limit exceeded|too many devices).*");}
     static String decode(String s)throws Exception{return URLDecoder.decode(s.replace("+","%2B"),"UTF-8");}
     static String base(String raw){return txt(Base64.getDecoder().decode(raw.replaceAll("\\s","").replace('-','+').replace('_','/')));}
     static String clean(String s){
         String name=s.replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]"," ").trim();
         if(name.contains("://")||name.length()>140)return "";
         return name;
+    }
+    static void keys(JSONObject value,String allowed)throws Exception{
+        Set<String> names=new HashSet<>(Arrays.asList(allowed.split("\\|")));
+        for(Iterator<String> it=value.keys();it.hasNext();)if(!names.contains(it.next()))throw new IllegalArgumentException("unsupported transport field");
+    }
+    static JSONObject checkedMask(JSONObject stream)throws Exception{
+        JSONObject mask=stream.getJSONObject("finalmask");keys(mask,"tcp|udp|quicParams");
+        if(mask.has("tcp")&&mask.getJSONArray("tcp").length()!=0)throw new IllegalArgumentException("TCP mask unsupported");
+        JSONArray udp=mask.optJSONArray("udp");
+        if(mask.has("udp")&&udp==null)throw new IllegalArgumentException();
+        if(udp!=null&&udp.length()>8)throw new IllegalArgumentException();
+        boolean hysteria="hysteria".equals(stream.optString("network"));
+        if(!hysteria&&((udp!=null&&udp.length()!=0)||mask.has("quicParams")))throw new IllegalArgumentException();
+        for(JSONObject item:items(udp)){
+            keys(item,"type|settings");if(!item.getString("type").equals("salamander"))throw new IllegalArgumentException("unsupported UDP mask");
+            JSONObject settings=item.getJSONObject("settings");keys(settings,"password");
+            Object pass=settings.get("password");if(!(pass instanceof String)||((String)pass).isEmpty()||((String)pass).length()>1024)throw new IllegalArgumentException();
+        }
+        if(udp!=null&&items(udp).size()!=udp.length())throw new IllegalArgumentException();
+        if(mask.has("quicParams")){
+            JSONObject q=mask.getJSONObject("quicParams");
+            keys(q,"congestion|debug|brutalUp|brutalDown|udpHop|initStreamReceiveWindow|maxStreamReceiveWindow|initConnectionReceiveWindow|maxConnectionReceiveWindow|maxIdleTimeout|keepAlivePeriod|disablePathMTUDiscovery|maxIncomingStreams");
+            if(q.optBoolean("debug"))throw new IllegalArgumentException("transport debug logging unsupported");
+            if(q.has("congestion")&&!q.getString("congestion").matches("reno|bbr|brutal|force-brutal"))throw new IllegalArgumentException();
+            for(String key:new String[]{"initStreamReceiveWindow","maxStreamReceiveWindow","initConnectionReceiveWindow","maxConnectionReceiveWindow","maxIdleTimeout","keepAlivePeriod","maxIncomingStreams"})if(q.has(key)){
+                Object value=q.get(key);if(!(value instanceof Number))throw new IllegalArgumentException();
+                double v=((Number)value).doubleValue();long n=((Number)value).longValue();if(!Double.isFinite(v)||v!=n||n<0||n>1073741824L)throw new IllegalArgumentException();put(q,key,n);
+            }
+            // These have no file/socket/global settings; the pinned core checks
+            // bandwidth, port hopping and protocol-specific numeric ranges.
+            audit(q,0);
+        }
+        return mask;
     }
     static String digest(String s)throws Exception{
         return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes(s)));
@@ -41,7 +76,7 @@ final class Profiles {
         host=host.replaceAll("^\\[|\\]$","");
         if(host.isEmpty()||host.length()>253||host.contains("/")||host.contains("@")||port<=0||port>65535||
             host.matches("(?i)localhost|127\\..*|0\\.0\\.0\\.0|::1|::")||
-            name.matches("(?iu).*(приложение не поддерживается|unsupported app|не поддерживает приложение|лимит устройств превышен).*"))throw new IllegalArgumentException();
+            unsupportedApp(name)||deviceLimit(name))throw new IllegalArgumentException();
         return obj("id",digest(kind+"|"+host+"|"+port+"|"+name+"|"+net+"|"+security),"tag",tag,"name",name,
             "kind",kind,"host",host,"port",port,"net",net,"security",security,"profile",profile);
     }
@@ -86,6 +121,8 @@ final class Profiles {
             else throw new IllegalArgumentException();
         }
         if(main==null)throw new IllegalArgumentException();
+        JSONObject primaryStream=main.optJSONObject("streamSettings"),mask=null;
+        if(primaryStream!=null&&primaryStream.has("finalmask")){mask=checkedMask(primaryStream);primaryStream.remove("finalmask");}
         outs.put(main);for(JSONObject ob:items(extras))outs.put(ob);
         JSONObject profile=obj("log",obj("loglevel","none"),"outbounds",outs);
         if(raw.has("routing")){
@@ -114,6 +151,7 @@ final class Profiles {
         }
         if(raw.has("dns"))put(profile,"dns",raw.getJSONObject("dns"));
         audit(profile,0);
+        if(mask!=null)put(primaryStream,"finalmask",mask);
         JSONObject st=main.optJSONObject("streamSettings");if(st==null)st=obj();
         JSONObject server=main.getJSONObject("settings");
         for(String key:new String[]{"vnext","servers"})if(server.has(key))server=server.getJSONArray(key).getJSONObject(0);
@@ -157,7 +195,7 @@ final class Profiles {
     }
     static JSONObject build(String proto,String auth,String host,int port,String label,JSONObject q)throws Exception{
         boolean hy=proto.matches("hy2|hysteria2");
-        if(auth.isEmpty()||q.optString("insecure").matches("1|true")||q.optString("allowInsecure").matches("1|true")||q.has("plugin")||(q.has("obfs")&&!q.optString("obfs").matches("(?i)none|")))throw new IllegalArgumentException();
+        if(auth.isEmpty()||q.optString("insecure").matches("1|true")||q.optString("allowInsecure").matches("1|true")||q.has("plugin")||(q.has("obfs")&&!q.optString("obfs").matches(hy?"(?i)none|salamander|":"(?i)none|")))throw new IllegalArgumentException();
         String net=hy?"hysteria":proto.equals("vmess")?q.optString("net","tcp"):q.optString("type","tcp");
         String security=q.optString("security",hy||proto.equals("trojan")||"tls".equals(q.optString("tls"))?"tls":"none");
         String server=q.optString("sni",q.optString("serverName",""));if(server.isEmpty())server=q.optString("host","");if(server.isEmpty())server=host;
@@ -188,6 +226,7 @@ final class Profiles {
         JSONObject settings,peer=obj("address",host,"port",port);
         if(hy){
             proto="hysteria";settings=peer;put(settings,"version",2);put(st,"hysteriaSettings",obj("version",2,"auth",auth));
+            if(q.optString("obfs").equalsIgnoreCase("salamander"))put(st,"finalmask",obj("udp",new JSONArray().put(obj("type","salamander","settings",obj("password",q.getString("obfs-password"))))));
         }else if(proto.equals("trojan")||proto.equals("ss")){
             if(proto.equals("ss")){
                 proto="shadowsocks";if(!auth.contains(":"))auth=base(auth);

@@ -17,6 +17,7 @@ import static io.github.dexsium.novavpn.Data.*;
 
 final class Net {
     static String home,directory,version;
+    static Context application;
     static long build;
     static synchronized void initApp(Context c)throws Exception{
         Data.init(c);if(failed)throw new IOException();
@@ -24,6 +25,7 @@ final class Net {
         home=meta.getString("home");directory=meta.getString("directory");
         android.content.pm.PackageInfo f=c.getPackageManager().getPackageInfo(c.getPackageName(),0);
         version=f.versionName;build=f.getLongVersionCode();
+        application=c.getApplicationContext();
     }
     static String label(){return version+String.format(Locale.ROOT," · b%03d",build);}
     static HttpsURLConnection open(String path)throws Exception{
@@ -60,8 +62,9 @@ final class Net {
         URL url=new URL(input);
         String origin=url.getHost().toLowerCase(Locale.ROOT)+":"+(url.getPort()<0?443:url.getPort());
         String hw=hwid(origin);
-        for(int pass=0;pass<=1;pass++){
-            HttpsURLConnection c=open(input);
+        String fullJSON=SourceFormat.jsonURL(input);
+        for(int pass=fullJSON==null?0:-1;pass<=1;pass++){
+            HttpsURLConnection c=open(pass<0?fullJSON:input);
             try{
                 if(pass==1){
                     c.setRequestProperty("User-Agent","NovaVPN/"+version+" (Android; compatible with INCY Xray JSON)");
@@ -73,14 +76,16 @@ final class Net {
                 int status=c.getResponseCode();
                 for(String header:new String[]{"x-hwid-max-devices-reached","x-hwid-limit","x-hwid-not-supported"})
                     if(String.valueOf(c.getHeaderField(header)).matches("(?i)1|true|yes"))throw new IOException("limit");
-                if(status!=200)throw new IOException("http");
+                if(status!=200){if(pass<0)continue;throw new IOException("http");}
                 String body=txt(read(c.getInputStream(),4194304));
+                if(pass<0&&!SourceFormat.json(body))continue;
                 JSONArray nodes;
                 try{nodes=Profiles.parse(body);}catch(Exception e){
+                    if(pass<0)continue;
                     String msg=body;
                     try{msg=Profiles.base(body);}catch(Exception ignored){}
                     try{msg=Profiles.decode(msg);}catch(Exception ignored){}
-                    if(pass==0&&msg.matches("(?isu).*(приложение не поддерживается|unsupported app).*"))continue;
+                    if(pass==0&&Profiles.unsupportedApp(msg))continue;
                     throw new IOException("empty");
                 }
                 String title=c.getHeaderField("profile-title");
@@ -88,13 +93,14 @@ final class Net {
                 if(title.startsWith("base64:"))try{title=Profiles.base(title.substring(7));}catch(Exception e){title="";}
                 title=Profiles.clean(title);
                 JSONObject sub=obj("name",title.isEmpty()?"VPN-подписка":title,"source",input,"nodes",nodes);
+                int received=SourceFormat.configs(body);if(received>0)put(sub,"received",received);
                 String info=c.getHeaderField("subscription-userinfo");
                 if(info!=null){
                     Matcher m=Pattern.compile("(?i)(upload|download|total|expire)\\s*=\\s*(\\d+)").matcher(info);
                     while(m.find())try{put(sub,m.group(1).toLowerCase(Locale.ROOT),Long.parseLong(m.group(2)));}catch(Exception ignored){}
                 }
                 return sub;
-            }finally{c.disconnect();}
+            }catch(Exception e){if(pass>=0)throw e;}finally{c.disconnect();}
         }
         throw new IOException("empty");
     }
@@ -114,7 +120,7 @@ final class Net {
         for(JSONObject n:items(nodes)){put(n,"id",group+n.optString("id"));put(n,"providerRules",use);}
         if(idx<0)list.put(sub);else list.put(idx,sub);
         if(selected()==null)put(prefs,"selected",nodes.getJSONObject(0).getString("id"));
-        save();log("Серверов в подписке · "+nodes.length());
+        save();log("Серверов в подписке · "+nodes.length()+(sub.optInt("received")>nodes.length()?" из "+sub.optInt("received")+" · часть параметров не поддерживается":""));
         }
     }
     static final ExecutorService pings=Executors.newFixedThreadPool(4);
@@ -133,6 +139,7 @@ final class Net {
     static String ping(JSONObject n)throws Exception{return ping(n,new PingTask());}
     static String ping(JSONObject n,PingTask task)throws Exception{
         if(task.cancelled)return "Отменено";
+        if(!n.optString("id").equals("telegram"))EngineAssets.prepare(application);
         JSONObject req=copy(prefs.getJSONObject("ping"));String method=req.getString("Method");
         String tag=n.getString("tag");put(req,"Tag",tag);
         if(n.optString("id").equals("telegram")){put(req,"Method","TELEGRAM");put(req,"URL","");}
