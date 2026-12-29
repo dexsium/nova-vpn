@@ -10,11 +10,36 @@ concurrency:
   group: apk-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  icon:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Render the original iOS icon
+        run: |
+          (cd ios; swift ../scripts/icon.swift)
+          mkdir -p android/shared-icon
+          cp ios/App/Assets.xcassets/AppIcon.appiconset/Nova.png android/shared-icon/nova.png
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Nova-iOS-Icon
+          path: android/shared-icon/nova.png
+          if-no-files-found: error
+          retention-days: 7
   release:
+    needs: icon
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: Nova-iOS-Icon
+          path: android/res/drawable-nodpi
+      - name: Use the identical iOS artwork
+        run: |
+          test -s android/res/drawable-nodpi/nova.png
+          rm android/res/drawable/nova.xml
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -55,10 +80,19 @@ jobs:
           compression-level: 0
           retention-days: 7
   ui:
+    needs: icon
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: Nova-iOS-Icon
+          path: android/res/drawable-nodpi
+      - name: Use the identical iOS artwork
+        run: |
+          test -s android/res/drawable-nodpi/nova.png
+          rm android/res/drawable/nova.xml
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

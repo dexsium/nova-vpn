@@ -19,6 +19,7 @@ final class Dialogs{
  static void confirm(MainActivity a,String title,String message,String action,boolean destructive,Runnable run){
   LinearLayout p=panel(a,title,destructive?"trash":"warning");if(!message.isEmpty()){a.gap(p,14);p.addView(a.text(message,15,Look.SECONDARY));}actions(a,p,action,destructive,run);a.overlay(p);
  }
+ static void value(MainActivity a,LinearLayout p,String label,String value){LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(a.dp(36));row.addView(a.text(label,15,GRAY),new LinearLayout.LayoutParams(0,-2,1));TextView amount=a.strong(value,17);amount.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);row.addView(amount);p.addView(row,new LinearLayout.LayoutParams(-1,-2));}
  static void menu(MainActivity a,String title,String[] names,int selected,java.util.function.IntConsumer run){
   LinearLayout p=panel(a,title,null);a.gap(p,13);
   for(int i=0;i<names.length;i++){final int index=i;if(i>0)Look.line(p,0);LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(a.dp(46));TextView t=a.text(names[i],16,names[i].startsWith("Удалить")?0xffff8c81:WHITE);row.addView(t,new LinearLayout.LayoutParams(0,-2,1));if(i==selected)row.addView(a.text("✓",20,BLUE));row.setOnClickListener(v->{a.closeOverlay();run.accept(index);});p.addView(row);}

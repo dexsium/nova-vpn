@@ -55,6 +55,7 @@ public final class Smoke extends Instrumentation{
    check(Color.blue(color)>180&&Color.green(color)>150,"power glyph remains visible over the gradient and glow");
    for(TextView label:new TextView[]{a.dashboard.upCaption,a.dashboard.downCaption,a.dashboard.upSpeed,a.dashboard.downSpeed})check(label.getWidth()>=label.getPaint().measureText(label.getText().toString())-1,"traffic labels fit without clipping");
   }
+  if(name.equals("19-journal")){Look.Swipe row=find(a.journalScreen.rows,Look.Swipe.class);Rect bounds=new Rect();ui(()->row.getGlobalVisibleRect(bounds));int color=image.getPixel(bounds.right-3,bounds.centerY());check(!(Color.red(color)>220&&Color.green(color)<140),"journal delete background is hidden before swiping");}
   image.recycle();
  }
  public void onCreate(Bundle args){super.onCreate(args);start();}
@@ -214,6 +215,7 @@ public final class Smoke extends Instrumentation{
   ui(()->a.journalScreen.export(a.journalScreen.visible(),true));shot("20-journal-export");
   String report=Journal.report(Journal.snapshot(),true);check(!report.contains("edge.example.org")&&!report.contains("Тестовый сервер"),"shared report hides private node identity");
   ui(()->a.backPage());check(a.journalScreen.query.equals("Таймаут"),"journal filter survives export navigation");
-  ui(()->{Journal.remove(Journal.snapshot().get(0).optString("id"));a.journalScreen.update(true);});check(Journal.snapshot().size()==1,"single journal entry can be removed");
+  String alias=Journal.alias(node);String stored=Journal.snapshot().stream().filter(e->alias.equals(e.optString("node"))).findFirst().get().optString("id");disk.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);ui(()->{prefs=null;init(a);});check(Journal.snapshot().stream().anyMatch(e->stored.equals(e.optString("id"))),"journal survives reload from encrypted storage");
+  ui(()->{Journal.remove(stored);a.journalScreen.update(true);});check(Journal.snapshot().stream().filter(e->alias.equals(e.optString("node"))).count()==1,"single journal entry can be removed");
  }
 }

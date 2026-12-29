@@ -84,7 +84,7 @@ final class AccountScreen {
  static String str(JSONObject o,String key){return o.isNull(key)?"":o.optString(key,"");}
  static String displayName(JSONObject o){String full=(str(o,"first_name")+" "+str(o,"last_name")).trim();if(full.isEmpty())full=str(o,"username");return full.isEmpty()?"Пользователь Telegram":full;}
  void section(String text){a.gap(a.page,16);TextView t=a.strong(text,14);t.setTextColor(GRAY);t.setPadding(a.dp(10),0,0,a.dp(7));a.page.addView(t);}
- static String money(long k){return String.format(new Locale("ru","RU"),"%,.2f ₽",k/100d);}
+ static String money(long k){return k%100==0?String.format(new Locale("ru","RU"),"%,d ₽",k/100):String.format(new Locale("ru","RU"),"%,.2f ₽",k/100d);}
  static String date(String text){try{return java.time.OffsetDateTime.parse(text).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy",new Locale("ru","RU")));}catch(Exception e){return text.isEmpty()?"—":text;}}
  void membership(JSONObject p){
   LinearLayout box=a.card(a.page);box.addView(a.text("Подписка",12,GRAY));

@@ -143,18 +143,19 @@ final class Look {
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
  static final class Swipe extends FrameLayout{
-  final LinearLayout content;final int span;final boolean leading;float x,y,start;boolean horizontal;
+  final LinearLayout content;final int span;final boolean leading;final View leftAction,rightAction;float x,y,start;boolean horizontal;
   Swipe(MainActivity a,LinearLayout content,Runnable favorite,Runnable delete){
    super(a);this.content=content;span=a.dp(82);leading=favorite!=null;setClipChildren(true);
-   TextView left=label(a,"★",24,WHITE);left.setGravity(Gravity.CENTER);left.setBackgroundColor(0xffdb9c27);
+   TextView left=label(a,"★",24,WHITE);leftAction=left;left.setGravity(Gravity.CENTER);left.setBackgroundColor(0xffdb9c27);
    FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(span,-1,Gravity.LEFT);if(leading){addView(left,l);left.setOnClickListener(v->{reset();favorite.run();});}
-   FrameLayout right=new FrameLayout(a);right.setBackgroundColor(0xffff3946);Art trash=new Art(a,"trash",WHITE);
-   right.addView(trash,new FrameLayout.LayoutParams(a.dp(26),a.dp(28),Gravity.CENTER));right.setContentDescription("Удалить сервер");
+   FrameLayout right=new FrameLayout(a);rightAction=right;right.setBackgroundColor(0xffff3946);Art trash=new Art(a,"trash",WHITE);
+   right.addView(trash,new FrameLayout.LayoutParams(a.dp(26),a.dp(28),Gravity.CENTER));right.setContentDescription(leading?"Удалить сервер":"Удалить запись");
    addView(right,new FrameLayout.LayoutParams(span,-1,Gravity.RIGHT));right.setOnClickListener(v->{reset();delete.run();});
    addView(content,new FrameLayout.LayoutParams(-1,-2));
    setBackgroundColor(0xff070e23);
   }
   void reset(){content.animate().translationX(0).setDuration(150).start();}
+  protected void dispatchDraw(Canvas canvas){float shift=content.getTranslationX();rightAction.setVisibility(shift<0?VISIBLE:INVISIBLE);rightAction.setClipBounds(new Rect(Math.max(0,span+Math.round(shift)),0,span,getHeight()));if(leading){leftAction.setVisibility(shift>0?VISIBLE:INVISIBLE);leftAction.setClipBounds(new Rect(0,0,Math.min(span,Math.max(0,Math.round(shift))),getHeight()));}super.dispatchDraw(canvas);}
   public boolean onInterceptTouchEvent(android.view.MotionEvent e){
    if(e.getActionMasked()==MotionEvent.ACTION_DOWN){x=e.getX();y=e.getY();start=content.getTranslationX();horizontal=false;}
    else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){

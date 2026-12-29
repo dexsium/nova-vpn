@@ -265,7 +265,7 @@ public final class MainActivity extends Activity {
   if(!pinging.add(id))return;Net.PingTask task=new Net.PingTask();pingTasks.put(id,task);if(button!=null)button.loading(true);
   long started=SystemClock.elapsedRealtime();String attempt=id();String method=prefs.optJSONObject("ping").optString("Method");String stage=method.equals("ICMP")?"ping.icmp":method.equals("TCP")?"ping":"ping.proxy";Journal.record(stage,"Проверка началась","started",n,0,attempt);
   Net.pings.execute(()->{String value;try{value=Net.ping(n,task);}catch(Exception e){value="Ошибка";}
-   String result=task.cancelled?"Отменено":value;Journal.record(stage,result.endsWith("мс")?"Контрольный ответ получен":result,result.endsWith("мс")?"ok":result.equals("Таймаут")?"timeout":"failed",n,SystemClock.elapsedRealtime()-started,attempt);
+   String result=task.cancelled?"Отменено":value;Journal.record(stage,result.endsWith("мс")?"Контрольный ответ получен":result,result.endsWith("мс")?"ok":result.equals("Таймаут")?"timeout":task.cancelled?"cancelled":"failed",n,SystemClock.elapsedRealtime()-started,attempt);
    runOnUiThread(()->{pinging.remove(id);pingTasks.remove(id);results.put(id,result);if(button!=null)button.result(result,prefs.optJSONObject("ping").optString("Display").equals("icon"));if(tab==1&&screen.isEmpty())servers();});
   });
  }
