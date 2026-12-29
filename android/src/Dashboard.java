@@ -9,7 +9,7 @@ import java.util.Locale;
 import static io.github.dexsium.novavpn.Data.*;
 import static io.github.dexsium.novavpn.Art.*;
 final class Dashboard {
- final MainActivity a;TextView title,timer,action,status,badgeValue,up,down,upSpeed,downSpeed;LinearLayout badge;FrameLayout badgeArea;Art orb;
+ final MainActivity a;TextView title,timer,action,status,badgeValue,up,down,upSpeed,downSpeed,upCaption,downCaption;LinearLayout badge;FrameLayout badgeArea;Art orb;
  long lastAt,lastUp,lastDown;
  Dashboard(MainActivity a){this.a=a;}
  void draw(){
@@ -38,11 +38,11 @@ final class Dashboard {
   TextView version=a.text(Net.label(),11,GRAY);version.setGravity(Gravity.CENTER);a.page.addView(version,new LinearLayout.LayoutParams(-1,a.dp(18)));refresh();
  }
  void counter(LinearLayout parent,boolean sending){
-  FrameLayout slot=new FrameLayout(a);parent.addView(slot,new LinearLayout.LayoutParams(0,-2,1));LinearLayout col=a.vertical();slot.addView(col,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
-  TextView caption=a.text((sending?"↑  ":"↓  ")+(sending?"Отправлено":"Получено"),15,WHITE);col.addView(caption);
+  LinearLayout col=a.vertical();col.setPadding(a.dp(20),0,a.dp(8),0);parent.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+  TextView caption=a.text((sending?"↑  ":"↓  ")+(sending?"Отправлено":"Получено"),15,WHITE);caption.setMaxLines(1);caption.setAutoSizeTextTypeUniformWithConfiguration(11,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);col.addView(caption,new LinearLayout.LayoutParams(-1,-2));
   android.text.SpannableString arrows=new android.text.SpannableString(caption.getText());arrows.setSpan(new android.text.style.ForegroundColorSpan(sending?BLUE:MINT),0,1,0);caption.setText(arrows);
-  TextView val=a.strong("0 Б",22),speed=a.text("0 Б/с",15,GRAY);LinearLayout.LayoutParams amount=new LinearLayout.LayoutParams(-2,-2);amount.topMargin=a.dp(7);amount.bottomMargin=a.dp(4);col.addView(val,amount);col.addView(speed);
-  if(sending){up=val;upSpeed=speed;}else{down=val;downSpeed=speed;}
+  TextView val=a.strong("0 Б",22),speed=a.text("0 Б/с",15,GRAY);LinearLayout.LayoutParams amount=new LinearLayout.LayoutParams(-1,-2);amount.topMargin=a.dp(7);amount.bottomMargin=a.dp(4);col.addView(val,amount);col.addView(speed,new LinearLayout.LayoutParams(-1,-2));
+  if(sending){up=val;upSpeed=speed;upCaption=caption;}else{down=val;downSpeed=speed;downCaption=caption;}
  }
  void badge(){
   boolean show=a.foreground&&a.cellular.mobile();badgeArea.setVisibility(show?View.VISIBLE:View.GONE);badge.setVisibility(View.VISIBLE);
