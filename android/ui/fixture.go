@@ -29,7 +29,12 @@ func main() {
 		in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18081 + i, "protocol": "vless", "tag": transport,
 			"settings": map[string]any{"decryption": "none", "clients": []any{map[string]any{"id": "11111111-2222-4333-8444-555555555555"}}}, "streamSettings": stream})
 	}
-	config, _ := json.Marshal(map[string]any{"log": map[string]any{"loglevel": "warning"}, "inbounds": in, "outbounds": []any{map[string]any{"protocol": "freedom"}}})
+	// 10.0.2.2 means the host only inside the emulator. Translate the probe
+	// destination at the fixture's outbound, while real HTTPS controls keep
+	// the normal internet outbound. Never apply this to production profiles.
+	config, _ := json.Marshal(map[string]any{"log": map[string]any{"loglevel": "warning"}, "inbounds": in,
+		"outbounds": []any{map[string]any{"protocol": "freedom", "tag": "internet"}, map[string]any{"protocol": "freedom", "tag": "fixture", "settings": map[string]any{"redirect": "127.0.0.1:18090"}}},
+		"routing": map[string]any{"rules": []any{map[string]any{"type": "field", "ip": []string{"10.0.2.2"}, "port": "18090", "outboundTag": "fixture"}}}})
 	instance, err := core.StartInstance("json", config)
 	if err != nil { log.Fatal(err) }
 	defer instance.Close()
