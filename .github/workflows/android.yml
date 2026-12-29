@@ -135,7 +135,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash android/ui-run.sh
+          script: bash android/ui-run.sh && bash android/vpn-run.sh
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -144,5 +144,7 @@ jobs:
             android/build/screenshots/
             android/build/ui-result.txt
             android/build/ui-crashes.txt
+            android/build/vpn-*.txt
+            android/build/fixture.log
           if-no-files-found: warn
           retention-days: 7

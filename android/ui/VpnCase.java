@@ -1,0 +1,55 @@
+package io.github.dexsium.novavpn;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import org.json.*;
+import static io.github.dexsium.novavpn.Data.*;
+
+/** Exercises the release service, importer, policy and actual Android TUN. */
+public final class VpnCase extends Instrumentation {
+    Bundle args;
+    public void onCreate(Bundle b){super.onCreate(b);args=b;start();}
+    void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    public void onStart(){
+        Bundle result=new Bundle();
+        try{
+            Context c=getTargetContext();Data.init(c);Journal.init(c);
+            if(args.getString("mode","").equals("stop")){
+                c.startService(new Intent(c,Vpn.class).setAction("stop"));
+                long end=SystemClock.elapsedRealtime()+8000;
+                while(Vpn.state!=Vpn.OFF&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(50);
+                check(Vpn.state==Vpn.OFF,"service stopped");
+            }else{
+                String transport=args.getString("transport","tcp");
+                int port=transport.equals("tcp")?18081:transport.equals("ws")?18082:18083;
+                String link="vless://11111111-2222-4333-8444-555555555555@10.0.2.2:"+port+"?encryption=none&security=none&type="+transport+"&path=%2Fnova-vless&mode=packet-up#Fixture";
+                JSONObject node=Profiles.parse(link).getJSONObject(0);
+                put(prefs,"subs",new JSONArray().put(obj("id","fixture","nodes",new JSONArray().put(node))));
+                put(prefs,"selected",node.getString("id"));
+                JSONObject rules=prefs.getJSONObject("rules");put(rules,"enabled",false);Data.save();
+                check(android.net.VpnService.prepare(c)==null,"VPN permission granted by emulator");
+                c.startForegroundService(new Intent(c,Vpn.class).setAction("start"));
+                long end=SystemClock.elapsedRealtime()+20000;
+                while(Vpn.state!=Vpn.ON&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(50);
+                check(Vpn.state==Vpn.ON,"VPN interface established: "+Vpn.error);
+                JSONObject diagnostic=new JSONObject(txt(Vpn.tunnel.checkOutbound(node.getString("tag"))));
+                // This JSON has classified stages/codes, never addresses or credentials.
+                diagnostic.remove("Tag");
+                result.putString("diagnostic",diagnostic.toString());
+                String probe;
+                try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(
+                        "am instrument -w io.github.dexsium.novaprobe/io.github.dexsium.novaprobe.Probe"))){probe=txt(read(in,16384));}
+                result.putString("stream","NOVA_VPN_READY "+transport+" "+diagnostic.toString()+"\n"+probe);
+                check(probe.contains("NOVA_TUN_DATA_PASS"),"separate-UID packet probe failed; control="+diagnostic.toString()+"; probe="+probe);
+                check(Vpn.up>0&&Vpn.down>0,"packet counters increased in both directions");
+                c.startService(new Intent(c,Vpn.class).setAction("stop"));
+                end=SystemClock.elapsedRealtime()+8000;
+                while(Vpn.state!=Vpn.OFF&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(50);
+                check(Vpn.state==Vpn.OFF,"service stopped");
+            }
+            if(!result.containsKey("stream"))result.putString("stream","NOVA_VPN_STOPPED\n");
+            finish(Activity.RESULT_OK,result);
+        }catch(Throwable e){result.putString("stream","NOVA_VPN_FAIL "+e.toString()+"\n");finish(Activity.RESULT_CANCELED,result);}
+    }
+}

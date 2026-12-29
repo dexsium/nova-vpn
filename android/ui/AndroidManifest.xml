@@ -2,4 +2,5 @@
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
  <application android:label="Nova UI checks"/>
  <instrumentation android:name="io.github.dexsium.novavpn.Smoke" android:targetPackage="io.github.dexsium.novavpn" android:functionalTest="true"/>
+ <instrumentation android:name="io.github.dexsium.novavpn.VpnCase" android:targetPackage="io.github.dexsium.novavpn" android:functionalTest="true"/>
 </manifest>
