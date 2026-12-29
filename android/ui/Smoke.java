@@ -62,7 +62,12 @@ public final class Smoke extends Instrumentation{
  public void onStart(){
   try{
    Intent intent=new Intent(Intent.ACTION_MAIN).setClassName("io.github.dexsium.novavpn","io.github.dexsium.novavpn.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-   a=(MainActivity)startActivitySync(intent);waitForIdleSync();checkIcon();
+   a=(MainActivity)startActivitySync(intent);waitForIdleSync();
+   // The hosted Pixel Launcher can ANR while initializing its own widgets.
+   // Stop that unrelated background process only after Nova owns the screen.
+   // Nova's crash, focus and pixel checks remain strict.
+   try(InputStream shell=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand("am force-stop com.google.android.apps.nexuslauncher"))){byte[] buffer=new byte[512];while(shell.read(buffer)!=-1){}}
+   SystemClock.sleep(300);waitForIdleSync();check(a.hasWindowFocus(),"Nova owns the screen before UI checks");checkIcon();
    ui(()->{Cabinet.changed=null;a.foreground=false;});
    ui(()->a.show(4));
    TextView login=findText(a.root,"Войти через Telegram");check(login!=null,"native Telegram sign-in is present");
