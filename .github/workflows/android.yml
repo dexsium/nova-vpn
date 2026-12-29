@@ -133,18 +133,34 @@ jobs:
           NOVA_ANDROID_ABI: x86_64
           NOVA_TELEGRAM_CDN: ${{ secrets.NOVA_TELEGRAM_CDN }}
       - name: Build isolated VPN fixture before starting emulator
+        id: fixture
         working-directory: packages/engine
         run: go build -p 2 -o ../../android/build/fixture ../../android/ui/fixture.go
-      - name: UI and login checks
+      - name: Packet tunnel checks
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
           profile: pixel_5
+          avd-name: nova-packets
+          force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2 -no-snapshot -no-metrics
-          script: bash android/acceptance.sh
+          script: bash android/vpn-run.sh
+      - name: UI and login checks in a fresh emulator
+        if: always() && steps.fixture.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          avd-name: nova-ui
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2 -no-snapshot -no-metrics
+          script: bash android/ui-run.sh
       - uses: actions/upload-artifact@v6
         if: always()
         with:
