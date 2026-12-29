@@ -2,7 +2,6 @@
 set -euo pipefail
 adb install android/build/probe/probe.apk
 adb shell appops set io.github.dexsium.novavpn ACTIVATE_VPN allow
-(cd packages/engine; go build -o ../../android/build/fixture ../../android/ui/fixture.go)
 android/build/fixture >android/build/fixture.log 2>&1 &
 fixture=$!
 trap 'adb logcat -d > android/build/vpn-logcat.txt; adb shell dumpsys connectivity > android/build/vpn-connectivity.txt; kill "$fixture" 2>/dev/null || true' EXIT

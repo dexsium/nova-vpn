@@ -81,6 +81,13 @@ final class Profiles {
                 if(!old.isEmpty()&&old.equals(rule.optString("outboundTag")))put(rule,"outboundTag",tag);
                 rule.remove("inboundTag");
             }
+            for(JSONObject group:items(r.optJSONArray("balancers"))){
+                if(old.isEmpty())continue;
+                if(old.equals(group.optString("fallbackTag")))put(group,"fallbackTag",tag);
+                JSONArray selectors=group.optJSONArray("selector");boolean selectsPrimary=false;
+                for(int i=0;selectors!=null&&i<selectors.length();i++)if(old.startsWith(selectors.optString(i)))selectsPrimary=true;
+                if(selectsPrimary)selectors.put(tag);
+            }
             put(profile,"routing",r);
         }
         if(raw.has("dns"))put(profile,"dns",raw.getJSONObject("dns"));

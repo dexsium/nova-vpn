@@ -34,9 +34,11 @@ func main() {
 	// the normal internet outbound. Never apply this to production profiles.
 	config, _ := json.Marshal(map[string]any{"log": map[string]any{"loglevel": "warning"}, "inbounds": in,
 		"outbounds": []any{map[string]any{"protocol": "freedom", "tag": "internet"}, map[string]any{"protocol": "freedom", "tag": "fixture", "settings": map[string]any{"redirect": "127.0.0.1:18090"}}},
-		"routing": map[string]any{"rules": []any{map[string]any{"type": "field", "ip": []string{"10.0.2.2"}, "port": "18090", "outboundTag": "fixture"}}}})
+		"routing":   map[string]any{"rules": []any{map[string]any{"type": "field", "ip": []string{"10.0.2.2"}, "port": "18090", "outboundTag": "fixture"}}}})
 	instance, err := core.StartInstance("json", config)
-	if err != nil { log.Fatal(err) }
+	if err != nil {
+		log.Fatal(err)
+	}
 	defer instance.Close()
 	log.Print("NOVA_FIXTURE_READY")
 	log.Fatal(http.ListenAndServe("0.0.0.0:18090", nil))

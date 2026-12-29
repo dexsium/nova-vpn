@@ -18,6 +18,9 @@ public class Checks {
   JSONObject profile=restored.getJSONObject("profile");
   require(profile.getJSONObject("routing").getJSONArray("rules").getJSONObject(0).getString("outboundTag").equals(restored.getString("tag")),"routing primary tag");
   require(profile.has("dns"),"provider DNS");
+  JSONObject balanced=new JSONObject(raw.toString());put(balanced.getJSONObject("routing"),"balancers",new JSONArray().put(obj("tag","balance","selector",new JSONArray().put(out.getString("tag")),"fallbackTag",out.getString("tag"))));
+  JSONObject balancedNode=Profiles.parse(balanced.toString()).getJSONObject(0),balance=balancedNode.getJSONObject("profile").getJSONObject("routing").getJSONArray("balancers").getJSONObject(0);
+  require(balance.getString("fallbackTag").equals(balancedNode.getString("tag"))&&balance.getJSONArray("selector").toString().contains(balancedNode.getString("tag")),"provider balancers retain primary after tag remap");
   prefs=obj("rules",obj("enabled",false));
   JSONObject rendered=config(new JSONObject(restored.toString()),false);
   JSONArray handlers=rendered.getJSONArray("outbounds");
