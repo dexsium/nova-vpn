@@ -118,6 +118,12 @@ jobs:
         run: bash android/core.sh
         env:
           NOVA_ANDROID_TARGET: android/amd64
+      - name: Cache emulator engine before acceptance checks
+        if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: android/build/core.aar
+          key: ${{ steps.core.outputs.cache-primary-key }}
       - name: Assemble emulator app
         run: |
           (cd android/build; unzip -qo core.aar classes.jar 'jni/*')
@@ -138,13 +144,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2 -no-snapshot -no-metrics
-          script: |
-            set +e
-            bash android/vpn-run.sh
-            network=$?
-            bash android/ui-run.sh
-            ui=$?
-            test "$network" -eq 0 -a "$ui" -eq 0
+          script: bash android/acceptance.sh
       - uses: actions/upload-artifact@v6
         if: always()
         with:

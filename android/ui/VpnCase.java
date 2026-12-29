@@ -56,8 +56,12 @@ public final class VpnCase extends Instrumentation {
                 JSONObject diagnostic=new JSONObject(txt(Vpn.tunnel.fixtureCheck(node.getString("tag"),java.util.Base64.getDecoder().decode(args.getString("cert")))));
                 // This JSON has classified stages/codes, never addresses or credentials.
                 diagnostic.remove("Tag");
-                if(!"ok".equals(diagnostic.optString("Stage")))put(diagnostic,"FixtureError",Vpn.tunnel.fixtureDebug(node.getString("tag"),java.util.Base64.getDecoder().decode(args.getString("cert"))));
                 String livePing=Net.ping(node);
+                if(!"ok".equals(diagnostic.optString("Stage"))||!beforePing.endsWith(" мс")||!livePing.endsWith(" мс")){
+                    String debug="";
+                    for(int i=0;i<20;i++){debug=Vpn.tunnel.fixtureDebug(node.getString("tag"),java.util.Base64.getDecoder().decode(args.getString("cert")));if(debug.contains("fixture-only HTTP error"))break;}
+                    put(diagnostic,"FixtureError",debug);
+                }
                 result.putString("diagnostic",diagnostic.toString());
                 String probe;
                 try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(
