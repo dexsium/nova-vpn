@@ -56,7 +56,7 @@ jobs:
         id: core
         with:
           path: android/build/core.aar
-          key: android-arm64-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go','android/test_bridge.go') }}
+          key: android-arm64-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go') }}
       - name: Bind Nova engine
         if: steps.core.outputs.cache-hit != 'true'
         run: bash android/core.sh
@@ -138,7 +138,13 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2 -no-snapshot -no-metrics
-          script: bash android/vpn-run.sh && bash android/ui-run.sh
+          script: |
+            set +e
+            bash android/vpn-run.sh
+            network=$?
+            bash android/ui-run.sh
+            ui=$?
+            test "$network" -eq 0 -a "$ui" -eq 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:

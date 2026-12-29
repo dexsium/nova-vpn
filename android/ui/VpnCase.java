@@ -47,7 +47,7 @@ public final class VpnCase extends Instrumentation {
                 put(prefs,"selected",node.getString("id"));
                 JSONObject rules=prefs.getJSONObject("rules");put(rules,"enabled",false);Data.save();
                 put(prefs,"ping",obj("Method","GET","Mode","Default","URL","http://10.0.2.2:18090/nova","Timeout",7,"DisableMux",true));
-                String beforePing=Net.ping(node);check(beforePing.endsWith(" мс"),"imported profile GET ping before VPN: "+beforePing);
+                String beforePing=Net.ping(node);
                 check(android.net.VpnService.prepare(c)==null,"VPN permission granted by emulator");
                 c.startForegroundService(new Intent(c,Vpn.class).setAction("start"));
                 long end=SystemClock.elapsedRealtime()+20000;
@@ -65,7 +65,7 @@ public final class VpnCase extends Instrumentation {
                 probe+=" STATE="+Vpn.state+" UP="+Vpn.up+" DOWN="+Vpn.down+" ERROR="+Vpn.error+" ROUTES="+(Vpn.tunnel==null?"none":txt(Vpn.tunnel.routeJournal(0)));
                 result.putString("stream","NOVA_VPN_READY "+transport+" "+diagnostic.toString()+"\n"+probe);
                 check(probe.contains("NOVA_TUN_DATA_PASS"),"separate-UID packet probe failed; control="+diagnostic.toString()+"; probe="+probe);
-                check(livePing.endsWith(" мс")&&"ok".equals(diagnostic.optString("Stage")),"selected live GET ping: "+livePing+" control="+diagnostic);
+                check(beforePing.endsWith(" мс")&&livePing.endsWith(" мс")&&"ok".equals(diagnostic.optString("Stage")),"GET ping before="+beforePing+", live="+livePing+" control="+diagnostic);
                 check(Vpn.up>0&&Vpn.down>0,"packet counters increased in both directions");
                 c.startService(new Intent(c,Vpn.class).setAction("stop"));
                 end=SystemClock.elapsedRealtime()+8000;
