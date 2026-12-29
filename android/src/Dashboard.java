@@ -38,7 +38,7 @@ final class Dashboard {
   TextView version=a.text(Net.label(),11,GRAY);version.setGravity(Gravity.CENTER);a.page.addView(version,new LinearLayout.LayoutParams(-1,a.dp(18)));refresh();
  }
  void counter(LinearLayout parent,boolean sending){
-  LinearLayout col=a.vertical();col.setGravity(Gravity.CENTER_HORIZONTAL);parent.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+  FrameLayout slot=new FrameLayout(a);parent.addView(slot,new LinearLayout.LayoutParams(0,-2,1));LinearLayout col=a.vertical();slot.addView(col,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
   TextView caption=a.text((sending?"↑  ":"↓  ")+(sending?"Отправлено":"Получено"),15,WHITE);col.addView(caption);
   android.text.SpannableString arrows=new android.text.SpannableString(caption.getText());arrows.setSpan(new android.text.style.ForegroundColorSpan(sending?BLUE:MINT),0,1,0);caption.setText(arrows);
   TextView val=a.strong("0 Б",22),speed=a.text("0 Б/с",15,GRAY);LinearLayout.LayoutParams amount=new LinearLayout.LayoutParams(-2,-2);amount.topMargin=a.dp(7);amount.bottomMargin=a.dp(4);col.addView(val,amount);col.addView(speed);

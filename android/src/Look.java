@@ -55,13 +55,19 @@ final class Look {
  static LinearLayout row(MainActivity a,LinearLayout parent,String name,String icon,String detail,Runnable action){
   LinearLayout r=new LinearLayout(a);r.setGravity(Gravity.CENTER_VERTICAL);r.setMinimumHeight(a.dp(48));
   if(icon!=null){
-   Art im=new Art(a,icon,LILAC);r.addView(im,new LinearLayout.LayoutParams(a.dp(25),a.dp(25)));
-   View line=new View(a);line.setBackgroundColor(RULE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(1,a.dp(29));lp.setMargins(a.dp(14),0,a.dp(14),0);r.addView(line,lp);
+   Art im=new Art(a,icon,name.equals("Выйти из аккаунта")?0xffff7064:a.tab==4?0xff8aabff:LILAC);r.addView(im,new LinearLayout.LayoutParams(a.dp(25),a.dp(25)));
+   View line=new View(a);boolean separator=a.screen.equals("profile-settings");line.setBackgroundColor(separator?RULE:0x00000000);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(separator?1:a.dp(16),a.dp(29));if(separator)lp.setMargins(a.dp(14),0,a.dp(14),0);r.addView(line,lp);
   }
-  TextView t=label(a,name,15,WHITE);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
-  if(detail!=null){TextView val=label(a,detail,14,SECONDARY);val.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);r.addView(val);}
+  TextView t=label(a,name,a.screen.equals("ping")||a.tab!=4?17:15,name.equals("Выйти из аккаунта")?0xffff7064:WHITE);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+  if(detail!=null){TextView val=label(a,detail,a.screen.equals("ping")?17:14,a.screen.equals("ping")?BLUE:SECONDARY);val.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);r.addView(val);}
   if(action!=null){TextView arrow=label(a,"›",24,LILAC);arrow.setPadding(a.dp(10),0,0,0);r.addView(arrow);r.setOnClickListener(v->action.run());r.setFocusable(true);}
   parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;
+ }
+ static void method(MainActivity a,LinearLayout parent,String name,String icon,Runnable action){
+  LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(a.dp(44));row.setPadding(0,a.dp(7),0,a.dp(7));Art glyph=new Art(a,icon,BLUE);row.addView(glyph,new LinearLayout.LayoutParams(a.dp(26),a.dp(23)));TextView title=a.text(name,15,WHITE);LinearLayout.LayoutParams text=new LinearLayout.LayoutParams(0,-2,1);text.leftMargin=a.dp(17);row.addView(title,text);row.addView(a.text("›",21,0xad9ca6c2));row.setOnClickListener(v->action.run());parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+ }
+ static Drawable inline(MainActivity a,String name,int color,int size){
+  return new Drawable(){final Art art=new Art(a,name,color);public int getIntrinsicWidth(){return a.dp(size);}public int getIntrinsicHeight(){return a.dp(size);}public void draw(Canvas c){Rect b=getBounds();c.save();c.translate(b.left,b.top);art.layout(0,0,b.width(),b.height());art.draw(c);c.restore();}public void setAlpha(int alpha){}public void setColorFilter(ColorFilter f){}public int getOpacity(){return PixelFormat.TRANSLUCENT;}};
  }
  static final class Border extends android.graphics.drawable.Drawable {
   final Paint p=new Paint(3);final Path path=new Path(),segment=new Path();final PathMeasure measure=new PathMeasure();

@@ -8,7 +8,7 @@ import static io.github.dexsium.novavpn.Data.*;
 final class Art extends View {
  static final int MINT=Visuals.MINT,BLUE=Visuals.VIOLET,WHITE=0xffffffff,GRAY=Visuals.MUTED;
  final Paint p=new Paint(3); final String name; int color,scene; static String[] atlas;
- Art(Context c,String name,int color){super(c);this.name=name;this.color=color;if(atlas==null)try{atlas=txt(read(c.getAssets().open("atlas.txt"),32768)).split("\n");}catch(Exception e){atlas=new String[0];}}
+ Art(Context c,String name,int color){super(c);this.name=name;this.color=color;if(name.equals("orb"))setLayerType(View.LAYER_TYPE_SOFTWARE,null);if(atlas==null)try{atlas=txt(read(c.getAssets().open("atlas.txt"),32768)).split("\n");}catch(Exception e){atlas=new String[0];}}
  protected void onDraw(Canvas c){
   float w=getWidth(),h=getHeight();p.setStyle(Paint.Style.FILL);p.setShader(null);
   Visuals.init(atlas);float density=getResources().getDisplayMetrics().density;

@@ -43,6 +43,11 @@ public final class Smoke extends Instrumentation{
     check(Color.green(color)>220&&Color.blue(color)>180&&Color.red(color)>70&&Color.red(color)<180,"selected mint stripe touches top, fill and bottom");
    }
   }
+  if(name.equals("08-vpn-off")){
+   Rect bounds=new Rect();ui(()->a.dashboard.orb.getGlobalVisibleRect(bounds));float w=bounds.width(),h=bounds.height(),diameter=Math.min(w*.49f,h*.84f),top=Math.min(w*.16f,Math.max(0,h-diameter)),mapH=Math.min(h,w*.46f),stackH=Math.max(mapH,diameter+top);
+   int color=image.getPixel(bounds.centerX(),Math.round(bounds.top+(h-stackH)/2+top+diameter*.5f-diameter*.09f));
+   check(Color.blue(color)>180&&Color.green(color)>150,"power glyph remains visible over the gradient and glow");
+  }
   File folder=new File(getTargetContext().getExternalFilesDir(null),"smoke");folder.mkdirs();
   try(FileOutputStream out=new FileOutputStream(new File(folder,name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
  }

@@ -186,21 +186,21 @@ public final class MainActivity extends Activity {
   }).show();
  }
  void add(){
-  Dialog dialog=new Dialog(this);ScrollView sc=new ScrollView(this);LinearLayout content=vertical();content.setPadding(dp(16),dp(10),dp(16),dp(30));content.setBackground(Look.panel(dp(23)));sc.addView(content);
-  View grip=new View(this);grip.setBackground(bg(0xff535f8b,0,4));LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(dp(34),dp(5));gp.gravity=Gravity.CENTER;gp.bottomMargin=dp(18);content.addView(grip,gp);
-  LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.addView(strong("Новая подписка",25),new LinearLayout.LayoutParams(0,dp(54),1));header.addView(flat("Закрыть",()->dialog.dismiss()));content.addView(header);gap(content,16);
-  content.addView(text("ССЫЛКА ПОДПИСКИ ИЛИ УЗЛА",12,GRAY));gap(content,10);
-  LinearLayout field=new LinearLayout(this);field.setGravity(Gravity.CENTER_VERTICAL);field.setBackground(Look.panel(dp(10)));field.setPadding(dp(12),0,dp(10),0);
-  Art link=new Art(this,"link",BLUE);field.addView(link,new LinearLayout.LayoutParams(dp(22),dp(22)));
-  EditText input=new EditText(this);input.setSingleLine();input.setTextColor(WHITE);input.setTextSize(14);input.setHint("https://… или olcrtc://…");input.setHintTextColor(GRAY);input.setBackgroundColor(Color.TRANSPARENT);input.setPadding(dp(12),dp(13),dp(4),dp(13));field.addView(input,new LinearLayout.LayoutParams(0,dp(48),1));
+  Dialog dialog=new Dialog(this);ScrollView sc=new ScrollView(this);LinearLayout content=vertical();content.setPadding(dp(16),dp(11),dp(16),dp(28));content.setBackground(new Visuals.Sheet(this));sc.addView(content);sc.setFillViewport(true);sc.setVerticalScrollBarEnabled(false);
+  View grip=new View(this);grip.setBackground(bg(0xff404d73,0,4));LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(dp(36),dp(5.5f));gp.gravity=Gravity.CENTER;gp.bottomMargin=dp(8);content.addView(grip,gp);
+  LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.addView(strong("Новая подписка",26),new LinearLayout.LayoutParams(0,dp(54),1));header.addView(flat("Закрыть",()->dialog.dismiss()));content.addView(header);gap(content,21);
+  content.addView(text("ССЫЛКА ПОДПИСКИ, УЗЛА ИЛИ XRAY JSON",13,GRAY));gap(content,10);
+  LinearLayout field=new LinearLayout(this);field.setGravity(Gravity.CENTER_VERTICAL);field.setBackground(bg(0x0effffff,0x6b9ca6c2,10));field.setPadding(0,0,dp(7),0);
+  Art link=new Art(this,"link",BLUE);link.setPadding(dp(11),dp(9),dp(11),dp(9));field.addView(link,new LinearLayout.LayoutParams(dp(45),dp(44)));View separator=new View(this);separator.setBackgroundColor(0x479ca6c2);field.addView(separator,new LinearLayout.LayoutParams(Math.max(1,dp(.7f)),dp(22)));
+  EditText input=new EditText(this);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setMinLines(1);input.setMaxLines(5);input.setTextColor(WHITE);input.setTextSize(15);input.setHint("https://… или olcrtc://…");input.setHintTextColor(0x69ffffff);input.setBackgroundColor(Color.TRANSPARENT);input.setPadding(dp(11),dp(10),dp(4),dp(10));input.setMinHeight(dp(45));field.addView(input,new LinearLayout.LayoutParams(0,-2,1));
   TextView paste=flat("Вставить",()->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cb.hasPrimaryClip())input.setText(cb.getPrimaryClip().getItemAt(0).coerceToText(this));});paste.setTextSize(13);paste.setPadding(dp(5),0,0,0);field.addView(paste);content.addView(field);
   gap(content,18);TextView submit=primary("Добавить подписку",()->{dialog.dismiss();importInput(input.getText().toString(),null);});submit.setAlpha(.45f);submit.setEnabled(false);content.addView(submit);
-  input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int af){}public void onTextChanged(CharSequence s,int st,int before,int count){boolean valid=s.toString().trim().contains("://");submit.setEnabled(valid);submit.setAlpha(valid?1:.45f);}public void afterTextChanged(Editable e){}});
-  gap(content,18);content.addView(text("♧   Ссылка может содержать ключ доступа. Не показывайте её посторонним.",12,Look.SECONDARY));gap(content,27);
-  content.addView(text("ДРУГИЕ СПОСОБЫ",12,GRAY));gap(content,10);LinearLayout options=card(content);options.setPadding(dp(16),0,dp(16),0);
-  Look.row(this,options,"Подключение olcRTC","camera",null,()->{input.setHint("olcrtc://…");input.requestFocus();});Look.line(options,0);
-  Look.row(this,options,"Открыть файл","file",null,()->{dialog.dismiss();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),20);});Look.line(options,0);
-  Look.row(this,options,"Сканировать QR","qr",null,()->{dialog.dismiss();startActivityForResult(new Intent(this,Scanner.class),21);});
+  input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int af){}public void onTextChanged(CharSequence s,int st,int before,int count){boolean valid=!s.toString().trim().isEmpty();submit.setEnabled(valid);submit.setAlpha(valid?1:.45f);}public void afterTextChanged(Editable e){}});
+  gap(content,18);LinearLayout privacy=new LinearLayout(this);privacy.setGravity(Gravity.TOP);Art lock=new Art(this,"lock",GRAY);LinearLayout.LayoutParams lockLayout=new LinearLayout.LayoutParams(dp(16),dp(20));lockLayout.rightMargin=dp(16);privacy.addView(lock,lockLayout);privacy.addView(text("Ссылка может содержать ключ доступа. Не показывайте её посторонним.",13,0xd1ffffff),new LinearLayout.LayoutParams(0,-2,1));content.addView(privacy);gap(content,30);
+  content.addView(text("ДРУГИЕ СПОСОБЫ",13,GRAY));gap(content,9);LinearLayout options=card(content);options.setBackground(bg(0xe01f2940,0x739ca6c2,10));options.setPadding(dp(16),0,dp(16),0);
+  Look.method(this,options,"Подключение olcRTC","camera",()->{input.setHint("olcrtc://…");input.requestFocus();});Look.line(options,0);
+  Look.method(this,options,"Открыть файл","file",()->{dialog.dismiss();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),20);});Look.line(options,0);
+  Look.method(this,options,"Сканировать QR","qr",()->{dialog.dismiss();startActivityForResult(new Intent(this,Scanner.class),21);});
   dialog.setContentView(sc);Window w=dialog.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);w.setDimAmount(.5f);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
   dialog.show();if(w!=null)w.setLayout(-1,(int)(getResources().getDisplayMetrics().heightPixels*.91));
  }

@@ -21,7 +21,7 @@ final class SettingsScreen{
   a.screen="profile-settings";a.base(true);a.page.setPadding(a.dp(18),a.dp(10),a.dp(18),a.dp(22));a.heading("Настройки",true);section("VPN");
   LinearLayout p=panel();LinearLayout automatic=Look.row(a,p,"Автоподключение","power",null,null);
   Switch auto=new Look.Toggle(a);auto.setChecked(prefs.optBoolean("autoConnect"));automatic.addView(auto);auto.setOnCheckedChangeListener((b,on)->set("autoConnect",on));
-  TextView info=a.text("При открытии Nova VPN",12,GRAY);info.setPadding(a.dp(55),0,0,a.dp(11));p.addView(info);
+  TextView automaticTitle=(TextView)automatic.getChildAt(2);automatic.removeView(automaticTitle);LinearLayout automaticLabel=a.vertical();automaticLabel.addView(automaticTitle);TextView info=a.text("При открытии Nova VPN",12,GRAY);LinearLayout.LayoutParams hint=new LinearLayout.LayoutParams(-1,-2);hint.topMargin=a.dp(4);automaticLabel.addView(info,hint);automatic.addView(automaticLabel,2,new LinearLayout.LayoutParams(0,-2,1));automatic.setMinimumHeight(a.dp(59));
   a.gap(a.page,8);LinearLayout n=panel();
   Look.row(a,n,"Уведомления","bell",null,()->{Intent i=new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName());a.startActivity(i);});
   Look.line(n,0);Look.row(a,n,"Ответы поддержки",null,Cabinet.authorized()?"Push не подключён":"Откройте профиль",null);

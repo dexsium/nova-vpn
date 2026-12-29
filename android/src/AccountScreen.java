@@ -36,8 +36,9 @@ final class AccountScreen {
    a.gap(c,8);c.addView(a.flat("Проверить вход",()->{Cabinet.nextPoll=0;Cabinet.poll();}));
    c.addView(a.flat("Отменить вход",()->{Cabinet.cancel();draw();}));
   }else{a.gap(c,5);c.addView(a.flat("⌁  Своя подписка",()->a.show(1)));}
-  TextView lock=a.text("Сеанс хранится в защищённом хранилище Android. Никому не передавайте ссылку для входа.",12,Look.SECONDARY);lock.setPadding(a.dp(16),0,a.dp(16),a.dp(20));a.page.addView(lock);
-  LinearLayout settings=a.card(a.page);settings.setPadding(a.dp(15),0,a.dp(15),0);Look.row(a,settings,"Настройки","gear",null,()->a.profileSettings());
+  login.setCompoundDrawablesWithIntrinsicBounds(Look.inline(a,"telegram",WHITE,18),null,null,null);login.setCompoundDrawablePadding(a.dp(9));
+  LinearLayout privacy=new LinearLayout(a);privacy.setPadding(a.dp(16),a.dp(2),a.dp(16),a.dp(24));Art lockIcon=new Art(a,"lock",Look.SECONDARY);LinearLayout.LayoutParams lockLayout=new LinearLayout.LayoutParams(a.dp(20),a.dp(22));lockLayout.rightMargin=a.dp(12);privacy.addView(lockIcon,lockLayout);TextView lock=a.text("Сеанс хранится в защищённом хранилище Android. Никому не передавайте ссылку для входа.",13,Look.SECONDARY);privacy.addView(lock,new LinearLayout.LayoutParams(0,-2,1));a.page.addView(privacy);
+  LinearLayout settings=a.card(a.page);settings.setBackground(Look.glass(a,14,false));settings.setPadding(a.dp(18),0,a.dp(18),0);Look.method(a,settings,"Настройки","gear",()->a.profileSettings());
  }
  void locked(){
   LinearLayout box=a.card(a.page);box.addView(a.strong("Профиль защищён",22));a.gap(box,10);
@@ -62,8 +63,8 @@ final class AccountScreen {
   String full=displayName(user);
   TextView avatar=a.strong(full.substring(0,full.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),23);avatar.setTextColor(0xff9fbdff);avatar.setGravity(Gravity.CENTER);avatar.setBackground(a.bg(0xff243658,0x446d8ebc,13));identity.addView(avatar,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));
   LinearLayout title=a.vertical();title.setPadding(a.dp(13),0,0,0);title.addView(a.strong(full,20));if(!str(user,"username").isEmpty())title.addView(a.text("@"+str(user,"username"),13,GRAY));identity.addView(title);a.page.addView(identity);
-  LinearLayout balance=a.card(a.page);balance.setPadding(a.dp(18),a.dp(22),a.dp(18),a.dp(17));balance.addView(a.text("Баланс",13,GRAY));
-  LinearLayout money=new LinearLayout(a);money.setGravity(Gravity.CENTER_VERTICAL);money.addView(a.strong(money(user.optLong("balance_kopeks")),29),new LinearLayout.LayoutParams(0,-2,1));money.addView(a.button("Пополнить",()->a.web(Net.home)));balance.addView(money);
+  LinearLayout balance=a.card(a.page);balance.setMinimumHeight(a.dp(120));balance.setPadding(a.dp(18),a.dp(22),a.dp(18),a.dp(17));balance.setBackground(new Visuals.Waves(a));balance.setGravity(Gravity.BOTTOM);balance.addView(a.text("Баланс",15,WHITE));a.gap(balance,5);
+  LinearLayout money=new LinearLayout(a);money.setGravity(Gravity.BOTTOM);money.addView(a.strong(money(user.optLong("balance_kopeks")),34),new LinearLayout.LayoutParams(0,-2,1));TextView topUp=a.button("+  Пополнить",()->a.web(Net.home));topUp.setTextSize(13);topUp.setTextColor(Visuals.PROFILE);topUp.setPadding(a.dp(13),0,a.dp(13),0);android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xffa3bdff,0xff8aabff});pill.setCornerRadius(a.dp(40));topUp.setBackground(pill);LinearLayout.LayoutParams pillLayout=new LinearLayout.LayoutParams(-2,a.dp(34));pillLayout.bottomMargin=a.dp(4);money.addView(topUp,pillLayout);balance.addView(money);
   for(JSONObject plan:items(Cabinet.plans))membership(plan);
   if(!Cabinet.note.isEmpty())a.page.addView(a.text(Cabinet.note,12,0xffffbf78));
   section("Аккаунт");LinearLayout actions=plain();
