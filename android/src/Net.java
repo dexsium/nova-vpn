@@ -25,13 +25,15 @@ final class Net {
         home=meta.getString("home");directory=meta.getString("directory");
         android.content.pm.PackageInfo f=c.getPackageManager().getPackageInfo(c.getPackageName(),0);
         version=f.versionName;build=f.getLongVersionCode();
-        application=c.getApplicationContext();
+        application=c.getApplicationContext();Cabinet.restore();
     }
     static String label(){return version+String.format(Locale.ROOT," · b%03d",build);}
     static HttpsURLConnection open(String path)throws Exception{
         URL u=new URL(path);
         if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||u.getHost().isEmpty())throw new IOException();
-        HttpsURLConnection c=(HttpsURLConnection)u.openConnection();
+        Tunnel live=Vpn.tunnel;
+        int port=Vpn.state==Vpn.ON&&live!=null&&live.telegramService(u.getHost().toLowerCase(Locale.ROOT))?(int)live.telegramProxyPort():0;
+        HttpsURLConnection c=(HttpsURLConnection)(port>0?u.openConnection(new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",port))):u.openConnection());
         c.setConnectTimeout(12000);c.setReadTimeout(18000);
         c.setInstanceFollowRedirects(false);c.setUseCaches(false);
         c.setRequestProperty("User-Agent","NovaVPN/"+version+" (Android)");
@@ -40,18 +42,22 @@ final class Net {
     static JSONObject telegram()throws Exception{
         HttpsURLConnection c=open(directory);
         try{
-            JSONObject v=new JSONObject(txt(read(c.getInputStream(),4096))).getJSONObject("v2");
+            JSONObject document=new JSONObject(txt(read(c.getInputStream(),4096)));boolean v3=document.has("v3");JSONObject v=document.getJSONObject(v3?"v3":"v2");
             byte[] data=Base64.getDecoder().decode(v.getString("payload"));
             if(!Engine.verifyDirectory(data,Base64.getDecoder().decode(v.getString("signature"))))throw new IOException();
             JSONObject r=new JSONObject(txt(data));long rev=r.getLong("revision");String endpoint=r.getString("endpoint");
-            if(rev<1||!"nova-telegram-v2".equals(r.getString("service"))||!r.getString("title").equals("Доступ к Telegram")||
+            if(rev<1||!(v3?"nova-telegram-v3":"nova-telegram-v2").equals(r.getString("service"))||!r.getString("title").equals("Доступ к Telegram")||
                 !"Europe/Moscow".equals(r.getString("timezone"))||50000000!=r.getLong("limit")||
                 !endpoint.matches("[a-zA-Z0-9.-]{1,253}\\|[a-zA-Z0-9.-]{1,253}"))throw new IOException();
+            JSONArray services=r.optJSONArray("services");if(services==null)services=new JSONArray();
+            if(!v3&&services.length()>0||services.length()>12)throw new IOException();
+            Set<String> seen=new HashSet<>();for(int i=0;i<services.length();i++){String h=services.getString(i);if(h.length()>200||!h.matches("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")||!h.matches(".*[a-z]$")||!seen.add(h))throw new IOException();}
             JSONObject old=prefs.optJSONObject("telegram");
+            if(old!=null&&old.optInt("schema",2)> (v3?3:2))throw new IOException();
             if(old!=null&&rev<=old.optLong("revision"))return old;
             String tag="nova-"+id();
-            return obj("id","telegram","kind","Telegram","name","Доступ к Telegram","net","CDN","tag",tag,"revision",rev,
-                "profile",obj("telegram",obj("tag",tag,"seed",prefs.getString("seed"),"endpoint",endpoint)));
+            return obj("id","telegram","kind","Telegram","name","Доступ к Telegram","net","CDN","tag",tag,"revision",rev,"schema",v3?3:2,
+                "profile",obj("telegram",obj("tag",tag,"seed",prefs.getString("seed"),"endpoint",endpoint,"services",services)));
         }finally{c.disconnect();}
     }
     static JSONObject fetch(String input)throws Exception{
@@ -165,11 +171,11 @@ final class Net {
             task.temporary=t;
             try{if(task.cancelled)return "Отменено";response=t.serverPing(task.requestId,bytes(req));}finally{t.stop();}
         }else response=task.run.measure(bytes(req),bytes(config(n,true)));
-        JSONObject out=new JSONObject(txt(response));String code=out.optString("Code");
-        if("ok".equals(code))return Math.max(1,out.optLong("Milliseconds"))+" мс";
-        log("Пинг · "+n.optString("kind")+" · "+code);
-        return "timeout".equals(code)?"Таймаут":"Ошибка";
+        JSONObject out=new JSONObject(txt(response));
+        if(!"ok".equals(out.optString("Code")))log("Пинг · "+n.optString("kind")+" · "+out.optString("Code"));
+        return PingResult.response(out);
     }
+
     static boolean check(Network network,String url){
         HttpsURLConnection c=null;
         try{

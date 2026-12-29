@@ -246,7 +246,7 @@ struct SourcePrompt:Identifiable {
     var canPing:Bool { idle || status == .connected }
     var route:String {
         if idle { return "Nova VPN отключён" }
-        return current?.1.isTelegram == true ? "VPN включён · только сети Telegram" : "VPN включён · маршрут неизвестен"
+        return current?.1.isTelegram == true ? "VPN включён · Telegram, профиль и оплата" : "VPN включён · маршрут неизвестен"
     }
     private struct PingSource {
         let node: Endpoint
@@ -381,7 +381,7 @@ struct SourcePrompt:Identifiable {
                 if internetStatus == .unconfirmed {return "Telegram · сервер не ответил"}
                 guard let used = telegramUsed else {return "Telegram · проверяем лимит…"}
                 if used >= TelegramQuota.limit {return "Лимит исчерпан до 00:00 МСК"}
-                return "Только Telegram · осталось " + TelegramQuota.remaining(used)
+                return "Telegram и профиль · осталось " + TelegramQuota.remaining(used)
             }
             let tunnelName = activeRTC == nil ? "Туннель запущен" : "olcRTC"
             return tunnelName + " · " + internetStatus.title

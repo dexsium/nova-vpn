@@ -5,6 +5,16 @@ public class Checks {
  static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
  public static void main(String[] args)throws Exception{
   String uri="vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&sni=front.example.org&type=xhttp&path=%2Fstream&mode=packet-up&extra=%7B%22uplinkHTTPMethod%22%3A%22GET%22%2C%22uplinkDataPlacement%22%3A%22header%22%7D#Test";
+  require(PingResult.failure(new java.net.SocketTimeoutException(),false).equals("Таймаут"),"socket timeout keeps its actual meaning");
+  require(PingResult.failure(new java.net.UnknownHostException(),false).equals("Ошибка DNS"),"DNS failure is not mislabeled as a timeout");
+  require(PingResult.response(obj("Code","timeout")).equals("Таймаут")&&PingResult.response(obj("Code","refused")).equals("Отклонено"),"native ping codes are distinguished");
+  JSONObject route=obj("id",1,"flow",7,"time",1000,"version",3,"enabled",true,"host","site.example","address","203.0.113.8","port",443,"link","cellular","transport","TCP","request","TLS","route","direct","reason","default","stage","read","failed",true,"replySeen",false,"detail","timeout","secret","must-not-be-exported");
+  JSONObject dns=copy(route);put(dns,"transport","DNS/UDP");put(dns,"detail","nxdomain");put(dns,"host","courier.push.apple.com");put(dns,"service","courier");
+  JSONObject status=obj("events",new JSONArray().put(route).put(dns));
+  require(RouteReport.visible(status,2).size()==1&&RouteReport.visible(status,1).size()==2,"routing filters use actual event metadata");
+  String routingText=RouteReport.report(RouteReport.visible(status,0),"test context");
+  require(routingText.contains("site.example")&&routingText.contains("203.0.113.8")&&routingText.contains("№7")&&routingText.contains("NXDOMAIN")&&!routingText.contains("must-not-be-exported"),"routing export contains visible names, IP, request identity and classified failures only");
+  require(RouteReport.service(dns).contains("только запрос DNS")&&RouteReport.result(route).contains("Данные ответа пока не получены"),"DNS does not establish push delivery or a received answer");
   JSONObject n=Profiles.parse(uri).getJSONObject(0);
   require("https://example.org/sub/abcdefgh/json".equals(SourceFormat.jsonURL("https://example.org/sub/abcdefgh"))&&"https://example.org/abcdefgh/json".equals(SourceFormat.jsonURL("https://example.org/abcdefgh/")),"explicit JSON negotiation is provider-independent");
   require(SourceFormat.jsonURL("https://example.org/sub/abcdefgh/json")==null&&SourceFormat.jsonURL("https://example.org/api/subscribe?token=dummy")==null&&SourceFormat.jsonURL("http://example.org/abcdefgh")==null,"format negotiation never changes arbitrary API routes, query tokens or origin security");

@@ -43,6 +43,8 @@ type Tunnel struct {
 	core         *core.Instance
 	nova         *novalink.Client
 	telegram     *telegram.Client
+	serviceProxy *telegram.Proxy
+	services     telegram.Services
 	tag          string
 	profile      profileRouting
 	link         *channel.Endpoint
@@ -71,10 +73,12 @@ func Start(config []byte) (*Tunnel, error) {
 	var nova *novalink.Client
 	var profile novalink.Config
 	var free *telegram.Client
+	var services telegram.Services
 	if envelope.Telegram != nil {
 		var fields map[string]json.RawMessage
 		var cfg struct {
 			Endpoint string
+			Services telegram.Services
 			Seed     []byte
 			Tag      string
 		}
@@ -83,6 +87,11 @@ func Start(config []byte) (*Tunnel, error) {
 			return nil, errors.New("invalid Telegram profile")
 		}
 		var err error
+		if !cfg.Services.Valid() {
+			cancel()
+			return nil, errors.New("invalid service policy")
+		}
+		services = cfg.Services
 		free, err = telegram.NewClient(cfg.Endpoint, cfg.Seed)
 		if err != nil {
 			cancel()
@@ -120,6 +129,21 @@ func Start(config []byte) (*Tunnel, error) {
 		t.profile = profileRouting{primary: envelope.Outbounds[0].Tag, rules: envelope.Routing != nil, dns: envelope.DNS != nil}
 	}
 	t.telegram = free
+	t.services = services
+	if free != nil && len(services) > 0 {
+		var err error
+		t.serviceProxy, err = telegram.StartProxy(ctx, services, func(ctx context.Context, network, address string) (net.Conn, error) {
+			host, _, e := net.SplitHostPort(address)
+			if e != nil {
+				return nil, e
+			}
+			return free.DialHTTPS(ctx, host)
+		}, (&net.Dialer{}).DialContext)
+		if err != nil {
+			t.Stop()
+			return nil, err
+		}
+	}
 	if s.CreateNIC(1, link) != nil || s.SetSpoofing(1, true) != nil || s.SetPromiscuousMode(1, true) != nil {
 		t.Stop()
 		return nil, errors.New("network setup failed")
@@ -344,6 +368,9 @@ func (t *Tunnel) Read() []byte {
 func (t *Tunnel) Stop() {
 	t.once.Do(func() {
 		t.cancel()
+		if t.serviceProxy != nil {
+			t.serviceProxy.Close()
+		}
 		t.stack.Close()
 		t.link.Close()
 		if t.nova != nil {

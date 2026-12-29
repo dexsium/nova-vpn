@@ -7,6 +7,10 @@ import java.io.*;
 import static io.github.dexsium.novavpn.Data.*;
 final class Cabinet {
  static final ExecutorService queue=Executors.newSingleThreadExecutor();
+ static final ExecutorService imports=Executors.newSingleThreadExecutor();
+ static final Object refreshLock=new Object();
+ static volatile boolean syncing;
+ static volatile long lastProfileAttempt;
  static volatile JSONObject user;
  static volatile JSONArray plans=new JSONArray();
  static volatile boolean busy,polling;
@@ -17,6 +21,12 @@ final class Cabinet {
  static volatile Changed changed;
  static void signal(){Changed c=changed;if(c!=null)c.run();}
  static boolean authorized(){JSONObject s=prefs.optJSONObject("session");return s!=null&&!s.optString("access_token").isEmpty();}
+ static void restore(){
+  if(!authorized()||user!=null)return;
+  JSONObject cache=prefs.optJSONObject("accountCache");
+  if(cache!=null&&cache.optJSONObject("user")!=null){user=copy(cache.optJSONObject("user"));JSONArray saved=cache.optJSONArray("plans");if(saved!=null)plans=saved;}
+ }
+ static void cache(){synchronized(Data.class){if(user!=null&&authorized()){put(prefs,"accountCache",obj("user",user,"plans",plans));save();}}}
  static boolean pending(){return prefs.optJSONObject("login")!=null;}
  static final class Reply{
   final int code;final JSONObject data;
@@ -51,10 +61,21 @@ final class Cabinet {
   Reply r=request(path,verb,body,s.getString("access_token"));
   if(gen!=generation)throw new IOException("cancelled");
   if(r.code==401){
-   Reply fresh=request("auth/refresh","POST",obj("refresh_token",s.getString("refresh_token")),null);
-   if(gen!=generation)throw new IOException("cancelled");
-   if(fresh.code!=200){note="Сеанс истёк. Войдите в профиль ещё раз.";prefs.remove("session");save();throw new IOException("auth");}
-   s=session(fresh.data);r=request(path,verb,body,s.getString("access_token"));
+   synchronized(refreshLock){
+    if(gen!=generation||!authorized())throw new IOException("cancelled");
+    JSONObject latest=prefs.optJSONObject("session");
+    if(latest!=null&&!latest.optString("access_token").equals(s.optString("access_token")))s=latest;
+    else{
+     Reply fresh=request("auth/refresh","POST",obj("refresh_token",s.getString("refresh_token")),null);
+     if(gen!=generation)throw new IOException("cancelled");
+     if(fresh.code!=200){
+      if(fresh.code==400||fresh.code==401||fresh.code==403||fresh.code==410){note="Сеанс истёк. Войдите в профиль ещё раз.";prefs.remove("session");save();}
+      throw new IOException("http"+fresh.code);
+     }
+     s=session(fresh.data);
+    }
+   }
+   r=request(path,verb,body,s.getString("access_token"));
    if(gen!=generation)throw new IOException("cancelled");
   }
   if(r.code!=200&&r.code!=201)throw new IOException("http"+r.code);
@@ -86,7 +107,7 @@ final class Cabinet {
     Reply r=request("auth/deeplink/poll","POST",obj("token",token),null);
     if(gen!=generation||!pending())return;
     if(r.code==200){
-     session(r.data);prefs.remove("login");save();user=r.data.optJSONObject("user");loginStatus="";note="";
+     prefs.remove("accountCache");session(r.data);prefs.remove("login");save();user=r.data.optJSONObject("user");loginStatus="";note="";
      reloadInner(gen,true);
     }else if(r.code==202)loginStatus="Ожидаем подтверждение в Telegram…";
     else if(r.code==429){nextPoll=System.currentTimeMillis()+60000;loginStatus="Повторим проверку через минуту.";}
@@ -99,20 +120,29 @@ final class Cabinet {
  }
  static synchronized void cancel(){generation++;prefs.remove("login");save();busy=false;loginStatus="";}
  static void reload(boolean force){
-  if(!authorized()||busy)return;busy=true;note="";long gen=generation;signal();
+  if(!authorized()||busy)return;
+  long now=System.currentTimeMillis();if(!force&&now-lastProfileAttempt<30000)return;
+  lastProfileAttempt=now;busy=true;note="";long gen=generation;signal();
   queue.execute(()->{try{reloadInner(gen,force);}catch(Exception e){if(gen==generation)note="Не удалось обновить профиль. Повторите попытку.";}finally{busy=false;signal();}});
  }
  static void reloadInner(long gen,boolean force)throws Exception{
   JSONObject person=api("auth/me");
-  JSONObject memberships;
-  try{memberships=api("subscriptions");}catch(IOException e){if(!"http404".equals(e.getMessage()))throw e;memberships=api("subscription");}
   if(gen!=generation)return;
-  user=person;
-  JSONArray all=memberships.optJSONArray("subscriptions");
+  user=person;cache();signal();
+  JSONObject memberships;
+  try{
+   try{memberships=api("subscriptions");}catch(IOException e){if(!"http404".equals(e.getMessage()))throw e;memberships=api("subscription");}
+  }catch(Exception e){if(gen==generation)note="Профиль загружен. Сведения о подписках пока недоступны. Повторите обновление.";return;}
+  if(gen!=generation)return;
+  JSONArray all=memberships.optJSONArray("subscriptions");if(all==null)all=memberships.optJSONArray("_array");
   if(all==null){all=new JSONArray();JSONObject one=memberships.optJSONObject("subscription");if(one!=null)all.put(one);}
-  plans=all;
-  signal();
-  if(force||System.currentTimeMillis()-lastReload>900000){
+  plans=all;cache();signal();syncSubscriptions(gen,force,person,all);
+ }
+ static void syncSubscriptions(long gen,boolean force,JSONObject person,JSONArray all){
+  if(syncing||!(force||System.currentTimeMillis()-lastReload>900000))return;
+  syncing=true;
+  imports.execute(()->{
+   try{
    for(JSONObject plan:items(all)){
     if(gen!=generation)return;
     if(Subscriptions.hidden(person.optLong("id"),plan.optLong("id"),null))continue;
@@ -132,10 +162,11 @@ final class Cabinet {
      // Keep manually imported subscriptions when the user signs out.
      if(old==null||old.has("owner")){put(sub,"owner",person.getLong("id"));put(sub,"membership",plan.getLong("id"));}
      Net.install(sub,old);
-    }catch(Exception e){note="Профиль открыт. Не все серверы удалось обновить — повторите обновление.";}
+    }catch(Exception e){if(gen==generation)note="Профиль открыт. Не все серверы удалось обновить — повторите обновление.";}
    }
-   lastReload=System.currentTimeMillis();
-  }
+   if(gen==generation)lastReload=System.currentTimeMillis();
+   }finally{syncing=false;if(gen==generation)signal();}
+  });
  }
  static void add(JSONObject plan){
   if(!authorized()||busy||user==null)return;
@@ -156,7 +187,7 @@ final class Cabinet {
  }
  static void logout(){
   JSONObject old=prefs.optJSONObject("session");long owner=user==null?-1:user.optLong("id",-1);
-  cancel();prefs.remove("session");user=null;plans=new JSONArray();lastReload=0;note="";
+  cancel();prefs.remove("session");prefs.remove("accountCache");user=null;plans=new JSONArray();lastReload=0;lastProfileAttempt=0;note="";
   JSONArray a=prefs.optJSONArray("subs");
   for(int i=a.length()-1;i>=0;i--)if(a.optJSONObject(i).optLong("owner",-2)==owner)a.remove(i);
   save();signal();

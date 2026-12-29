@@ -6,7 +6,7 @@ extension TelegramServer {
     func configuration() throws -> Data {
         let seed = try Vault.telegramSeed()
         guard seed.count == 32 else { throw CocoaError(.fileReadCorruptFile) }
-        let profile = ["endpoint": endpoint, "seed": seed.base64EncodedString(), "tag": node.outboundTag]
+        let profile: [String:Any] = ["endpoint": endpoint, "seed": seed.base64EncodedString(), "tag": node.outboundTag, "services": services]
         return try JSONSerialization.data(withJSONObject: ["telegram": profile])
     }
 }
@@ -52,7 +52,7 @@ struct TelegramCard: View {
                         Text(used >= TelegramQuota.limit ? "Лимит исчерпан" : "Осталось " + TelegramQuota.remaining(used))
                             .font(.subheadline.weight(.medium)).monospacedDigit()
                     }
-                    Text("Через VPN идёт только трафик Telegram. Остальные подключения идут напрямую.")
+                    Text("Через VPN работают Telegram, профиль Nova и оплата Platega. Банки и остальные подключения идут напрямую.")
                         .font(.footnote).foregroundStyle(Color.novaMuted).fixedSize(horizontal: false, vertical: true)
                     Label("Лимит обновляется в 00:00 по МСК", systemImage: "clock")
                         .font(.footnote.weight(.medium)).foregroundStyle(Color.novaIce)

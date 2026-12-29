@@ -92,6 +92,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                             throw CocoaError(.fileReadCorruptFile)
                         }
                         try TelegramRoutes.apply(routes, ipv4: v4, ipv6: v6)
+                        let port = core.telegramProxyPort()
+                        if port > 0 {
+                            let proxy = NEProxySettings()
+                            proxy.httpsEnabled = true
+                            proxy.httpsServer = NEProxyServer(address: "127.0.0.1", port: port)
+                            proxy.matchDomains = core.telegramServices().split(separator: "\n").map(String.init)
+                            proxy.excludeSimpleHostnames = true
+                            settings.proxySettings = proxy
+                        }
                         self.routeLease = nil
                     }
                 } catch Vault.Failure.missingGroup {

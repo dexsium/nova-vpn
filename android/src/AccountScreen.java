@@ -52,13 +52,16 @@ final class AccountScreen {
   BiometricPrompt prompt=new BiometricPrompt.Builder(a).setTitle("Открыть профиль Nova VPN")
    .setSubtitle("Подтвердите, что это вы").setDeviceCredentialAllowed(true).build();
   prompt.authenticate(new CancellationSignal(),a.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
-   @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){a.prompting=false;a.profileUnlocked=true;if(enable)set("profileProtected",true);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(a.tab==4){if(!enable&&!a.backStack.isEmpty()&&a.currentPage!=null)a.currentPage.draw.run();else draw();if(a.topUp!=null)a.topUp.resume();}}
+   @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){a.prompting=false;a.profileUnlocked=true;if(enable)set("profileProtected",true);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(a.tab==4){if(!enable&&!a.backStack.isEmpty()&&a.currentPage!=null)a.currentPage.draw.run();else draw();if(a.screen.isEmpty())Cabinet.reload(false);if(a.topUp!=null)a.topUp.resume();}}
    @Override public void onAuthenticationError(int code,CharSequence err){a.prompting=false;if(enable)a.notice("Защита профиля",err.toString());}
   });
  }
  void account(){
   JSONObject user=Cabinet.user;
-  if(user==null){a.page.addView(a.text(Cabinet.note.isEmpty()?"Загружаем профиль…":Cabinet.note,15,GRAY));a.page.addView(a.primary("Повторить",()->Cabinet.reload(true)));if(!Cabinet.busy)Cabinet.reload(false);return;}
+  if(user==null){
+   LinearLayout box=a.card(a.page);box.addView(a.text(Cabinet.busy?"Загружаем профиль…":Cabinet.note.isEmpty()?"Не удалось загрузить профиль. Проверьте соединение и повторите попытку.":Cabinet.note,15,GRAY));
+   TextView retry=a.primary(Cabinet.busy?"Загрузка…":"Повторить",()->Cabinet.reload(true));retry.setEnabled(!Cabinet.busy);box.addView(retry);return;
+  }
   LinearLayout identity=new LinearLayout(a);identity.setGravity(Gravity.CENTER_VERTICAL);identity.setPadding(a.dp(6),a.dp(3),a.dp(6),a.dp(18));
   String full=displayName(user);
   TextView avatar=a.strong(full.substring(0,full.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),23);avatar.setTextColor(0xff9fbdff);avatar.setGravity(Gravity.CENTER);avatar.setBackground(a.bg(0xff243658,0x446d8ebc,13));identity.addView(avatar,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));

@@ -81,7 +81,7 @@ private struct EndpointBadge:View {
     }
     private var detail:String {
         guard let node else {return "Telegram бесплатно или сервер подписки"}
-        if node.isTelegram {return "Без подписки · только Telegram · 50 МБ в сутки"}
+        if node.isTelegram {return "Без подписки · Telegram и профиль · 50 МБ в сутки"}
         if node.isRTC {return (node.options["provider"]?.uppercased() ?? "RTC")+" · olcRTC"}
         if node.isNovaLink {return "Nova Link"}
         return node.kind.uppercased()+" · "+node.transport.uppercased()

@@ -1,6 +1,9 @@
 package engine
 
-import "nova.local/engine/internal/telegram"
+import (
+	"nova.local/engine/internal/telegram"
+	"strings"
+)
 
 // Never use a default IP route or a global DNS override for a limited host.
 func (t *Tunnel) TelegramRoutes() string {
@@ -25,3 +28,13 @@ func (t *Tunnel) TelegramUsed(refresh bool) int64 {
 	}
 	return int64(status.Used)
 }
+
+// Only these HTTPS names use the device-local service proxy. No default route.
+func (t *Tunnel) TelegramProxyPort() int {
+	if t.serviceProxy == nil {
+		return 0
+	}
+	return t.serviceProxy.Port()
+}
+func (t *Tunnel) TelegramServices() string         { return strings.Join(t.services, "\n") }
+func (t *Tunnel) TelegramService(host string) bool { return t.services.Allows(host) }

@@ -64,7 +64,7 @@ final class ServersScreen {
   Art icon=new Art(a,"telegram",0xffffffff);android.graphics.drawable.GradientDrawable telegram=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff32ade6,0xff007aff});telegram.setShape(android.graphics.drawable.GradientDrawable.OVAL);icon.setBackground(telegram);icon.setPadding(a.dp(9),a.dp(9),a.dp(9),a.dp(9));LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(a.dp(40),a.dp(40));il.rightMargin=a.dp(10);row.addView(icon,il);
   LinearLayout labels=a.vertical();labels.addView(a.strong("Доступ к Telegram",17));labels.addView(a.text("Без подписки · 50 МБ в сутки",13,MINT));row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
   Look.Action ping=ping(n,true);row.addView(ping,new LinearLayout.LayoutParams(a.dp(72),a.dp(30)));box.addView(row);
-  a.gap(box,10);box.addView(a.text("Через VPN идёт только трафик Telegram. Остальные подключения идут напрямую.",13,GRAY));
+  a.gap(box,10);box.addView(a.text("Через VPN работают Telegram, профиль Nova и оплата Platega. Банки и остальные подключения идут напрямую.",13,GRAY));
   a.gap(box,10);box.addView(a.text("◷  Лимит обновляется в 00:00 по МСК",13,Visuals.ICE));
   box.setOnClickListener(v->{set("selected","telegram");a.show(0);});
  }

@@ -90,6 +90,7 @@ public final class Vpn extends VpnService {
                     b.addRoute(pair[0],prefix);
                 }
                 b.allowFamily(OsConstants.AF_INET).allowFamily(OsConstants.AF_INET6);
+                int servicePort=(int)t.telegramProxyPort();if(servicePort>0)b.setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1",servicePort));
             }else{
                 if(!t.prepareRules(bytes(rules))||!t.commitRules(rules.getLong("version")))throw new IOException();
                 b.addRoute("0.0.0.0",0).addRoute("::",0).addDnsServer("198.18.0.1").addDnsServer("fd72:6e6f:7661::1");

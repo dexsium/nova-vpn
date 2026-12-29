@@ -69,7 +69,7 @@ func Authenticate(c net.Conn) (key [32]byte, target string, err error) {
 	if _, err = io.ReadFull(c, head[:]); err != nil {
 		return
 	}
-	if head[32] > 64 {
+	if head[32] > 240 {
 		err = ErrDenied
 		return
 	}

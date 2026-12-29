@@ -21,7 +21,7 @@ public final class MainActivity extends Activity {
  FrameLayout root,body; LinearLayout shell,nav,page; Art sky; int tab; String screen="";
  final Handler clock=new Handler(Looper.getMainLooper());
  Dashboard dashboard; Cellular cellular;
- TopUpScreen topUp;JournalScreen journalScreen;
+ TopUpScreen topUp;JournalScreen journalScreen;DiagnosticsScreen diagnosticsScreen;
  ConnectivityManager.NetworkCallback pathObserver;
  boolean foreground,profileUnlocked,prompting;
  FrameLayout modal,topBar;
@@ -35,7 +35,7 @@ public final class MainActivity extends Activity {
  final Set<String> refreshing=new HashSet<>(),deleting=new HashSet<>();
  final Map<String,Net.PingTask> pingTasks=new HashMap<>();
  final Set<String> pinging=new HashSet<>(); final Map<String,String> results=new HashMap<>();
- Runnable tick=new Runnable(){public void run(){if(foreground){if(screen.isEmpty()&&tab==0)refreshHome();if(screen.isEmpty()&&tab==3&&journalScreen!=null)journalScreen.update(false);if(tab==4&&screen.isEmpty()&&Cabinet.pending())Cabinet.poll();}clock.postDelayed(this,1000);}};
+ Runnable tick=new Runnable(){public void run(){if(foreground){if(screen.isEmpty()&&tab==0)refreshHome();if(screen.isEmpty()&&tab==3&&journalScreen!=null)journalScreen.update(false);if(tab==4&&screen.isEmpty()&&Cabinet.pending())Cabinet.poll();if(diagnosticsScreen!=null)diagnosticsScreen.tick();}clock.postDelayed(this,1000);}};
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().setStatusBarColor(0xff050b20);getWindow().setNavigationBarColor(0xff050b20);
@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},41);
  }
- @Override protected void onResume(){super.onResume();foreground=true;if(cellular!=null&&tab==0&&screen.isEmpty())refreshHome();if(tab==4){if(Cabinet.authorized()&&prefs.optBoolean("profileProtected")&&!profileUnlocked||screen.isEmpty())profile();if(topUp!=null)topUp.resume();}}
+ @Override protected void onResume(){super.onResume();foreground=true;if(cellular!=null&&tab==0&&screen.isEmpty())refreshHome();if(tab==4){if(Cabinet.authorized()&&prefs.optBoolean("profileProtected")&&!profileUnlocked||screen.isEmpty())profile();if(screen.isEmpty()&&Cabinet.authorized()&&(!prefs.optBoolean("profileProtected")||profileUnlocked))Cabinet.reload(false);if(topUp!=null)topUp.resume();}}
  @Override protected void onPause(){foreground=false;closeOverlay();if(cellular!=null)cellular.stop();if(tab==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected")){profileUnlocked=false;body.removeAllViews();TextView lock=text("Профиль защищён",20,GRAY);lock.setGravity(Gravity.CENTER);body.addView(lock);}super.onPause();}
  @Override public void onDestroy(){clock.removeCallbacksAndMessages(null);Cabinet.changed=null;if(cellular!=null)cellular.stop();if(pathObserver!=null)try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(pathObserver);}catch(Exception ignored){}super.onDestroy();}
  TextView text(String s,float size,int color){
@@ -120,6 +120,7 @@ public final class MainActivity extends Activity {
   tab=t;screen="";backStack.clear();currentPage=new Page(new String[]{"VPN","Серверы","Диагностика","Журнал","Профиль"}[t],()->renderRoot(t));
   closeOverlay();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);if(t==4&&Cabinet.authorized()&&prefs.optBoolean("profileProtected"))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   drawNav();renderRoot(t);
+  if(t==4&&Cabinet.authorized()&&(!prefs.optBoolean("profileProtected")||profileUnlocked))Cabinet.reload(false);
  }
  void renderRoot(int t){screen="";switch(t){case 0:home();break;case 1:servers();break;case 2:diagnostics();break;case 3:journal();break;case 4:profile();break;}}
  void drawNav(){
@@ -227,15 +228,9 @@ public final class MainActivity extends Activity {
   });overlay(dialog);
  }
  void pingSettings(){openPage("Настройки пинга",()->new SettingsScreen(this).ping());}
- void diagnostics(){screen="";base(true);heading("Диагностика",false);Look.row(this,listPanel(),"Маршрутизация","routing",null,()->routingLog());}
- void routingLog(){openPage("Маршрутизация",()->routingLogBody());}
- void routingLogBody(){
-  screen="route-log";base(true);heading("Маршрутизация",true);String value="VPN не подключён";
-  try{if(Vpn.tunnel!=null){JSONObject j=new JSONObject(txt(Vpn.tunnel.routeJournal(0)));value=j.toString(2);}}catch(Exception e){value="Журнал недоступен";}
-  final String report="Nova VPN · "+Net.label()+"\n"+value;
-  page.addView(button("Скопировать журнал",()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Nova VPN",report));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}));
-  page.addView(button("Обновить",()->routingLogBody()));TextView log=text(value,12,GRAY);log.setTextIsSelectable(true);page.addView(log);
- }
+ void diagnostics(){if(diagnosticsScreen==null)diagnosticsScreen=new DiagnosticsScreen(this);diagnosticsScreen.drawSummary();}
+ void routingLog(){openPage("Журнал маршрутизации",()->routingLogBody());}
+ void routingLogBody(){if(diagnosticsScreen==null)diagnosticsScreen=new DiagnosticsScreen(this);diagnosticsScreen.drawJournal();}
  void journal(){if(journalScreen==null)journalScreen=new JournalScreen(this);journalScreen.draw();}
  void topUp(){if(topUp==null||!topUp.valid())topUp=new TopUpScreen(this);topUp.open();}
  void profile(){new AccountScreen(this).draw();}
@@ -264,7 +259,7 @@ public final class MainActivity extends Activity {
   if(existing!=null){existing.stop();return;}
   if(!pinging.add(id))return;Net.PingTask task=new Net.PingTask();pingTasks.put(id,task);if(button!=null)button.loading(true);
   long started=SystemClock.elapsedRealtime();String attempt=id();String method=prefs.optJSONObject("ping").optString("Method");String stage=method.equals("ICMP")?"ping.icmp":method.equals("TCP")?"ping":"ping.proxy";Journal.record(stage,"Проверка началась","started",n,0,attempt);
-  Net.pings.execute(()->{String value;try{value=Net.ping(n,task);}catch(Exception e){value="Ошибка";}
+  Net.pings.execute(()->{String value;try{value=Net.ping(n,task);}catch(Exception e){value=PingResult.failure(e,task.cancelled);}
    String result=task.cancelled?"Отменено":value;Journal.record(stage,result.endsWith("мс")?"Контрольный ответ получен":result,result.endsWith("мс")?"ok":result.equals("Таймаут")?"timeout":task.cancelled?"cancelled":"failed",n,SystemClock.elapsedRealtime()-started,attempt);
    runOnUiThread(()->{pinging.remove(id);pingTasks.remove(id);results.put(id,result);if(button!=null)button.result(result,prefs.optJSONObject("ping").optString("Display").equals("icon"));if(tab==1&&screen.isEmpty())servers();});
   });

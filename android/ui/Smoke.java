@@ -101,7 +101,7 @@ public final class Smoke extends Instrumentation{
     shot("09-bs-"+state);ui(()->a.cellular.details());shot("10-bs-dialog-"+state);ui(()->a.closeOverlay());
    }
    ui(()->a.show(1));ui(()->a.add());shot("11-add-subscription");pressBack();
-   testLogin();testJournal();testSubscriptionDesign();
+   testProfileRecovery();testLogin();testJournal();testRoutingJournal();testSubscriptionDesign();
    Bundle result=new Bundle();result.putString("stream","NOVA_UI_PASS — native sign-in, session, server UI, settings, BS, profile, screenshots\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
@@ -157,11 +157,37 @@ public final class Smoke extends Instrumentation{
   check(Subscriptions.find(kept.get().optString("group"))!=null,"other subscription preserved");
   check(selected.get().equals(prefs.optString("selected")),"other selected server preserved");
   check(Subscriptions.hidden(123456,25,null),"deleted store subscription cannot reappear automatically");
-  Cabinet.reload(true);waitFor(()->!Cabinet.busy);
+  Cabinet.reload(true);waitFor(()->!Cabinet.busy&&!Cabinet.syncing);
   check(Subscriptions.find(removed.get().optString("group"))==null,"profile reload cannot restore deleted subscription");
   check(connectionLinks.get()==0,"deleted subscription is skipped before requesting a connection link");
   ui(()->Subscriptions.restore(123456,25,null));
   check(!Subscriptions.hidden(123456,25,null),"explicit add can restore store subscription");
+ }
+ void testProfileRecovery()throws Exception{
+  Cabinet.Transport original=Cabinet.transport;Cabinet.Changed changed=Cabinet.changed;JSONObject before=copy(prefs);JSONObject savedUser=Cabinet.user;JSONArray savedPlans=Cabinet.plans;AtomicInteger me=new AtomicInteger();
+  JSONObject person=obj("id",771,"first_name","Проверка профиля","balance_kopeks",9900);
+  try{
+   ui(()->{Cabinet.user=null;Cabinet.plans=new JSONArray();Cabinet.lastProfileAttempt=0;Cabinet.note="";prefs.remove("accountCache");set("session",obj("access_token","recovery_test_access","refresh_token","recovery_test_refresh","expires_at",System.currentTimeMillis()+3600000));Cabinet.changed=()->a.runOnUiThread(()->{if(a.tab==4&&a.screen.isEmpty())a.profile();});Cabinet.transport=(path,verb,body,token)->{me.incrementAndGet();throw new java.net.SocketTimeoutException();};a.show(4);});
+   waitFor(()->!Cabinet.busy&&me.get()>0);SystemClock.sleep(350);ui(()->{a.profile();a.profile();});
+   check(me.get()==1&&Cabinet.authorized(),"failed profile render does not restart downloads or clear the session");check(findText(a.page,"Повторить")!=null,"profile failure offers an explicit retry");shot("23-profile-retry");
+   Cabinet.transport=(path,verb,body,token)->{if(path.equals("auth/me")){me.incrementAndGet();return new Cabinet.Reply(200,person);}return new Cabinet.Reply(503,obj());};
+   ui(()->exactButton(a.page,"Повторить").performClick());waitFor(()->!Cabinet.busy&&Cabinet.user!=null);
+   check(findText(a.page,"Проверка профиля")!=null,"successful user details are shown even when memberships fail");check(Cabinet.authorized(),"partial profile failure keeps the session");shot("24-profile-partial");
+   Cabinet.user=null;Cabinet.restore();check(Cabinet.user!=null&&Cabinet.user.optLong("id")==771,"profile survives a process restart from encrypted cache");
+   Cabinet.transport=(path,verb,body,token)->new Cabinet.Reply(path.equals("auth/refresh")?503:401,obj());
+   try{Cabinet.api("auth/me");throw new AssertionError("refresh should fail");}catch(IOException expected){}check(Cabinet.authorized(),"temporary refresh errors never log the user out");
+  }finally{ui(()->{Data.prefs=before;save();Cabinet.user=savedUser;Cabinet.plans=savedPlans;Cabinet.transport=original;Cabinet.changed=changed;Cabinet.busy=false;Cabinet.lastProfileAttempt=0;});}
+ }
+ void testRoutingJournal()throws Exception{
+  DiagnosticsScreen.Source original=DiagnosticsScreen.source;AtomicReference<JSONArray> events=new AtomicReference<>(new JSONArray().put(obj("id",1,"flow",7,"time",1798000000000L,"version",4,"enabled",true,"host","site.example","address","203.0.113.8","port",443,"link","cellular","transport","TCP","request","TLS","route","direct","reason","default","stage","read","failed",true,"detail","timeout")).put(obj("id",2,"flow",8,"time",1798000001000L,"version",4,"enabled",true,"host","courier.push.apple.com","service","courier","link","wifi","transport","DNS/UDP","request","A","route","vpn","reason","domain","stage","dns","failed",false)));
+  DiagnosticsScreen.source=new DiagnosticsScreen.Source(){public boolean active(){return true;}public Object identity(){return this;}public JSONObject read(boolean full,int action){if(action==1)events.set(new JSONArray());JSONArray rows=new JSONArray();for(JSONObject e:items(events.get()))if(action!=2||e.optString("service").equals("courier"))rows.put(e);return obj("version",4,"enabled",true,"events",rows);}};
+  try{
+   ui(()->a.show(2));waitFor(()->a.diagnosticsScreen.snapshot!=null);check(findText(a.page,"Версия правил")!=null,"diagnostics shows the live routing summary");shot("25-diagnostics");
+   ui(()->a.routingLog());waitFor(()->a.diagnosticsScreen.visible.size()==2);check(a.diagnosticsScreen.report().contains("site.example")&&a.diagnosticsScreen.report().contains("203.0.113.8"),"routing report carries visible names and IP");shot("26-routing-journal");
+   ui(()->a.diagnosticsScreen.filters.get(2).performClick());waitFor(()->a.diagnosticsScreen.visible.size()==1);check(a.diagnosticsScreen.report().contains("courier.push.apple.com"),"DNS filter and APNs metadata survive copying");
+   ui(()->a.diagnosticsScreen.pause.performClick());check(a.diagnosticsScreen.paused,"routing screen refresh can be paused without stopping capture");
+   ui(()->a.diagnosticsScreen.update(true,1));waitFor(()->a.diagnosticsScreen.visible.isEmpty());check(events.get().length()==0,"routing clear updates the core without clearing the main journal");
+  }finally{DiagnosticsScreen.source=original;ui(()->a.show(0));}
  }
  void testLogin()throws Exception{
   // Exercise the real client state machine against synthetic replies. No bot or subscription is contacted.

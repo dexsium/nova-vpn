@@ -6,7 +6,8 @@ import CryptoKit
 public struct TelegramServer: Equatable, Sendable {
     public let revision: Int64
     public let title = "Доступ к Telegram"
-    private let isV2: Bool
+    private let schema: Int
+    public let services: [String]
     public let endpoint: String
     public let limit: UInt64
 
@@ -15,10 +16,12 @@ public struct TelegramServer: Equatable, Sendable {
 
     private struct Document: Decodable {
         let v2: Envelope?
-        private enum CodingKeys: String, CodingKey { case v2 }
+        let v3: Envelope?
+        private enum CodingKeys: String, CodingKey { case v2, v3 }
 
         init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
+            v3 = fields.contains(.v3) ? try fields.decode(Envelope.self, forKey: .v3) : nil
             v2 = fields.contains(.v2) ? try fields.decode(Envelope.self, forKey: .v2) : nil
         }
     }
@@ -29,6 +32,7 @@ public struct TelegramServer: Equatable, Sendable {
         let service, title, endpoint, timezone: String
         let revision: Int64
         let limit: UInt64
+        let services: [String]?
     }
 
     private static func validHostname(_ host: Substring) -> Bool {
@@ -43,19 +47,25 @@ public struct TelegramServer: Equatable, Sendable {
         guard (1...4096).contains(data.count) else { throw ImportError.invalid }
         // The root envelope keeps installed v1 clients working. Never fall
         // back to that envelope if the new signature fails verification.
-        let v2 = try JSONDecoder().decode(Document.self, from: data).v2
-        let envelope = try v2 ?? JSONDecoder().decode(Envelope.self, from: data)
+        let document = try JSONDecoder().decode(Document.self, from: data)
+        let schema = document.v3 != nil ? 3 : document.v2 != nil ? 2 : 1
+        let envelope = try document.v3 ?? document.v2 ?? JSONDecoder().decode(Envelope.self, from: data)
         let key = try Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
         guard key.isValidSignature(envelope.signature, for: envelope.payload) else { throw ImportError.invalid }
         let record = try JSONDecoder().decode(Record.self, from: envelope.payload)
         let names = record.endpoint.split(separator: "|", omittingEmptySubsequences: false)
-        let result = Self(revision: record.revision, isV2: v2 != nil, endpoint: record.endpoint, limit: record.limit)
-        if result.isV2 {
-            guard record.service == "nova-telegram-v2", record.timezone == "Europe/Moscow",
+        let services = record.services ?? []
+        guard services.count <= 12, Set(services).count == services.count,
+              services.allSatisfy({ $0 == $0.lowercased() && $0.utf8.count <= 200 && Self.validHostname(Substring($0)) && $0.last?.isNumber == false }) else { throw ImportError.invalid }
+        if schema != 3 && !services.isEmpty { throw ImportError.invalid }
+        if let previous, schema < previous.schema { throw ImportError.invalid }
+        let result = Self(revision: record.revision, schema: schema, services: services, endpoint: record.endpoint, limit: record.limit)
+        if schema >= 2 {
+            guard record.service == "nova-telegram-v\(schema)", record.timezone == "Europe/Moscow",
                   record.title == result.title else { throw ImportError.invalid }
         } else {
             // Accept the signed v1 cache on upgrade, including offline launches.
-            guard previous?.isV2 != true, record.service == "nova-telegram-v1",
+            guard (previous?.schema ?? 1) == 1, record.service == "nova-telegram-v1",
                   record.timezone == "Asia/Omsk", (1...60).contains(record.title.count),
                   record.title.hasPrefix("Telegram"), record.title.rangeOfCharacter(from: .controlCharacters) == nil
             else { throw ImportError.invalid }
@@ -64,7 +74,7 @@ public struct TelegramServer: Equatable, Sendable {
               names.count == 2, names.allSatisfy(validHostname) else { throw ImportError.invalid }
         if let previous {
             guard result.revision > previous.revision ||
-                  (result.revision == previous.revision && result.endpoint == previous.endpoint)
+                  (result.revision == previous.revision && result.endpoint == previous.endpoint && result.services == previous.services)
             else { throw ImportError.invalid }
         }
         return result

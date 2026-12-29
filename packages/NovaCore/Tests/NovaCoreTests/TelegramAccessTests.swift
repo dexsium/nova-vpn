@@ -67,6 +67,21 @@ final class TelegramAccessTests: XCTestCase {
         XCTAssertThrowsError(try TelegramServer.verified(Data(count:4097), publicKey:verify))
     }
 
+    func testSignedServicePolicy() throws {
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: document()) as? [String:Any])
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "service":"nova-telegram-v3", "revision":2, "limit":50_000_000,
+            "timezone":"Europe/Moscow", "title":"Доступ к Telegram", "endpoint":"edge.example|cdn.example",
+            "services":["cabinet.example", "pay.example"]
+        ] as [String:Any])
+        root["v3"] = ["payload":payload.base64EncodedString(), "signature":try signer.signature(for:payload).base64EncodedString()]
+        let current = try TelegramServer.verified(JSONSerialization.data(withJSONObject:root), publicKey:verify)
+        XCTAssertEqual(current.services, ["cabinet.example", "pay.example"])
+        XCTAssertThrowsError(try TelegramServer.verified(document(revision:3), publicKey:verify, previous:current))
+        root["v3"] = ["payload":payload.base64EncodedString(), "signature":Data(count:64).base64EncodedString()]
+        XCTAssertThrowsError(try TelegramServer.verified(JSONSerialization.data(withJSONObject:root), publicKey:verify))
+    }
+
     func testDailyAllowance() {
         XCTAssertEqual(TelegramQuota.limit, 50_000_000)
         XCTAssertEqual(TelegramQuota.remaining(0), "50 МБ")

@@ -29,8 +29,8 @@ final class Journal{
  static String report(List<JSONObject> rows,boolean json){
   StringBuilder out=new StringBuilder();for(JSONObject row:rows){
    if(out.length()>0)out.append('\n');
-   if(json){JSONObject safe=obj("schema",1);for(String key:new String[]{"id","ts","stage","result","state","duration_ms","network_type","app_version","node","attempt_id"})if(row.has(key))put(safe,key,row.opt(key));out.append(safe);}
-   else{out.append(row.optString("ts")).append(" · ").append(title(row.optString("stage"))).append(" · ").append(row.optString("app_version"));if(row.has("node"))out.append(" · ").append(row.optString("node"));out.append(" · ").append(networkName(row.optString("network_type"))).append(" · ").append(row.optString("result"));if(row.optLong("duration_ms")>0)out.append(" · ").append(row.optLong("duration_ms")).append(" мс");}
+   if(json){JSONObject safe=obj("schema",1);for(String key:new String[]{"id","ts","stage","result","state","duration_ms","network_type","app_version","node","attempt_id"})if(row.has(key))put(safe,key,row.opt(key));put(safe,"network",networkName(row.optString("network_type")));out.append(safe);}
+   else{out.append(row.optString("ts"));if(!row.optString("attempt_id").isEmpty())out.append(" · №").append(row.optString("attempt_id").substring(0,Math.min(8,row.optString("attempt_id").length())));out.append(" · ").append(title(row.optString("stage"))).append(" · ").append(row.optString("app_version"));if(row.has("node"))out.append(" · ").append(row.optString("node"));out.append(" · ").append(networkName(row.optString("network_type"))).append(" · ").append(row.optString("result"));if(row.optLong("duration_ms")>0&&!row.optString("state").equals("started"))out.append(" · ").append(row.optLong("duration_ms")).append(" мс");}
   }return out.toString();
  }
 }

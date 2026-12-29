@@ -1,25 +1,31 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
+	"io"
 	"log"
 	"net"
 	"net/netip"
 	tg "nova.local/engine/internal/telegram"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
 type gateway struct {
-	ledger *ledger
-	dial   func(context.Context, string, string) (net.Conn, error)
-	slots  chan struct{}
-	mu     sync.Mutex
-	live   map[[32]byte]int
+	services tg.Services
+	lookup   func(context.Context, string) ([]netip.Addr, error)
+	ledger   *ledger
+	dial     func(context.Context, string, string) (net.Conn, error)
+	slots    chan struct{}
+	mu       sync.Mutex
+	live     map[[32]byte]int
 }
 
 func (g *gateway) accept(c net.Conn) {
@@ -69,9 +75,10 @@ func (g *gateway) serve(c net.Conn) {
 		tg.Reply(c, tg.OK, status)
 		return
 	}
-	// No proxies, URL handlers, DNS, or hostname-based routing on this service.
-	to, err := netip.ParseAddrPort(target)
-	if err != nil || !tg.Allowed(to) {
+	service := strings.TrimPrefix(target, "https:")
+	isService := strings.HasPrefix(target, "https:") && g.services.Allows(service)
+	to, addrError := netip.ParseAddrPort(target)
+	if !isService && (addrError != nil || !tg.Allowed(to)) {
 		tg.Reply(c, tg.Denied, status)
 		return
 	}
@@ -81,7 +88,18 @@ func (g *gateway) serve(c net.Conn) {
 	}
 	defer g.release(key)
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
-	remote, err := g.dial(ctx, "tcp", to.String())
+	var remote net.Conn
+	if isService {
+		lookup := g.lookup
+		if lookup == nil {
+			lookup = func(ctx context.Context, h string) ([]netip.Addr, error) {
+				return net.DefaultResolver.LookupNetIP(ctx, "ip", h)
+			}
+		}
+		remote, err = tg.PublicHTTPS(ctx, service, lookup, g.dial)
+	} else {
+		remote, err = g.dial(ctx, "tcp", to.String())
+	}
 	cancel()
 	if err != nil {
 		tg.Reply(c, tg.Unavailable, status)
@@ -91,11 +109,19 @@ func (g *gateway) serve(c net.Conn) {
 	if err = tg.Reply(c, tg.OK, status); err != nil {
 		return
 	}
+	var upload io.Reader = c
+	if isService {
+		hello, e := tg.ClientHello(c, service)
+		if e != nil {
+			return
+		}
+		upload = io.MultiReader(bytes.NewReader(hello), c)
+	}
 	// A partial or exhausted copy closes both halves and wakes the peer reader.
 	touch := func() { remote.SetDeadline(time.Now().Add(150 * time.Second)) }
 	touch()
 	done := make(chan struct{}, 2)
-	go func() { g.ledger.copy(key, remote, c, touch); done <- struct{}{} }()
+	go func() { g.ledger.copy(key, remote, upload, touch); done <- struct{}{} }()
 	go func() { g.ledger.copy(key, c, remote, touch); done <- struct{}{} }()
 	<-done
 	remote.Close()
@@ -105,13 +131,21 @@ func (g *gateway) serve(c net.Conn) {
 
 func main() {
 	dir := flag.String("state", "/var/lib/nova-telegram", "private quota directory")
+	policy := flag.String("services", "", "private signed-directory service roots")
 	flag.Parse()
+	var services tg.Services
+	if *policy != "" {
+		data, e := os.ReadFile(*policy)
+		if e != nil || json.Unmarshal(data, &services) != nil || !services.Valid() {
+			log.Fatal("service policy unavailable")
+		}
+	}
 	if err := os.MkdirAll(*dir, 0700); err != nil {
 		log.Fatal("quota directory unavailable")
 	}
 	quota := &ledger{dir: *dir, now: time.Now}
 	quota.clean()
-	g := &gateway{ledger: quota, dial: (&net.Dialer{}).DialContext, slots: make(chan struct{}, 256), live: make(map[[32]byte]int)}
+	g := &gateway{services: services, ledger: quota, dial: (&net.Dialer{}).DialContext, slots: make(chan struct{}, 256), live: make(map[[32]byte]int)}
 	ln, err := tg.Listen(18746, g.accept)
 	if err != nil {
 		log.Fatal("local listener unavailable")
