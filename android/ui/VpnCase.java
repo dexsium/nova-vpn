@@ -29,8 +29,9 @@ public final class VpnCase extends Instrumentation {
                 boolean dns=args.getString("shape","").equals("json-dns");
                 if(dns){
                     JSONObject source=copy(node.getJSONObject("profile"));
+                    source.getJSONArray("outbounds").put(obj("protocol","blackhole","tag","fixture-deny"));
                     put(source,"dns",obj("hosts",obj("full:nova-fixture.test","10.0.2.2"),"servers",new JSONArray().put("127.0.0.1"),"queryStrategy","UseIPv4"));
-                    put(source,"routing",obj("rules",new JSONArray().put(obj("type","field","domain",new JSONArray().put("full:nova-fixture.test"),"outboundTag",node.getString("tag")))));
+                    put(source,"routing",obj("rules",new JSONArray().put(obj("type","field","inboundTag",new JSONArray().put("dns-only"),"outboundTag","fixture-deny")).put(obj("type","field","domain",new JSONArray().put("full:nova-fixture.test"),"outboundTag",node.getString("tag")))));
                     // Import -> serialize -> reload -> compile, the same path as a subscription.
                     node=Profiles.parse(source.toString()).getJSONObject(0);node=new JSONObject(node.toString());
                 }

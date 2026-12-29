@@ -18,6 +18,10 @@ public class Checks {
   JSONObject profile=restored.getJSONObject("profile");
   require(profile.getJSONObject("routing").getJSONArray("rules").getJSONObject(0).getString("outboundTag").equals(restored.getString("tag")),"routing primary tag");
   require(profile.has("dns"),"provider DNS");
+  JSONObject scoped=new JSONObject(raw.toString());put(scoped,"inbounds",new JSONArray().put(obj("protocol","socks","tag","socks-in")));
+  put(scoped.getJSONObject("routing"),"rules",new JSONArray().put(obj("type","field","inboundTag",new JSONArray().put("socks-in"),"outboundTag",out.getString("tag"))).put(obj("type","field","inboundTag",new JSONArray().put("dns-in"),"outboundTag",out.getString("tag"))));
+  JSONArray scopedRules=Profiles.parse(scoped.toString()).getJSONObject(0).getJSONObject("profile").getJSONObject("routing").getJSONArray("rules");
+  require(scopedRules.getJSONObject(0).getJSONArray("inboundTag").getString(0).equals("nova-packets")&&scopedRules.getJSONObject(1).getJSONArray("inboundTag").getString(0).equals("dns-in"),"import maps packet ingress and never widens DNS-only rules");
   JSONObject balanced=new JSONObject(raw.toString());put(balanced.getJSONObject("routing"),"balancers",new JSONArray().put(obj("tag","balance","selector",new JSONArray().put(out.getString("tag")),"fallbackTag",out.getString("tag"))));
   JSONObject balancedNode=Profiles.parse(balanced.toString()).getJSONObject(0),balance=balancedNode.getJSONObject("profile").getJSONObject("routing").getJSONArray("balancers").getJSONObject(0);
   require(balance.getString("fallbackTag").equals(balancedNode.getString("tag"))&&balance.getJSONArray("selector").toString().contains(balancedNode.getString("tag")),"provider balancers retain primary after tag remap");

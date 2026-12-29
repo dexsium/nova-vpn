@@ -77,9 +77,18 @@ final class Profiles {
         JSONObject profile=obj("log",obj("loglevel","none"),"outbounds",outs);
         if(raw.has("routing")){
             JSONObject r=copy(raw.getJSONObject("routing"));
+            Set<String> sources=new HashSet<>();
+            for(JSONObject inbound:items(raw.optJSONArray("inbounds")))if(inbound.optString("protocol").matches("socks|http|tun|mixed")&&!inbound.optString("tag").isEmpty())sources.add(inbound.optString("tag"));
             for(JSONObject rule:items(r.optJSONArray("rules"))){
                 if(!old.isEmpty()&&old.equals(rule.optString("outboundTag")))put(rule,"outboundTag",tag);
-                rule.remove("inboundTag");
+                // Removing inboundTag widens a DNS-only/direct/block rule to all
+                // applications. Translate client ingress tags and keep others.
+                if(rule.has("inboundTag")){
+                    JSONArray names=rule.optJSONArray("inboundTag");if(names==null)names=new JSONArray().put(rule.getString("inboundTag"));
+                    JSONArray mapped=new JSONArray();boolean packetSource=false;
+                    for(int i=0;i<names.length();i++){String name=names.getString(i);if(sources.contains(name))packetSource=true;else mapped.put(name);}
+                    if(packetSource)mapped.put("nova-packets");put(rule,"inboundTag",mapped);
+                }
             }
             for(JSONObject group:items(r.optJSONArray("balancers"))){
                 if(old.isEmpty())continue;

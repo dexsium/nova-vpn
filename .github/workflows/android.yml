@@ -132,13 +132,13 @@ jobs:
       - name: UI and login checks
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
           target: google_apis
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none -memory 2560 -cores 2 -no-snapshot -no-metrics
-          script: bash android/ui-run.sh && bash android/vpn-run.sh
+          script: bash android/vpn-run.sh && bash android/ui-run.sh
       - uses: actions/upload-artifact@v6
         if: always()
         with:

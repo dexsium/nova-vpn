@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+adb install --no-incremental android/build/smoke/app.apk
+adb install --no-incremental android/build/smoke/runner.apk
+adb shell pm grant io.github.dexsium.novavpn android.permission.POST_NOTIFICATIONS
 adb install --no-incremental android/build/probe/probe.apk
 adb shell appops set io.github.dexsium.novavpn ACTIVATE_VPN allow
 android/build/fixture >android/build/fixture.log 2>&1 &
