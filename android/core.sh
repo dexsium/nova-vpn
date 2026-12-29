@@ -10,5 +10,8 @@ traced="$(python3 trace_xray.py)"
 cd "$traced"
 go test -tags novatrace -timeout 120s ./...
 cp "$out/bridge_android.go" .
+if [[ "${NOVA_ANDROID_TARGET:-android/arm64}" == 'android/amd64' ]]; then
+  cp "$out/test_bridge.go" fixture_bridge.go
+fi
 # anet uses the Android zone cache to enumerate network interfaces on Android 11+.
 gomobile bind -target="${NOVA_ANDROID_TARGET:-android/arm64}" -androidapi=28 -tags=novatrace -trimpath -ldflags="-s -w -checklinkname=0" -o "$out/build/core.aar" . ./control

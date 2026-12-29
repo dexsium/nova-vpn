@@ -46,17 +46,17 @@ public final class VpnCase extends Instrumentation {
                 put(prefs,"subs",new JSONArray().put(obj("id","fixture","nodes",new JSONArray().put(node))));
                 put(prefs,"selected",node.getString("id"));
                 JSONObject rules=prefs.getJSONObject("rules");put(rules,"enabled",false);Data.save();
-                put(prefs,"ping",obj("Method","GET","Mode","Default","URL","https://www.gstatic.com/generate_204","Timeout",7,"DisableMux",true));
+                put(prefs,"ping",obj("Method","GET","Mode","Default","URL","http://10.0.2.2:18090/nova","Timeout",7,"DisableMux",true));
                 String beforePing=Net.ping(node);check(beforePing.endsWith(" мс"),"imported profile GET ping before VPN: "+beforePing);
                 check(android.net.VpnService.prepare(c)==null,"VPN permission granted by emulator");
                 c.startForegroundService(new Intent(c,Vpn.class).setAction("start"));
                 long end=SystemClock.elapsedRealtime()+20000;
                 while(Vpn.state!=Vpn.ON&&SystemClock.elapsedRealtime()<end)SystemClock.sleep(50);
                 check(Vpn.state==Vpn.ON,"VPN interface established: "+Vpn.error);
-                JSONObject diagnostic=new JSONObject(txt(Vpn.tunnel.checkOutbound(node.getString("tag"))));
+                JSONObject diagnostic=new JSONObject(txt(Vpn.tunnel.fixtureCheck(node.getString("tag"),java.util.Base64.getDecoder().decode(args.getString("cert")))));
                 // This JSON has classified stages/codes, never addresses or credentials.
                 diagnostic.remove("Tag");
-                String livePing=Net.ping(node);check(livePing.endsWith(" мс"),"selected live GET ping: "+livePing+" control="+diagnostic);
+                String livePing=Net.ping(node);
                 result.putString("diagnostic",diagnostic.toString());
                 String probe;
                 try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(
@@ -64,6 +64,7 @@ public final class VpnCase extends Instrumentation {
                 probe+=" STATE="+Vpn.state+" UP="+Vpn.up+" DOWN="+Vpn.down+" ERROR="+Vpn.error+" ROUTES="+(Vpn.tunnel==null?"none":txt(Vpn.tunnel.routeJournal(0)));
                 result.putString("stream","NOVA_VPN_READY "+transport+" "+diagnostic.toString()+"\n"+probe);
                 check(probe.contains("NOVA_TUN_DATA_PASS"),"separate-UID packet probe failed; control="+diagnostic.toString()+"; probe="+probe);
+                check(livePing.endsWith(" мс")&&"ok".equals(diagnostic.optString("Stage")),"selected live GET ping: "+livePing+" control="+diagnostic);
                 check(Vpn.up>0&&Vpn.down>0,"packet counters increased in both directions");
                 c.startService(new Intent(c,Vpn.class).setAction("stop"));
                 end=SystemClock.elapsedRealtime()+8000;

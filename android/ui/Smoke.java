@@ -76,13 +76,15 @@ public final class Smoke extends Instrumentation{
     try{
      JSONArray nodes=Profiles.parse("vless://00000000-0000-4000-8000-000000000001@edge.example.org:443?security=tls&type=xhttp&path=%2Fstream&mode=auto#%F0%9F%87%A6%F0%9F%87%B9%20WIFI%20%7C%20%D0%90%D0%B2%D1%81%D1%82%D1%80%D0%B8%D1%8F\n"+
        "vless://00000000-0000-4000-8000-000000000002@edge2.example.org:443?security=tls&type=tcp#%F0%9F%87%AB%F0%9F%87%AE%20WIFI%20%7C%20%D0%A4%D0%B8%D0%BD%D0%BB%D1%8F%D0%BD%D0%B4%D0%B8%D1%8F\n"+
-       "vless://00000000-0000-4000-8000-000000000003@edge3.example.org:443?security=tls&type=tcp#%F0%9F%87%B0%F0%9F%87%BF%20LTE%20%7C%20%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D1%82%D0%B0%D0%BD");
+       "vless://00000000-0000-4000-8000-000000000003@edge3.example.org:443?security=tls&type=tcp#%F0%9F%87%B0%F0%9F%87%BF%20LTE%20%7C%20%D0%9A%D0%B0%D0%B7%D0%B0%D1%85%D1%81%D1%82%D0%B0%D0%BD\n"+
+       "hysteria2://dummy@hy.example.org:443?sni=hy.example.org#WIFI%20%7C%20HY2%20fixture");
      set("telegram",obj("id","telegram","name","Доступ к Telegram","kind","vless"));
      Net.install(obj("name","Velora VPN","source","https://subscription.example.invalid/list","nodes",nodes,"download",8190000000L,"total",0),null);
      set("selected",nodes.getJSONObject(0).getString("id"));a.show(1);
     }catch(Exception e){throw new RuntimeException(e);}
    });
    check(findText(a.root,"WI-FI")!=null&&findText(a.root,"LTE")!=null,"server sections");
+   check(findText(a.root,"HYSTERIA")!=null,"Hysteria remains visible beside VLESS in mixed subscriptions");
    check(findText(a.root,"edge.example.org")==null,"connection address is hidden");
    shot("05-servers");
    Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"swipe server row");

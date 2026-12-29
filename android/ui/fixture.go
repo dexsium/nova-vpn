@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -50,6 +51,20 @@ func main() {
 		"streamSettings": map[string]any{"network": "tcp", "security": "reality", "realitySettings": map[string]any{"dest": "www.microsoft.com:443", "serverNames": []string{"www.microsoft.com"}, "privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "shortIds": []string{"0123456789abcdef"}}}})
 	cert, private, root := fixtureCertificate()
 	fmt.Println("NOVA_FIXTURE_ROOT_CERT", base64.StdEncoding.EncodeToString([]byte(root)))
+	controlCert, err := tls.X509KeyPair([]byte(cert), []byte(private))
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() {
+		control := &http.Server{Addr: "127.0.0.1:18091", TLSConfig: &tls.Config{Certificates: []tls.Certificate{controlCert}}, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/generate_204" {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(204)
+		})}
+		log.Fatal(control.ListenAndServeTLS("", ""))
+	}()
 	in = append(in, map[string]any{"listen": "0.0.0.0", "port": 18085, "protocol": "hysteria", "tag": "hysteria",
 		"settings": map[string]any{"version": 2, "clients": []any{map[string]any{"auth": "nova-fixture-auth"}}},
 		"streamSettings": map[string]any{"network": "hysteria", "security": "tls", "hysteriaSettings": map[string]any{"version": 2},
@@ -58,8 +73,8 @@ func main() {
 	// destination at the fixture's outbound, while real HTTPS controls keep
 	// the normal internet outbound. Never apply this to production profiles.
 	config, _ := json.Marshal(map[string]any{"log": map[string]any{"loglevel": "warning"}, "inbounds": in,
-		"outbounds": []any{map[string]any{"protocol": "freedom", "tag": "internet"}, map[string]any{"protocol": "freedom", "tag": "fixture", "settings": map[string]any{"redirect": "127.0.0.1:18090"}}},
-		"routing":   map[string]any{"rules": []any{map[string]any{"type": "field", "ip": []string{"10.0.2.2"}, "port": "18090", "outboundTag": "fixture"}}}})
+		"outbounds": []any{map[string]any{"protocol": "freedom", "tag": "internet"}, map[string]any{"protocol": "freedom", "tag": "fixture", "settings": map[string]any{"redirect": "127.0.0.1:18090"}}, map[string]any{"protocol": "freedom", "tag": "control", "settings": map[string]any{"redirect": "127.0.0.1:18091"}}},
+		"routing":   map[string]any{"rules": []any{map[string]any{"type": "field", "domain": []string{"full:cp.cloudflare.com"}, "port": "443", "outboundTag": "control"}, map[string]any{"type": "field", "ip": []string{"10.0.2.2"}, "port": "18090", "outboundTag": "fixture"}}}})
 	instance, err := core.StartInstance("json", config)
 	if err != nil {
 		log.Fatal(err)
@@ -83,7 +98,7 @@ func fixtureCertificate() (string, string, string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"nova-fixture.test"}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"nova-fixture.test", "cp.cloudflare.com"}, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &leafKey.PublicKey, caKey)
 	if err != nil {
 		log.Fatal(err)

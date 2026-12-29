@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-adb install --no-incremental android/build/smoke/app.apk
-adb install --no-incremental android/build/smoke/runner.apk
+adb install -r --no-incremental android/build/smoke/app.apk
+adb install -r --no-incremental android/build/smoke/runner.apk
 adb shell pm grant io.github.dexsium.novavpn android.permission.POST_NOTIFICATIONS
 adb logcat -c
 adb shell am instrument -w io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.Smoke | tee android/build/ui-result.txt

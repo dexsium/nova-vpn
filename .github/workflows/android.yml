@@ -56,7 +56,7 @@ jobs:
         id: core
         with:
           path: android/build/core.aar
-          key: android-arm64-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go') }}
+          key: android-arm64-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go','android/test_bridge.go') }}
       - name: Bind Nova engine
         if: steps.core.outputs.cache-hit != 'true'
         run: bash android/core.sh
@@ -112,7 +112,7 @@ jobs:
         id: core
         with:
           path: android/build/core.aar
-          key: android-x86-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go') }}
+          key: android-x86-v1-${{ hashFiles('packages/engine/**','android/core.sh','android/bridge_android.go','android/test_bridge.go') }}
       - name: Bind emulator engine
         if: steps.core.outputs.cache-hit != 'true'
         run: bash android/core.sh
