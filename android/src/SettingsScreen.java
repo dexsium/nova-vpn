@@ -42,7 +42,7 @@ final class SettingsScreen{
   if(p.optString("Method").matches("GET|HEAD")){
    a.gap(a.page,5);LinearLayout options=panel();
    LinearLayout mode=Look.row(a,options,"Режим (via Proxy)",null,p.optString("Mode")+" ⌃",null);
-   mode.setOnClickListener(v->{PopupMenu menu=new PopupMenu(a,mode);for(String m:new String[]{"Default","Double","Keepalive"})menu.getMenu().add(m).setCheckable(true).setChecked(p.optString("Mode").equals(m));menu.setOnMenuItemClickListener(item->{put(p,"Mode",item.getTitle().toString());save();ping();return true;});menu.show();});
+   mode.setOnClickListener(v->{String[] names={"Default","Double","Keepalive"};Dialogs.menu(a,"Режим (via Proxy)",names,java.util.Arrays.asList(names).indexOf(p.optString("Mode")),i->{put(p,"Mode",names[i]);save();ping();});});
    Look.line(options,0);LinearLayout mux=Look.row(a,options,"Отключать Mux при пинге",null,null,null);
    Switch toggle=new Look.Toggle(a);toggle.setChecked(p.optBoolean("DisableMux"));mux.addView(toggle);toggle.setOnCheckedChangeListener((b,on)->{put(p,"DisableMux",on);save();});
    TextView description=a.text("Default — один запрос до получения полного ответа.\n\nDouble — два запроса без Keep-Alive.\n\nKeepalive — второй запрос использует уже открытое соединение, если сервер его сохранил.\n\nВ Double и Keepalive показывается лучшее время из двух замеров.",13,0xc4ffffff);
@@ -60,6 +60,6 @@ final class SettingsScreen{
   }
   a.gap(a.page,8);a.page.addView(a.text("Для «Доступа к Telegram» всегда проверяется ответ Telegram через бесплатный сервер. Пинг расходует часть суточного лимита.",12,GRAY));
   section("Интерфейс");LinearLayout display=panel();LinearLayout dr=Look.row(a,display,"Способ отображения",null,p.optString("Display").equals("icon")?"Значок ⌃":"Время ⌃",null);
-  dr.setOnClickListener(v->{PopupMenu menu=new PopupMenu(a,dr);menu.getMenu().add("Время");menu.getMenu().add("Значок");menu.setOnMenuItemClickListener(item->{put(p,"Display",item.getTitle().toString().equals("Значок")?"icon":"time");save();ping();return true;});menu.show();});
+  dr.setOnClickListener(v->Dialogs.menu(a,"Способ отображения",new String[]{"Время","Значок"},p.optString("Display").equals("icon")?1:0,i->{put(p,"Display",i==1?"icon":"time");save();ping();}));
  }
 }

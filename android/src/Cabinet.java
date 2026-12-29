@@ -36,7 +36,7 @@ final class Cabinet {
    if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");byte[] b=bytes(body);c.setFixedLengthStreamingMode(b.length);try(OutputStream out=c.getOutputStream()){out.write(b);}}
    int code=c.getResponseCode();InputStream in=code<400?c.getInputStream():c.getErrorStream();
    byte[] raw=in==null?new byte[0]:read(in,4194304);
-   JSONObject value=raw.length==0?obj():new JSONObject(txt(raw));return new Reply(code,value);
+   Object parsed=raw.length==0?obj():new JSONTokener(txt(raw)).nextValue();JSONObject value=parsed instanceof JSONArray?obj("_array",parsed):parsed instanceof JSONObject?(JSONObject)parsed:null;if(value==null)throw new IOException();return new Reply(code,value);
   }finally{c.disconnect();}
  }
  static JSONObject session(JSONObject value)throws Exception{

@@ -52,7 +52,7 @@ final class AccountScreen {
   BiometricPrompt prompt=new BiometricPrompt.Builder(a).setTitle("Открыть профиль Nova VPN")
    .setSubtitle("Подтвердите, что это вы").setDeviceCredentialAllowed(true).build();
   prompt.authenticate(new CancellationSignal(),a.getMainExecutor(),new BiometricPrompt.AuthenticationCallback(){
-   @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){a.prompting=false;a.profileUnlocked=true;if(enable)set("profileProtected",true);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(a.tab==4)draw();}
+   @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result){a.prompting=false;a.profileUnlocked=true;if(enable)set("profileProtected",true);a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(a.tab==4){if(!enable&&!a.backStack.isEmpty()&&a.currentPage!=null)a.currentPage.draw.run();else draw();if(a.topUp!=null)a.topUp.resume();}}
    @Override public void onAuthenticationError(int code,CharSequence err){a.prompting=false;if(enable)a.notice("Защита профиля",err.toString());}
   });
  }
@@ -64,7 +64,7 @@ final class AccountScreen {
   TextView avatar=a.strong(full.substring(0,full.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),23);avatar.setTextColor(0xff9fbdff);avatar.setGravity(Gravity.CENTER);avatar.setBackground(a.bg(0xff243658,0x446d8ebc,13));identity.addView(avatar,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));
   LinearLayout title=a.vertical();title.setPadding(a.dp(13),0,0,0);title.addView(a.strong(full,20));if(!str(user,"username").isEmpty())title.addView(a.text("@"+str(user,"username"),13,GRAY));identity.addView(title);a.page.addView(identity);
   LinearLayout balance=a.card(a.page);balance.setMinimumHeight(a.dp(120));balance.setPadding(a.dp(18),a.dp(22),a.dp(18),a.dp(17));balance.setBackground(new Visuals.Waves(a));balance.setGravity(Gravity.BOTTOM);balance.addView(a.text("Баланс",15,WHITE));a.gap(balance,5);
-  LinearLayout money=new LinearLayout(a);money.setGravity(Gravity.BOTTOM);money.addView(a.strong(money(user.optLong("balance_kopeks")),34),new LinearLayout.LayoutParams(0,-2,1));TextView topUp=a.button("+  Пополнить",()->a.web(Net.home));topUp.setTextSize(13);topUp.setTextColor(Visuals.PROFILE);topUp.setPadding(a.dp(13),0,a.dp(13),0);android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xffa3bdff,0xff8aabff});pill.setCornerRadius(a.dp(40));topUp.setBackground(pill);LinearLayout.LayoutParams pillLayout=new LinearLayout.LayoutParams(-2,a.dp(34));pillLayout.bottomMargin=a.dp(4);money.addView(topUp,pillLayout);balance.addView(money);
+  LinearLayout money=new LinearLayout(a);money.setGravity(Gravity.BOTTOM);money.addView(a.strong(money(user.optLong("balance_kopeks")),34),new LinearLayout.LayoutParams(0,-2,1));TextView topUp=a.button("+  Пополнить",()->a.topUp());topUp.setTextSize(13);topUp.setTextColor(Visuals.PROFILE);topUp.setPadding(a.dp(13),0,a.dp(13),0);android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xffa3bdff,0xff8aabff});pill.setCornerRadius(a.dp(40));topUp.setBackground(pill);LinearLayout.LayoutParams pillLayout=new LinearLayout.LayoutParams(-2,a.dp(34));pillLayout.bottomMargin=a.dp(4);money.addView(topUp,pillLayout);balance.addView(money);
   for(JSONObject plan:items(Cabinet.plans))membership(plan);
   if(!Cabinet.note.isEmpty())a.page.addView(a.text(Cabinet.note,12,0xffffbf78));
   section("Аккаунт");LinearLayout actions=plain();
@@ -78,7 +78,7 @@ final class AccountScreen {
   toggle.setOnCheckedChangeListener((v,on)->{if(on){toggle.setChecked(false);unlock(true);}else{set("profileProtected",false);a.profileUnlocked=true;a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);}});
   TextView privacy=a.text("После сворачивания для входа в профиль потребуется биометрия или код устройства. Серверы останутся доступны.",12,GRAY);privacy.setPadding(0,0,0,a.dp(12));preferences.addView(privacy);Look.line(preferences,0);
   Look.row(a,preferences,Cabinet.busy?"Обновляем профиль…":"Обновить профиль и серверы","refresh",null,()->Cabinet.reload(true));Look.line(preferences,0);
-  LinearLayout logout=Look.row(a,preferences,"Выйти из аккаунта","logout",null,null);logout.setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Выйти из аккаунта?").setMessage("Сеанс и серверы магазина будут удалены с этого устройства. Вручную добавленные подписки сохранятся.").setNegativeButton("Отмена",null).setPositiveButton("Выйти",(d,w)->Cabinet.logout()).show());
+  LinearLayout logout=Look.row(a,preferences,"Выйти из аккаунта","logout",null,null);logout.setOnClickListener(v->Dialogs.confirm(a,"Выйти из аккаунта?","Сеанс и серверы магазина будут удалены с этого устройства. Вручную добавленные подписки сохранятся.","Выйти",true,()->Cabinet.logout()));
  }
  LinearLayout plain(){LinearLayout p=a.vertical();p.setPadding(a.dp(10),0,a.dp(10),0);a.page.addView(p);return p;}
  static String str(JSONObject o,String key){return o.isNull(key)?"":o.optString(key,"");}

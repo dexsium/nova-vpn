@@ -30,6 +30,10 @@ public final class Smoke extends Instrumentation{
   if(cls.isInstance(root))return cls.cast(root);
   if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root;for(int i=0;i<g.getChildCount();i++){T v=find(g.getChildAt(i),cls);if(v!=null)return v;}}return null;
  }
+ TextView exactButton(View root,String text){
+  if(root instanceof TextView&&root.isClickable()&&((TextView)root).getText().toString().equals(text))return (TextView)root;
+  if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;for(int i=0;i<group.getChildCount();i++){TextView button=exactButton(group.getChildAt(i),text);if(button!=null)return button;}}return null;
+ }
  void shot(String name)throws Exception{
   java.util.concurrent.CountDownLatch committed=new java.util.concurrent.CountDownLatch(1);
   ui(()->{View decor=a.getWindow().getDecorView();decor.getViewTreeObserver().registerFrameCommitCallback(committed::countDown);decor.invalidate();});
@@ -88,7 +92,7 @@ public final class Smoke extends Instrumentation{
     shot("09-bs-"+state);ui(()->a.cellular.details());shot("10-bs-dialog-"+state);ui(()->a.closeOverlay());
    }
    ui(()->a.show(1));ui(()->a.add());shot("11-add-subscription");pressBack();
-   testLogin();
+   testLogin();testJournal();
    Bundle result=new Bundle();result.putString("stream","NOVA_UI_PASS — native sign-in, session, server UI, settings, BS, profile, screenshots\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
@@ -162,6 +166,7 @@ public final class Smoke extends Instrumentation{
    check(Cabinet.authorized()&&!Cabinet.pending()&&Cabinet.user!=null,"200 persists valid session and opens account");
    ui(()->a.show(4));check(findText(a.root,"Александр")!=null,"native profile after Telegram confirmation");
    shot("12-account");
+   testPayment(profile);
    put(plan,"hide_subscription_link",false);testRemoval();
    ui(()->Cabinet.logout());check(!Cabinet.authorized()&&Cabinet.user==null,"logout clears session");
    // A reply received after cancellation cannot recreate the session.
@@ -172,5 +177,38 @@ public final class Smoke extends Instrumentation{
    Cabinet.start(url->{throw new AssertionError("cancelled login opened Telegram");});
    SystemClock.sleep(250);check(!Cabinet.pending()&&!Cabinet.authorized(),"cancelled challenge ignored");
   }finally{Cabinet.transport=original;}
+ }
+ void testPayment(JSONObject profile)throws Exception{
+  Cabinet.Transport original=Cabinet.transport;AtomicInteger created=new AtomicInteger();AtomicBoolean paid=new AtomicBoolean();
+  JSONObject method=obj("id","sbp","name","СБП","is_available",true,"min_amount_kopeks",100,"max_amount_kopeks",100000000,"options",new JSONArray());
+  Cabinet.transport=(path,verb,body,bearer)->{
+   check("test_only_access".equals(bearer),"top-up uses the existing profile session");
+   if(path.equals("balance/payment-methods"))return new Cabinet.Reply(200,obj("_array",new JSONArray().put(method)));
+   if(path.equals("balance/topup")){check(verb.equals("POST")&&body.optLong("amount_kopeks")==1000,"invoice request body");created.incrementAndGet();return new Cabinet.Reply(200,obj("payment_id",42,"amount_kopeks",1000,"payment_url","https://payment.example.invalid/invoice"));}
+   if(path.equals("balance/pending-payments/sbp/42"))return new Cabinet.Reply(200,obj("id",42,"user_id",123456,"method","sbp","amount_kopeks",1000,"status",paid.get()?"paid":"pending","is_paid",paid.get()));
+   if(path.equals("auth/me")){JSONObject who=copy(profile);put(who,"balance_kopeks",28601);return new Cabinet.Reply(200,who);}
+   throw new IOException("unexpected payment fixture request");
+  };
+  try{
+   ui(()->{a.foreground=true;TextView top=exactButton(a.root,"+  Пополнить");check(top!=null,"profile top-up button");top.performClick();});
+   waitFor(()->findText(a.root,"СБП")!=null);check(a.screen.equals("topup")&&Cabinet.authorized(),"top-up does not reopen sign-in");shot("14-payment-methods");
+   ui(()->findText(a.root,"СБП").getParent().performClick());waitFor(()->a.screen.equals("invoice"));
+   ui(()->find(a.page,EditText.class).setText("10"));shot("15-invoice-form");
+   ui(()->exactButton(a.page,"Создать счёт").performClick());shot("16-invoice-confirm");
+   ui(()->exactButton(a.modal,"Отмена").performClick());check(created.get()==0,"cancelling invoice has no POST");
+   ui(()->{exactButton(a.page,"Создать счёт").performClick();exactButton(a.modal,"Создать счёт").performClick();});
+   waitFor(()->a.topUp.bill!=null&&!a.topUp.checking&&!a.topUp.submitting);check(created.get()==1,"one confirmed invoice is created");shot("17-invoice-pending");
+   paid.set(true);ui(()->a.topUp.resume());waitFor(()->a.topUp.bill.optString("state").equals("paid")&&!a.topUp.checking);check(created.get()==1,"payment check never creates another invoice");check(a.topUp.bill.optLong("balance")==28601,"paid invoice refreshes the same owner's balance");shot("18-invoice-paid");
+  }finally{Cabinet.transport=original;ui(()->{a.foreground=false;a.show(4);});}
+ }
+ void testJournal()throws Exception{
+  JSONObject node=obj("id","fixture-node","name","Тестовый сервер","host","edge.example.org","port",443,"kind","vless","net","xhttp","security","tls");
+  ui(()->{Journal.clear();Journal.record("vpn.session","Туннель запущен","ok",node,52,"attempt-test");Journal.record("ping.proxy","Таймаут","timeout",node,7000,null);a.show(3);});shot("19-journal");
+  check(findText(a.page,"Экспорт TXT или JSONL")!=null,"journal export is available");
+  ui(()->find(a.page,EditText.class).setText("Таймаут"));check(a.journalScreen.visible().size()==1,"journal search filters events");
+  ui(()->a.journalScreen.export(a.journalScreen.visible(),true));shot("20-journal-export");
+  String report=Journal.report(Journal.snapshot(),true);check(!report.contains("edge.example.org")&&!report.contains("Тестовый сервер"),"shared report hides private node identity");
+  ui(()->a.backPage());check(a.journalScreen.query.equals("Таймаут"),"journal filter survives export navigation");
+  ui(()->{Journal.remove(Journal.snapshot().get(0).optString("id"));a.journalScreen.update(true);});check(Journal.snapshot().size()==1,"single journal entry can be removed");
  }
 }

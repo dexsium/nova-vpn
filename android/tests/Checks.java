@@ -32,6 +32,20 @@ public class Checks {
   require(ServersScreen.group(obj("name","🇦🇹 WIFI | Австрия")).equals("WI-FI"),"Wi-Fi grouping");
   require(ServersScreen.name(obj("name","🇦🇹 WIFI | Австрия")).equals("Австрия"),"server display title");
   require(AccountScreen.displayName(obj("first_name","Александр","last_name",JSONObject.NULL,"username",JSONObject.NULL)).equals("Александр"),"nullable Telegram fields");
-  System.out.println("PASS: XHTTP import, JSON roundtrip, routing, TLS, Hysteria2, local endpoints");
+  JSONObject method=obj("id","sbp","is_available",true,"min_amount_kopeks",101,"max_amount_kopeks",1000000);
+  require(PaymentLogic.amount(method,"1")==-1&&PaymentLogic.amount(method,"2")==200,"payment rounds minimum up to whole rubles");
+  require(PaymentLogic.amount(method,"1.5")==-1&&PaymentLogic.amount(method,"999999999")==-1,"payment integer limits");
+  require(PaymentLogic.request(method,"10","","test@example.org").optLong("amount_kopeks")==1000,"invoice body amount in kopeks");
+  JSONObject bill=obj("owner",5,"method","sbp","amount",1000,"reference","external-test"),row=obj("id",42,"user_id",5,"method","sbp","amount_kopeks",1000,"identifier","external-test","status","paid");
+  require("paid".equals(PaymentLogic.state(row,bill,42)),"exact invoice confirmation");
+  put(row,"is_paid",false);require("pending".equals(PaymentLogic.state(row,bill,42)),"explicit unpaid takes priority over status");
+  put(row,"is_paid",true);put(row,"status","refunded");require("refunded".equals(PaymentLogic.state(row,bill,42)),"refund cannot count as paid");
+  put(row,"status","paid");put(row,"user_id",6);require(PaymentLogic.state(row,bill,42)==null,"other owner cannot confirm invoice");put(row,"user_id",5);put(row,"identifier","other");require(PaymentLogic.state(row,bill,42)==null,"latest invoice alone is not proof");
+  require(PaymentLogic.link(obj("payment_url","javascript:alert(1)")).isEmpty(),"reject unsafe payment URLs");
+  JSONObject event=obj("id","event-id","ts","2026-12-29T00:00:00Z","stage","vpn.session","result","Туннель запущен","network_type","wifi","name","Private name","address","private.example.org:443","profile","Private subscription","node","Узел TEST","state","ok");
+  java.util.List<JSONObject> events=java.util.Collections.singletonList(event);
+  require(Journal.filter(events,"private.example.org","wifi").size()==1&&Journal.filter(events,"","cellular").isEmpty(),"journal local search and network filter");
+  for(boolean json:new boolean[]{false,true}){String report=Journal.report(events,json);require(!report.contains("Private")&&!report.contains("private.example.org")&&report.contains("Узел TEST"),"journal report excludes server name and address");}
+  System.out.println("PASS: import, routing, TLS, payment validation, invoice identity, journal filtering and private exports");
  }
 }

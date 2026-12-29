@@ -108,12 +108,8 @@ final class Data {
             for(JSONObject n:items(sub.optJSONArray("nodes")))if(sel.equals(n.optString("id")))return n;
         return null;
     }
-    static final Deque<String> events=new ArrayDeque<>();
-    static synchronized void log(String text){
-        events.addFirst(new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date())+"  ·  "+text);
-        if(events.size()>150)events.removeLast();
-    }
-    static synchronized String history(){return String.join("\n",events);}
+    static void log(String text){Journal.record(text.startsWith("Серверов в подписке")?"subscription":"event",text,text.contains("не удалось")?"failed":"info",null,0,null);}
+    static String history(){return Journal.report(Journal.snapshot(),false);}
     static JSONObject config(JSONObject node,boolean ping)throws Exception{
         JSONObject source=copy(node.getJSONObject("profile"));
         if(source.has("outbounds") && (ping||prefs.getJSONObject("rules").optBoolean("enabled")||!node.optBoolean("providerRules",true))){

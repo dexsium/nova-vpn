@@ -25,11 +25,12 @@ public final class Vpn extends VpnService {
     private volatile boolean closing;
     private ConnectivityManager cm;
     private ConnectivityManager.NetworkCallback observer;
+    private int lastLink=-1;private String attempt;static int lastHealth=-1;
 
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null||"stop".equals(intent.getAction())){disconnect();return START_NOT_STICKY;}
         if(state!=OFF)return START_NOT_STICKY;
-        init(this);current=selected();error="";state=CONNECTING;service=this;closing=false;
+        init(this);Journal.init(this);current=selected();error="";state=CONNECTING;service=this;closing=false;attempt=id();lastHealth=-1;
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("tunnel","Подключение VPN",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
@@ -53,6 +54,7 @@ public final class Vpn extends VpnService {
         int link=cap==null?4:cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)?2:
             cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)?1:3;
         t.setRouteNetwork(link);
+        if(link!=lastLink){lastLink=link;Journal.record("network.change","Сетевой путь обновлён","info",current,0,attempt);}
         List<String> dns=new ArrayList<>();
         if(lp!=null)for(InetAddress addr:lp.getDnsServers())dns.add(addr.getHostAddress());
         t.setResolvers(String.join(" ",dns));
@@ -62,7 +64,7 @@ public final class Vpn extends VpnService {
         String step="Подготовка профиля";
         try{
             if(node==null)throw new IOException();
-            log("Запуск VPN · "+node.optString("kind"));
+            Journal.record("vpn.session","Запуск VPN","started",node,0,attempt);
             step="Ядро не смогло запустить профиль";
             t=Engine.start(bytes(config(node,false)));
             if(closing)return;
@@ -93,7 +95,7 @@ public final class Vpn extends VpnService {
             step="Android не разрешил подключение";tun=b.establish();
             if(tun==null)throw new IOException();
             final FileDescriptor fd=tun.getFileDescriptor();
-            up=down=0;since=SystemClock.elapsedRealtime();state=ON;log("Туннель запущен");
+            up=down=0;since=SystemClock.elapsedRealtime();state=ON;Journal.record("vpn.session","Туннель запущен","ok",node,0,attempt);
             step="Соединение с VPN прервано";
             output=new Thread(()->{
                 try{
@@ -114,7 +116,7 @@ public final class Vpn extends VpnService {
                 int n=Os.read(fd,buffer,0,buffer.length);if(n<=0)throw new IOException();
                 active.input(Arrays.copyOf(buffer,n));up+=n;
             }
-        }catch(Exception|LinkageError e){if(!closing)error=step;log(step+" · "+e.getClass().getSimpleName());}
+        }catch(Exception|LinkageError e){if(!closing){error=step;Journal.record("vpn.session",step,"failed",node,0,attempt);}}
         finally{
             closing=true;state=CLOSING;tunnel=null;
             if(observer!=null)try{cm.unregisterNetworkCallback(observer);}catch(Exception ignored){}
@@ -122,7 +124,7 @@ public final class Vpn extends VpnService {
             if(tun!=null)try{tun.close();}catch(Exception ignored){}
             if(output!=null)try{output.join(1000);}catch(InterruptedException ignored){}
             new Handler(Looper.getMainLooper()).post(()->{
-                log("VPN отключён");service=null;current=null;state=OFF;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+                Journal.record("vpn.session","VPN отключён","info",node,0,attempt);service=null;current=null;state=OFF;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
             });
         }
     }
@@ -134,7 +136,8 @@ public final class Vpn extends VpnService {
             if(used<0)return used==-1?"Проверяем лимит…":"Лимит недоступен";
             return used>=50000000?"Лимит исчерпан":String.format(Locale.getDefault(),"Telegram · %.2f из 50 МБ",used/1e6);
         }
-        switch((int)t.internetStatus(n.optString("tag"),refresh)){
+        int health=(int)t.internetStatus(n.optString("tag"),refresh);if(health!=lastHealth){lastHealth=health;Journal.record("xray",health==3?"Получены два контрольных HTTPS-ответа через VPN":health==2?"Получен один из двух контрольных ответов":health==1?"Контрольные ответы не получены":"Проверка HTTPS через VPN началась",health==3?"ok":health==1?"timeout":"started",n,0,null);}
+        switch(health){
             case 3:return "Туннель запущен · связь подтверждена (2 из 2)";
             case 2:return "Частичная связь (1 из 2)";
             case 1:return "Туннель запущен · связь не подтверждена";

@@ -143,11 +143,11 @@ final class Look {
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
  static final class Swipe extends FrameLayout{
-  final LinearLayout content;final int span;float x,y,start;boolean horizontal;
+  final LinearLayout content;final int span;final boolean leading;float x,y,start;boolean horizontal;
   Swipe(MainActivity a,LinearLayout content,Runnable favorite,Runnable delete){
-   super(a);this.content=content;span=a.dp(82);setClipChildren(true);
+   super(a);this.content=content;span=a.dp(82);leading=favorite!=null;setClipChildren(true);
    TextView left=label(a,"★",24,WHITE);left.setGravity(Gravity.CENTER);left.setBackgroundColor(0xffdb9c27);
-   FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(span,-1,Gravity.LEFT);addView(left,l);left.setOnClickListener(v->{reset();favorite.run();});
+   FrameLayout.LayoutParams l=new FrameLayout.LayoutParams(span,-1,Gravity.LEFT);if(leading){addView(left,l);left.setOnClickListener(v->{reset();favorite.run();});}
    FrameLayout right=new FrameLayout(a);right.setBackgroundColor(0xffff3946);Art trash=new Art(a,"trash",WHITE);
    right.addView(trash,new FrameLayout.LayoutParams(a.dp(26),a.dp(28),Gravity.CENTER));right.setContentDescription("Удалить сервер");
    addView(right,new FrameLayout.LayoutParams(span,-1,Gravity.RIGHT));right.setOnClickListener(v->{reset();delete.run();});
@@ -163,7 +163,7 @@ final class Look {
    }return false;
   }
   public boolean onTouchEvent(MotionEvent e){
-   if(e.getActionMasked()==MotionEvent.ACTION_MOVE){content.setTranslationX(Math.max(-span,Math.min(span,start+e.getX()-x)));return true;}
+   if(e.getActionMasked()==MotionEvent.ACTION_MOVE){content.setTranslationX(Math.max(-span,Math.min(leading?span:0,start+e.getX()-x)));return true;}
    if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
     float shift=content.getTranslationX();content.animate().translationX(Math.abs(shift)>span*.35f?Math.signum(shift)*span:0).setDuration(140).start();return true;
    }return true;
