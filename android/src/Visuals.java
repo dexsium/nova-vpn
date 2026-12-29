@@ -19,7 +19,7 @@ final class Visuals{
   p.setAlpha(Math.round(255*opacity));c.drawPath(stars,p);p.setAlpha(255);p.setShader(null);c.restore();
  }
  static void radial(Canvas c,Paint p,float x,float y,float radius,int...colors){
-  p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(x,y,Math.max(1,radius),colors,null,Shader.TileMode.CLAMP));c.drawCircle(x,y,radius,p);p.setShader(null);
+  p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new RadialGradient(x,y,Math.max(1,radius),colors,null,Shader.TileMode.CLAMP));c.drawCircle(x,y,radius,p);p.setShader(null);
  }
  static void sky(Canvas c,Paint p,float w,float h,float density,int scene){
   if(scene==4){c.drawColor(PROFILE);return;}
@@ -52,9 +52,9 @@ final class Visuals{
   p.setShader(sweep(new int[]{-1,glow,0xff5856d6,glow,-1,0xff007aff,ICE,0xff5856d6,glow,-1,0xff5856d6,0xff007aff,-1},-95));
   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3.5f*density);c.drawCircle(0,0,Math.max(0,r-1.75f*density),p);
   p.setShader(null);p.setColor(0xccffffff);p.setStrokeWidth(.6f*density);c.drawCircle(0,0,r-.3f*density,p);
-  p.setStyle(Paint.Style.FILL);p.setShader(sweep(new int[]{INK,0xff2e4275,INK,0xff21366b,INK},-35));c.drawCircle(0,0,Math.max(0,r-6*density),p);
+  p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(sweep(new int[]{INK,0xff2e4275,INK,0xff21366b,INK},-35));c.drawCircle(0,0,Math.max(0,r-6*density),p);
   p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setColor(alpha(glow,.65f));p.setStrokeWidth(.7f*density);c.drawCircle(0,0,Math.max(0,r-6.35f*density),p);
-  p.setStyle(Paint.Style.FILL);p.setShader(new RadialGradient(0,0,Math.max(1,diameter*.52f),new int[]{0x00050815,0x40050815,0xb5050815},null,Shader.TileMode.CLAMP));c.drawCircle(0,0,Math.max(0,r-9*density),p);
+  p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new RadialGradient(0,0,Math.max(1,diameter*.52f),new int[]{0x00050815,0x40050815,0xb5050815},null,Shader.TileMode.CLAMP));c.drawCircle(0,0,Math.max(0,r-9*density),p);
   p.setShader(new LinearGradient(-r,-r,0,0,alpha(glow,.38f),alpha(glow,0),Shader.TileMode.CLAMP));c.drawCircle(0,0,Math.max(0,r-9*density),p);p.setShader(null);
   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.65f*density);
   for(int i=0;i<120;i++){
@@ -74,7 +74,7 @@ final class Visuals{
  }
  static Path polygon(float...v){Path x=new Path();x.moveTo(v[0],v[1]);for(int i=2;i<v.length;i+=2)x.lineTo(v[i],v[i+1]);x.close();return x;}
  static void wing(Canvas c,Paint p,Path shape,float x,float y,float ex,float ey,int...colors){
-  p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(x,y,ex,ey,colors,null,Shader.TileMode.CLAMP));c.drawPath(shape,p);p.setShader(null);
+  p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new LinearGradient(x,y,ex,ey,colors,null,Shader.TileMode.CLAMP));c.drawPath(shape,p);p.setShader(null);
   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.72f);p.setColor(0xb8ffffff);c.drawPath(shape,p);
  }
  static void letter(Canvas c,Paint p,float w,float h){
@@ -84,7 +84,7 @@ final class Visuals{
   Path trail=new Path();trail.moveTo(38,167);trail.cubicTo(88,201,150,163,135,148);trail.cubicTo(132,119,92,153,110,166);trail.cubicTo(129,189,163,172,193,151);
   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.55f);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(0xedffffff);p.setPathEffect(new DashPathEffect(new float[]{.2f,5.3f},0));p.setShadowLayer(2,0,0,0xff007aff);c.drawPath(trail,p);p.clearShadowLayer();p.setPathEffect(null);
   Path plane=new Path();plane.moveTo(162,100);plane.lineTo(275,60);plane.quadTo(284,56,282,66);plane.lineTo(249,154);plane.quadTo(245,164,237,158);plane.lineTo(217,139);plane.lineTo(198,154);plane.quadTo(191,158,191,151);plane.lineTo(191,121);plane.lineTo(160,110);plane.quadTo(150,106,162,100);plane.close();
-  p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(214,79,236,148,new int[]{-1,ICE,0xff2b61db,ICE,-1},null,Shader.TileMode.CLAMP));p.setShadowLayer(6,0,0,0xff007aff);c.drawPath(plane,p);p.clearShadowLayer();p.setShader(null);
+  p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setShader(new LinearGradient(214,79,236,148,new int[]{-1,ICE,0xff2b61db,ICE,-1},null,Shader.TileMode.CLAMP));p.setShadowLayer(6,0,0,0xff007aff);c.drawPath(plane,p);p.clearShadowLayer();p.setShader(null);
   p.setStyle(Paint.Style.STROKE);p.setColor(-1);p.setStrokeWidth(1.15f);c.drawPath(plane,p);
   wing(c,p,polygon(192,121,280,62,209,134,193,153),192,121,280,62,ICE,0xff007aff,INK,ICE);
   wing(c,p,polygon(193,153,217,139,209,134),193,153,217,139,ICE,0xff007aff,0xff5856d6);

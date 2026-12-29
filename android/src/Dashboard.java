@@ -61,7 +61,7 @@ final class Dashboard {
   if(elapsed>=800&&lastAt!=0&&connected){upSpeed.setText(human(Math.max(0,Vpn.up-lastUp)*1000/elapsed)+"/с");downSpeed.setText(human(Math.max(0,Vpn.down-lastDown)*1000/elapsed)+"/с");}
   if(elapsed>=800){lastAt=now;lastUp=Vpn.up;lastDown=Vpn.down;}
   if(!connected){upSpeed.setText("0 Б/с");downSpeed.setText("0 Б/с");}
-  if(a.foreground)a.cellular.poll();badge();orb.invalidate();
+  if(a.foreground)a.cellular.poll();badge();if(orb.scene!=Vpn.state){orb.scene=Vpn.state;orb.invalidate();}
  }
  static String human(long value){
   String[] units={"Б","КБ","МБ","ГБ","ТБ"};double n=value;int i=0;while(n>=1024&&i<4){n/=1024;i++;}
