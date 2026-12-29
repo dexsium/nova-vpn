@@ -18,6 +18,15 @@ public class Checks {
   JSONObject profile=restored.getJSONObject("profile");
   require(profile.getJSONObject("routing").getJSONArray("rules").getJSONObject(0).getString("outboundTag").equals(restored.getString("tag")),"routing primary tag");
   require(profile.has("dns"),"provider DNS");
+  prefs=obj("rules",obj("enabled",false));
+  JSONObject rendered=config(new JSONObject(restored.toString()),false);
+  JSONArray handlers=rendered.getJSONArray("outbounds");
+  require(handlers.length()==2&&"nova-profile-dns".equals(handlers.getJSONObject(1).getString("tag"))&&"dns".equals(handlers.getJSONObject(1).getString("protocol")),"provider DNS has a reachable packet-engine handler after reload");
+  require(config(restored,false).getJSONArray("outbounds").length()==2&&restored.getJSONObject("profile").getJSONArray("outbounds").length()==1,"render does not mutate or duplicate stored handlers");
+  require(!config(restored,true).has("dns")&&config(restored,true).getJSONArray("outbounds").length()==1,"ping remains pinned to selected proxy");
+  put(prefs.getJSONObject("rules"),"enabled",true);require(!config(restored,false).has("dns"),"Nova whitelist retains DNS priority");
+  put(prefs.getJSONObject("rules"),"enabled",false);put(restored,"providerRules",false);require(!config(restored,false).has("dns"),"provider DNS opt-out works");
+  put(restored,"providerRules",true);
   require("GET".equals(profile.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("xhttpSettings").getJSONObject("extra").getString("uplinkHTTPMethod")),"XHTTP persistence");
   boolean rejected=false;put(out.getJSONObject("streamSettings").getJSONObject("tlsSettings"),"allowInsecure",true);
   try{Profiles.parse(raw.toString());}catch(Exception e){rejected=true;}

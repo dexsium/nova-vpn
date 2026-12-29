@@ -7,11 +7,12 @@ import java.io.*;
 
 /** Separate UID: unlike Nova's own protected sockets, this request must traverse TUN. */
 public final class Probe extends Instrumentation {
-    public void onCreate(Bundle b){super.onCreate(b);start();}
+    boolean dns;
+    public void onCreate(Bundle b){super.onCreate(b);dns=b.getString("dns","").equals("true");start();}
     public void onStart(){
         Bundle result=new Bundle();HttpURLConnection c=null;
         try{
-            c=(HttpURLConnection)new URL("http://10.0.2.2:18090/nova").openConnection();
+            c=(HttpURLConnection)new URL("http://"+(dns?"nova-fixture.test":"10.0.2.2")+":18090/nova").openConnection();
             c.setConnectTimeout(15000);c.setReadTimeout(15000);c.setUseCaches(false);
             if(c.getResponseCode()!=200)throw new IOException("HTTP status");
             ByteArrayOutputStream body=new ByteArrayOutputStream();

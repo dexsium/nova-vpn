@@ -25,6 +25,14 @@ public final class VpnCase extends Instrumentation {
                 int port=transport.equals("tcp")?18081:transport.equals("ws")?18082:18083;
                 String link="vless://11111111-2222-4333-8444-555555555555@10.0.2.2:"+port+"?encryption=none&security=none&type="+transport+"&path=%2Fnova-vless&mode=packet-up#Fixture";
                 JSONObject node=Profiles.parse(link).getJSONObject(0);
+                boolean dns=args.getString("shape","").equals("json-dns");
+                if(dns){
+                    JSONObject source=copy(node.getJSONObject("profile"));
+                    put(source,"dns",obj("hosts",obj("full:nova-fixture.test","10.0.2.2"),"servers",new JSONArray().put("127.0.0.1"),"queryStrategy","UseIPv4"));
+                    put(source,"routing",obj("rules",new JSONArray().put(obj("type","field","domain",new JSONArray().put("full:nova-fixture.test"),"outboundTag",node.getString("tag")))));
+                    // Import -> serialize -> reload -> compile, the same path as a subscription.
+                    node=Profiles.parse(source.toString()).getJSONObject(0);node=new JSONObject(node.toString());
+                }
                 put(prefs,"subs",new JSONArray().put(obj("id","fixture","nodes",new JSONArray().put(node))));
                 put(prefs,"selected",node.getString("id"));
                 JSONObject rules=prefs.getJSONObject("rules");put(rules,"enabled",false);Data.save();
@@ -39,7 +47,8 @@ public final class VpnCase extends Instrumentation {
                 result.putString("diagnostic",diagnostic.toString());
                 String probe;
                 try(java.io.InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(
-                        "am instrument -w io.github.dexsium.novaprobe/io.github.dexsium.novaprobe.Probe"))){probe=txt(read(in,16384));}
+                        "am instrument -w -e dns "+dns+" io.github.dexsium.novaprobe/io.github.dexsium.novaprobe.Probe"))){probe=txt(read(in,16384));}
+                probe+=" STATE="+Vpn.state+" UP="+Vpn.up+" DOWN="+Vpn.down+" ERROR="+Vpn.error+" ROUTES="+(Vpn.tunnel==null?"none":txt(Vpn.tunnel.routeJournal(0)));
                 result.putString("stream","NOVA_VPN_READY "+transport+" "+diagnostic.toString()+"\n"+probe);
                 check(probe.contains("NOVA_TUN_DATA_PASS"),"separate-UID packet probe failed; control="+diagnostic.toString()+"; probe="+probe);
                 check(Vpn.up>0&&Vpn.down>0,"packet counters increased in both directions");

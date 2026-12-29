@@ -115,6 +115,13 @@ final class Data {
         if(source.has("outbounds") && (ping||prefs.getJSONObject("rules").optBoolean("enabled")||!node.optBoolean("providerRules",true))){
             source.remove("routing");source.remove("dns");
             put(source,"outbounds",new JSONArray().put(source.getJSONArray("outbounds").get(0)));
+        }else if(source.has("outbounds")&&source.has("dns")){
+            // The packet engine sends Android's virtual resolver requests to this
+            // handler, just as on iOS. Keeping DNS without its handler blackholes
+            // every name lookup while the interface itself still looks connected.
+            JSONArray outputs=source.getJSONArray("outbounds");
+            for(JSONObject output:items(outputs))if("nova-profile-dns".equals(output.optString("tag")))throw new IllegalArgumentException("reserved DNS tag");
+            outputs.put(obj("protocol","dns","tag","nova-profile-dns","settings",obj("nonIPQuery","reject")));
         }
         return source;
     }
