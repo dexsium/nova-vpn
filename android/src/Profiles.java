@@ -9,7 +9,7 @@ import static io.github.dexsium.novavpn.Data.*;
 
 final class Profiles {
     static boolean unsupportedApp(String value){return value.matches("(?isu).*(приложение не поддерживается|не поддерживает приложение|unsupported (?:app|application|client)|(?:app|application|client)(?: is)? not supported).*");}
-    static boolean deviceLimit(String value){return value.matches("(?isu).*(лимит устройств превышен|превышен лимит устройств|device limit exceeded|too many devices).*");}
+    static boolean deviceLimit(String value){return value.matches("(?isu).*(лимит устройств (?:превышен|достигнут|исчерпан)|(?:превышен|достигнут|исчерпан) лимит устройств|device limit (?:exceeded|reached)|too many devices).*");}
     static String decode(String s)throws Exception{return URLDecoder.decode(s.replace("+","%2B"),"UTF-8");}
     static String base(String raw){return txt(Base64.getDecoder().decode(raw.replaceAll("\\s","").replace('-','+').replace('_','/')));}
     static String clean(String s){

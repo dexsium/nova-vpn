@@ -163,7 +163,7 @@ public final class MainActivity extends Activity {
  void importInput(String s,JSONObject prev){
   work.execute(()->{
    try{JSONObject sub=Net.fetch(s.trim());Net.install(sub,prev);if(prev==null)Subscriptions.restoreSource(sub.optString("source"));runOnUiThread(()->show(1));}
-   catch(Exception e){runOnUiThread(()->notice("Не удалось добавить подписку","Поставщик подписки не предоставил совместимый список серверов. Проверьте ссылку и лимит устройств."));}
+   catch(Exception e){log("Импорт подписки · "+SubscriptionError.summary(e));runOnUiThread(()->notice("Не удалось добавить подписку",SubscriptionError.message(e)));}
   });
  }
  void notice(String t,String message){
@@ -255,8 +255,8 @@ public final class MainActivity extends Activity {
   work.execute(()->{
    try{JSONObject updated=Net.fetch(sub.getString("source"));runOnUiThread(()->{try{
     if(sub.has("owner"))put(updated,"owner",sub.optLong("owner"));if(sub.has("membership"))put(updated,"membership",sub.optLong("membership"));Net.install(updated,sub);
-   }catch(Exception e){notice("Не удалось обновить подписку","Попробуйте ещё раз.");}finally{refreshing.remove(group);button.border.busy(false);if(tab==1&&screen.isEmpty())servers();}});}
-   catch(Exception e){runOnUiThread(()->{refreshing.remove(group);button.border.busy(false);notice("Не удалось обновить подписку","Проверьте соединение и повторите попытку.");});}
+   }catch(Exception e){notice("Не удалось обновить подписку",SubscriptionError.message(new SubscriptionError("storage")));}finally{refreshing.remove(group);button.border.busy(false);if(tab==1&&screen.isEmpty())servers();}});}
+   catch(Exception e){runOnUiThread(()->{refreshing.remove(group);button.border.busy(false);notice("Не удалось обновить подписку",SubscriptionError.message(e));});}
   });
  }
  void measure(JSONObject n,Look.Action button){

@@ -199,7 +199,7 @@ final class Cabinet {
      // Keep manually imported subscriptions when the user signs out.
      if(old==null||old.has("owner")){put(sub,"owner",person.getLong("id"));put(sub,"membership",plan.getLong("id"));}
      Net.install(sub,old);
-    }catch(Exception e){if(gen==generation)note="Профиль открыт. Не все серверы удалось обновить — повторите обновление.";}
+    }catch(Exception e){if(gen==generation)note="Профиль открыт. "+SubscriptionError.message(e);}
    }
    if(gen==generation)lastReload=System.currentTimeMillis();
    }finally{syncing=false;if(gen==generation)signal();}
@@ -218,7 +218,7 @@ final class Cabinet {
     if(gen!=generation)return;
     if(old==null||old.has("owner")){put(sub,"owner",owner);put(sub,"membership",plan.optLong("id"));}
     Net.install(sub,old);Subscriptions.restore(owner,plan.optLong("id"),url);
-   }catch(Exception e){if(gen==generation)note="Не удалось добавить серверы подписки. Повторите попытку.";}
+   }catch(Exception e){if(gen==generation)note=SubscriptionError.message(e);}
    finally{busy=false;signal();}
   });
  }

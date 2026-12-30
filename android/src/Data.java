@@ -89,6 +89,7 @@ final class Data {
     static synchronized void set(String key,Object value){put(prefs,key,value);save();}
     static synchronized String hwid(String authority){
         JSONObject ids=prefs.optJSONObject("hwid");
+        if(ids==null){ids=obj();put(prefs,"hwid",ids);}
         if(!ids.has(authority)){put(ids,authority,id());save();}
         return ids.optString(authority);
     }

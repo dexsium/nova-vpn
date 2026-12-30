@@ -62,56 +62,34 @@ final class Net {
     }
     static JSONObject fetch(String input)throws Exception{
         if(!input.startsWith("https://")){
-            JSONArray nodes=Profiles.parse(input);
+            JSONArray nodes=SubscriptionLoader.parse(input);
             return obj("name",nodes.length()==1?nodes.getJSONObject(0).getString("name"):"Импортированные серверы","nodes",nodes);
         }
-        URL url=new URL(input);
+        URL url;
+        try{url=new URL(input);if(url.getHost().isEmpty()||url.getUserInfo()!=null)throw new IOException();}
+        catch(Exception e){throw new SubscriptionError("link");}
         String origin=url.getHost().toLowerCase(Locale.ROOT)+":"+(url.getPort()<0?443:url.getPort());
-        String hw=hwid(origin);
-        String fullJSON=SourceFormat.jsonURL(input);
-        for(int pass=fullJSON==null?0:-1;pass<=1;pass++){
-            HttpsURLConnection c=open(pass<0?fullJSON:input);
+        Map<String,String> headers=new LinkedHashMap<>();
+        headers.put("x-hwid",hwid(origin));headers.put("x-device-os","Android");
+        headers.put("x-device-model",Build.MODEL==null?"Android":Build.MODEL.replaceAll("[^ -~]",""));
+        headers.put("x-ver-os",Build.VERSION.RELEASE==null?"":Build.VERSION.RELEASE);
+        return SubscriptionLoader.load(input,headers,"NovaVPN/"+version,(endpoint,fields)->{
+            HttpsURLConnection c=open(endpoint);
             try{
-                if(pass==1){
-                    c.setRequestProperty("User-Agent","NovaVPN/"+version+" (Android; compatible with INCY Xray JSON)");
-                    c.setRequestProperty("Accept","*/*");
-                }
-                c.setRequestProperty("x-hwid",hw);c.setRequestProperty("x-device-os","Android");
-                c.setRequestProperty("x-device-model",Build.MODEL.replaceAll("[^ -~]",""));
-                c.setRequestProperty("x-ver-os",Build.VERSION.RELEASE);
-                int status=c.getResponseCode();
-                for(String header:new String[]{"x-hwid-max-devices-reached","x-hwid-limit","x-hwid-not-supported"})
-                    if(String.valueOf(c.getHeaderField(header)).matches("(?i)1|true|yes"))throw new IOException("limit");
-                if(status!=200){if(pass<0)continue;throw new IOException("http");}
-                String body=txt(read(c.getInputStream(),4194304));
-                if(pass<0&&!SourceFormat.json(body))continue;
-                JSONArray nodes;
-                try{nodes=Profiles.parse(body);}catch(Exception e){
-                    if(pass<0)continue;
-                    String msg=body;
-                    try{msg=Profiles.base(body);}catch(Exception ignored){}
-                    try{msg=Profiles.decode(msg);}catch(Exception ignored){}
-                    if(pass==0&&Profiles.unsupportedApp(msg))continue;
-                    throw new IOException("empty");
-                }
-                String title=c.getHeaderField("profile-title");
-                if(title==null)title="";
-                if(title.startsWith("base64:"))try{title=Profiles.base(title.substring(7));}catch(Exception e){title="";}
-                title=Profiles.clean(title);
-                JSONObject sub=obj("name",title.isEmpty()?"VPN-подписка":title,"source",input,"nodes",nodes);
-                int received=SourceFormat.configs(body);if(received>0)put(sub,"received",received);
-                String info=c.getHeaderField("subscription-userinfo");
-                if(info!=null){
-                    Matcher m=Pattern.compile("(?i)(upload|download|total|expire)\\s*=\\s*(\\d+)").matcher(info);
-                    while(m.find())try{put(sub,m.group(1).toLowerCase(Locale.ROOT),Long.parseLong(m.group(2)));}catch(Exception ignored){}
-                }
-                return sub;
-            }catch(Exception e){if(pass>=0)throw e;}finally{c.disconnect();}
-        }
-        throw new IOException("empty");
+                for(Map.Entry<String,String> field:fields.entrySet())c.setRequestProperty(field.getKey(),field.getValue());
+                int status=c.getResponseCode();Map<String,String> responseHeaders=new LinkedHashMap<>();
+                for(Map.Entry<String,List<String>> field:c.getHeaderFields().entrySet())if(field.getKey()!=null&&field.getValue()!=null&&!field.getValue().isEmpty())responseHeaders.put(field.getKey(),field.getValue().get(0));
+                InputStream stream=status>=300&&status<400?null:status>=400?c.getErrorStream():c.getInputStream();String body="";
+                if(stream!=null)try{body=txt(read(stream,status==200?4194304:65536));}
+                catch(IOException e){if(status==200){if("size".equals(e.getMessage()))throw new SubscriptionError("size",status);throw e;}}
+                return new SubscriptionLoader.Reply(status,responseHeaders,body);
+            }finally{c.disconnect();}
+        });
     }
     static void install(JSONObject sub,JSONObject replace)throws Exception{
+        try{
         synchronized(Data.class){
+        if(failed)throw new SubscriptionError("storage");
         JSONArray list=prefs.getJSONArray("subs");
         int idx=-1;
         for(int i=0;i<list.length();i++){
@@ -128,6 +106,7 @@ final class Net {
         if(selected()==null)put(prefs,"selected",nodes.getJSONObject(0).getString("id"));
         save();log("Серверов в подписке · "+nodes.length()+(sub.optInt("received")>nodes.length()?" из "+sub.optInt("received")+" · часть параметров не поддерживается":""));
         }
+        }catch(SubscriptionError e){throw e;}catch(Exception e){throw new SubscriptionError("storage");}
     }
     static final ExecutorService pings=Executors.newFixedThreadPool(4);
     static final class PingTask {

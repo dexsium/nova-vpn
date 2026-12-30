@@ -93,6 +93,7 @@ public class Checks {
   java.util.List<JSONObject> events=java.util.Collections.singletonList(event);
   require(Journal.filter(events,"private.example.org","wifi").size()==1&&Journal.filter(events,"","cellular").isEmpty(),"journal local search and network filter");
   for(boolean json:new boolean[]{false,true}){String report=Journal.report(events,json);require(!report.contains("Private")&&!report.contains("private.example.org")&&report.contains("Узел TEST"),"journal report excludes server name and address");}
+  SubscriptionChecks.run();
   System.out.println("PASS: import, routing, TLS, payment validation, invoice identity, journal filtering and private exports");
  }
 }

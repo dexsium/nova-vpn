@@ -19,7 +19,7 @@ javac -encoding UTF-8 --release 8 -cp "$sdk":build/classes.jar:build/zxing.jar -
 jar cf build/app.jar -C build/classes .
 curl --fail --retry 3 -sS https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o build/json.jar
 echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  build/json.jar' | sha256sum -c
-javac -encoding UTF-8 -cp build/classes:build/json.jar:"$sdk" -d build/tests tests/Checks.java
+javac -encoding UTF-8 -cp build/classes:build/json.jar:"$sdk" -d build/tests tests/Checks.java tests/SubscriptionChecks.java
 java -ea -cp build/tests:build/classes:build/json.jar:"$sdk" io.github.dexsium.novavpn.Checks
 "$tools/d8" --release --min-api 29 --lib "$sdk" --output build/dex build/classes.jar build/app.jar build/zxing.jar
 cp "build/jni/$abi/libgojni.so" "build/lib/$abi/"
