@@ -156,7 +156,7 @@ final class Look {
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
  static final class Swipe extends FrameLayout{
-  final MainActivity a;final LinearLayout content;final int span,slop;final boolean leading;final LinearLayout leftAction,rightAction;final Runnable favorite,delete;
+  final MainActivity a;final LinearLayout content;final int span,slop;final boolean leading;final FrameLayout leftAction,rightAction;final Runnable favorite,delete;
   float x,y,start;boolean horizontal,vertical,closeTap,armed,allowFullDelete=true;android.animation.ValueAnimator motion;VelocityTracker velocity;
   Swipe(MainActivity a,LinearLayout content,Runnable favorite,Runnable delete){
    super(a);this.a=a;this.content=content;this.favorite=favorite;this.delete=delete;span=a.dp(82);slop=ViewConfiguration.get(a).getScaledTouchSlop();leading=favorite!=null;setClipChildren(true);
@@ -164,19 +164,25 @@ final class Look {
    rightAction=action(a,"trash","Удалить",0xffff3b30);rightAction.setContentDescription(leading?"Удалить сервер":"Удалить запись");addView(rightAction,new FrameLayout.LayoutParams(-1,-1));rightAction.setOnClickListener(v->complete(-1));
    addView(content,new FrameLayout.LayoutParams(-1,-2));setBackgroundColor(0xff070e23);shift(0);
   }
-  static LinearLayout action(MainActivity a,String image,String name,int color){
-   LinearLayout box=a.vertical();box.setGravity(Gravity.CENTER);box.setBackgroundColor(color);box.setContentDescription(name);box.setFocusable(true);
-   box.addView(new Art(a,image,WHITE),new LinearLayout.LayoutParams(a.dp(25),a.dp(27)));TextView title=label(a,name,11,WHITE);title.setGravity(Gravity.CENTER);title.setMaxLines(2);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=a.dp(4);box.addView(title,lp);return box;
+  static FrameLayout action(MainActivity a,String image,String name,int color){
+   FrameLayout box=new FrameLayout(a){protected void onLayout(boolean changed,int l,int t,int r,int b){
+    super.onLayout(changed,l,t,r,b);if(getChildCount()<2)return;View icon=getChildAt(0),title=getChildAt(1);int width=r-l,height=b-t;boolean captions=height>=a.dp(76);title.setVisibility(captions?VISIBLE:INVISIBLE);
+    int group=icon.getMeasuredHeight()+(captions?a.dp(4)+title.getMeasuredHeight():0),top=(height-group)/2;
+    int left=(width-icon.getMeasuredWidth())/2;icon.layout(left,top,left+icon.getMeasuredWidth(),top+icon.getMeasuredHeight());
+    int titleTop=top+icon.getMeasuredHeight()+a.dp(4),titleLeft=(width-title.getMeasuredWidth())/2;title.layout(titleLeft,titleTop,titleLeft+title.getMeasuredWidth(),titleTop+title.getMeasuredHeight());
+   }};
+   box.setBackgroundColor(color);box.setContentDescription(name);box.setFocusable(true);
+   box.addView(new Art(a,image,WHITE),new FrameLayout.LayoutParams(a.dp(25),a.dp(27),Gravity.CENTER));TextView title=label(a,name,11,WHITE);title.setGravity(Gravity.CENTER);title.setMaxLines(2);box.addView(title,new FrameLayout.LayoutParams(a.dp(78),-2,Gravity.CENTER));return box;
   }
-  void favoriteState(boolean selected){if(!leading)return;Art icon=new Art(a,selected?"star-off":"star",WHITE);leftAction.removeViewAt(0);leftAction.addView(icon,0,new LinearLayout.LayoutParams(a.dp(25),a.dp(27)));((TextView)leftAction.getChildAt(1)).setText(selected?"Убрать":"В избранное");leftAction.setContentDescription(selected?"Убрать из избранного":"Добавить в избранное");}
+  void favoriteState(boolean selected){if(!leading)return;Art icon=new Art(a,selected?"star-off":"star",WHITE);leftAction.removeViewAt(0);leftAction.addView(icon,0,new FrameLayout.LayoutParams(a.dp(25),a.dp(27),Gravity.CENTER));((TextView)leftAction.getChildAt(1)).setText(selected?"Убрать":"В избранное");leftAction.setContentDescription(selected?"Убрать из избранного":"Добавить в избранное");}
   void stopMotion(){if(motion!=null){motion.cancel();motion=null;}}
-  void paintAction(LinearLayout action,boolean shown,int exposed,boolean left){
+  void paintAction(FrameLayout action,boolean shown,int exposed,boolean left){
    action.setVisibility(shown?VISIBLE:INVISIBLE);int width=getWidth();action.setClipBounds(left?new Rect(0,0,exposed,getHeight()):new Rect(width-exposed,0,width,getHeight()));
    float offset=(width-exposed)*.5f*(left?-1:1),alpha=Math.min(1,exposed/(float)a.dp(40));
    for(int i=0;i<action.getChildCount();i++){View child=action.getChildAt(i);child.setTranslationX(offset);child.setAlpha(alpha);}
   }
   void shift(float amount){
-   amount=Math.max(-getWidth(),Math.min(leading?getWidth():0,amount));content.setTranslationX(amount);int exposed=Math.min(getWidth(),Math.round(Math.abs(amount)));
+   amount=Math.max(-getWidth(),Math.min(leading?getWidth():0,amount));content.setTranslationX(amount);int exposed=Math.min(getWidth(),(int)Math.ceil(Math.abs(amount)));
    paintAction(rightAction,amount<0,exposed,false);if(leading)paintAction(leftAction,amount>0,exposed,true);invalidate();
   }
   void drag(float raw){
@@ -226,7 +232,7 @@ final class Look {
    }
    return true;
   }
-  protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);boolean captions=h>=a.dp(76);leftAction.getChildAt(1).setVisibility(captions?VISIBLE:GONE);rightAction.getChildAt(1).setVisibility(captions?VISIBLE:GONE);shift(content.getTranslationX());}
+  protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);shift(content.getTranslationX());}
   protected void onDetachedFromWindow(){stopMotion();recycleVelocity();if(a.openSwipe==this)a.openSwipe=null;super.onDetachedFromWindow();}
  }
 }

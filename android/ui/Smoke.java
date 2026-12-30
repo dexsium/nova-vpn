@@ -50,7 +50,7 @@ public final class Smoke extends Instrumentation{
    }
   }
   if(name.equals("06-server-delete")||name.equals("07-server-favorite")){
-   Look.Swipe row=find(a.root,Look.Swipe.class);Rect action=new Rect();View revealed=name.equals("06-server-delete")?row.rightAction:row.leftAction;ui(()->check(actionBounds(revealed,action),"swipe action occupies the exposed strip"));int color=image.getPixel(action.centerX(),action.top+a.dp(2));
+   Look.Swipe row=find(a.root,Look.Swipe.class);Rect action=new Rect();View revealed=name.equals("06-server-delete")?row.rightAction:row.leftAction;ui(()->check(actionBounds(revealed,action),"swipe action occupies the exposed strip"));Rect icon=new Rect();ui(()->((ViewGroup)revealed).getChildAt(0).getGlobalVisibleRect(icon));check(Math.abs(icon.centerY()-action.centerY())<=2,"compact swipe icon stays vertically centered without a hidden caption gap");int color=image.getPixel(action.centerX(),action.top+a.dp(2));
    check(Color.red(color)>240&&(name.equals("06-server-delete")?Color.green(color)<90:Color.green(color)>120&&Color.green(color)<180),"swipe action background is painted after a real drag");
   }
   if(name.equals("08-vpn-off")){
