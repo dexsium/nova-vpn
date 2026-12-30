@@ -9,7 +9,7 @@ import static io.github.dexsium.novavpn.Art.*;
 final class ServersScreen {
  final MainActivity a;
  LinearLayout target; boolean enclosed;
- final Map<String,List<Look.Action>> pingButtons=new HashMap<>();
+ final Map<String,List<Look.Action>> pingButtons=new HashMap<>();final Set<String> remoteNodes=new HashSet<>();
  ServersScreen(MainActivity a){this.a=a;}
  static String group(JSONObject node){
   String n=node.optString("name").toUpperCase(Locale.ROOT).replace('‑','-');
@@ -32,7 +32,7 @@ final class ServersScreen {
   JSONObject tg=prefs.optJSONObject("telegram");
   if(tg!=null)telegram(tg);
   JSONObject stars=prefs.optJSONObject("stars");
-  List<JSONObject> subs=items(prefs.optJSONArray("subs"));
+  List<JSONObject> subs=items(prefs.optJSONArray("subs"));remoteNodes.clear();for(JSONObject sub:subs)if(sub.has("source"))for(JSONObject n:items(sub.optJSONArray("nodes")))remoteNodes.add(n.optString("id"));
   List<JSONObject> favorites=new ArrayList<>();
   for(JSONObject sub:subs)for(JSONObject n:items(sub.optJSONArray("nodes")))if(stars.optBoolean(n.optString("id")))favorites.add(n);
   if(!favorites.isEmpty()){caption("Избранные");for(JSONObject n:favorites)node(n,true);a.gap(target,14);}
@@ -120,8 +120,8 @@ final class ServersScreen {
   TextView secondary=a.text(detail,12,Look.SECONDARY);secondary.setMaxLines(2);texts.addView(secondary);main.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
   content.addView(main,new LinearLayout.LayoutParams(0,-2,1));content.addView(ping(n,false),new LinearLayout.LayoutParams(a.dp(n.optString("kind").equals("olcrtc")?86:72),a.dp(29)));
   main.setOnClickListener(v->a.selectNode(n));main.setOnLongClickListener(v->{a.nodeMenu(n);return true;});
-  Look.Swipe wrapper=new Look.Swipe(a,content,()->{JSONObject stars=prefs.optJSONObject("stars");put(stars,n.optString("id"),!stars.optBoolean(n.optString("id")));save();a.servers();},()->a.confirmDelete(n));
-  wrapper.favoriteState(favorite);
+  Look.Swipe wrapper=new Look.Swipe(a,content,()->{JSONObject stars=prefs.optJSONObject("stars");put(stars,n.optString("id"),!stars.optBoolean(n.optString("id")));save();a.servers();},()->a.removeServer(n));
+  wrapper.favoriteState(favorite);wrapper.allowFullDelete=remoteNodes.contains(n.optString("id"));
   target.addView(wrapper,new LinearLayout.LayoutParams(-1,-2));
  }
 }

@@ -50,7 +50,7 @@ public final class Smoke extends Instrumentation{
    }
   }
   if(name.equals("06-server-delete")||name.equals("07-server-favorite")){
-   Look.Swipe row=find(a.root,Look.Swipe.class);Rect action=new Rect();View revealed=name.equals("06-server-delete")?row.rightAction:row.leftAction;ui(()->check(revealed.getGlobalVisibleRect(action),"swipe action occupies the exposed strip"));int color=image.getPixel(action.centerX(),action.top+a.dp(2));
+   Look.Swipe row=find(a.root,Look.Swipe.class);Rect action=new Rect();View revealed=name.equals("06-server-delete")?row.rightAction:row.leftAction;ui(()->check(actionBounds(revealed,action),"swipe action occupies the exposed strip"));int color=image.getPixel(action.centerX(),action.top+a.dp(2));
    check(Color.red(color)>240&&(name.equals("06-server-delete")?Color.green(color)<90:Color.green(color)>120&&Color.green(color)<180),"swipe action background is painted after a real drag");
   }
   if(name.equals("08-vpn-off")){
@@ -100,9 +100,9 @@ public final class Smoke extends Instrumentation{
    Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"swipe server row");
    check(((View)row.getParent()).getBackground() instanceof Look.SubscriptionCard,"subscription header, meter and servers share their card");
    swipe(row,-a.dp(120));waitFor(()->row.content.getTranslationX()<-a.dp(81));check(row.rightAction.isShown(),"left swipe reveals the delete action");shot("06-server-delete");ui(()->row.reset());waitFor(()->Math.abs(row.content.getTranslationX())<1);
-   swipe(row,a.dp(120));waitFor(()->row.content.getTranslationX()>a.dp(81));check(row.leftAction.isShown(),"right swipe reveals the favorite action");check(findText(row.leftAction,"В избранное")!=null,"favorite action has its title and icon");shot("07-server-favorite");
+   swipe(row,a.dp(120));waitFor(()->row.content.getTranslationX()>a.dp(81));check(row.leftAction.isShown(),"right swipe reveals the favorite action");check(row.leftAction.getContentDescription().toString().contains("Добавить"),"favorite icon has its native-style accessibility label");shot("07-server-favorite");
    tap(row.leftAction);waitFor(()->findText(a.root,"ИЗБРАННЫЕ")!=null);ui(()->{put(prefs,"stars",obj());save();a.servers();});
-   testPingScroll();
+   testFullSwipes();testPingScroll();
    ui(()->a.show(0));shot("08-vpn-off");
    for(int state:new int[]{Cellular.ON,Cellular.OFF,Cellular.UNKNOWN}){
     ui(()->{a.cellular.state=state;a.cellular.local=state!=Cellular.UNKNOWN;a.cellular.external=state==Cellular.OFF;a.dashboard.badgeArea.setVisibility(View.VISIBLE);a.dashboard.badge.setVisibility(View.VISIBLE);a.dashboard.badgeValue.setText(a.cellular.value());a.dashboard.badgeValue.setBackground(a.bg(a.cellular.color(),0,4));});
@@ -123,7 +123,22 @@ public final class Smoke extends Instrumentation{
   for(int i=1;i<=8;i++){SystemClock.sleep(20);sendPointerSync(MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,x+delta*i/8f,y,0));}
   sendPointerSync(MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x+delta,y,0));waitForIdleSync();
  }
- void tap(View view)throws Exception{Rect bounds=new Rect();ui(()->check(view.getGlobalVisibleRect(bounds),"action is visible"));long now=SystemClock.uptimeMillis();sendPointerSync(MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY(),0));sendPointerSync(MotionEvent.obtain(now,now+30,MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY(),0));waitForIdleSync();}
+ boolean actionBounds(View view,Rect bounds){if(!view.getGlobalVisibleRect(bounds))return false;Rect clip=view.getClipBounds();if(clip!=null){int[] origin=new int[2];view.getLocationOnScreen(origin);clip.offset(origin[0],origin[1]);return bounds.intersect(clip);}return true;}
+ void tap(View view)throws Exception{Rect bounds=new Rect();ui(()->check(actionBounds(view,bounds),"action is visible"));long now=SystemClock.uptimeMillis();sendPointerSync(MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY(),0));sendPointerSync(MotionEvent.obtain(now,now+30,MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY(),0));waitForIdleSync();}
+ void fullSwipe(View view,boolean leading)throws Exception{
+  Rect bounds=new Rect();ui(()->check(view.getGlobalVisibleRect(bounds),"full-swipe row is visible"));float x=bounds.left+bounds.width()*(leading?.15f:.85f),y=bounds.centerY(),delta=bounds.width()*(leading?.8f:-.8f);long start=SystemClock.uptimeMillis();
+  sendPointerSync(MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,x,y,0));for(int i=1;i<=12;i++){SystemClock.sleep(20);sendPointerSync(MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,x+delta*i/12,y,0));}sendPointerSync(MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x+delta,y,0));waitForIdleSync();
+ }
+ void testFullSwipes()throws Exception{
+  JSONObject before=copy(prefs);String selected=before.optString("selected");
+  try{
+   ui(()->{JSONObject sub=items(prefs.optJSONArray("subs")).get(0);JSONArray old=sub.optJSONArray("nodes"),next=new JSONArray();JSONObject fixture=copy(old.optJSONObject(0));put(fixture,"id","swipe-full-fixture");put(fixture,"name","WIFI | Проверка жестов");next.put(fixture);for(JSONObject n:items(old))next.put(n);put(sub,"nodes",next);put(prefs,"stars",obj());a.show(1);});
+   Look.Swipe first=find(a.root,Look.Swipe.class);check(first!=null,"full-swipe fixture is present");fullSwipe(first,true);waitFor(()->prefs.optJSONObject("stars").optBoolean("swipe-full-fixture"));
+   Look.Swipe favorite=find(a.root,Look.Swipe.class);check(favorite.leftAction.getContentDescription().toString().contains("Убрать"),"favorite uses the crossed-star action on the next swipe");
+   ui(()->favorite.allowFullDelete=false);fullSwipe(favorite,false);waitFor(()->Math.abs(favorite.content.getTranslationX()+a.dp(82))<1);check(Subscriptions.contains(items(prefs.optJSONArray("subs")).get(0),"swipe-full-fixture"),"manual-style rows reveal delete without committing a full swipe");
+   ui(()->favorite.reset());waitFor(()->Math.abs(favorite.content.getTranslationX())<1);ui(()->favorite.allowFullDelete=true);fullSwipe(favorite,false);waitFor(()->!Subscriptions.contains(items(prefs.optJSONArray("subs")).get(0),"swipe-full-fixture"));check(!prefs.optJSONObject("stars").optBoolean("swipe-full-fixture")&&selected.equals(prefs.optString("selected")),"full delete removes only the swiped server and its favorite marker");
+  }finally{ui(()->{Data.prefs=before;save();a.show(1);});}
+ }
  void testLiveCabinet()throws Exception{
   Cabinet.Reply response=Cabinet.httpsRequest("auth/me","GET",null,null);
   check(response.code==401,"real Android HTTPS transport receives the account authentication status");

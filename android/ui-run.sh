@@ -6,6 +6,8 @@ adb install -r --no-incremental android/build/smoke/runner.apk
 # This is the disposable emulator package, never a user's installed app.
 adb shell pm clear io.github.dexsium.novavpn
 adb shell pm grant io.github.dexsium.novavpn android.permission.POST_NOTIFICATIONS
+# Exercise the row's spring animation rather than forcing instant ValueAnimators.
+adb shell settings put global animator_duration_scale 1
 adb logcat -c
 adb shell am instrument -w io.github.dexsium.novavpn.uitest/io.github.dexsium.novavpn.Smoke | tee android/build/ui-result.txt
 mkdir -p android/build/screenshots

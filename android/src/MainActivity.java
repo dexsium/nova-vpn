@@ -277,11 +277,13 @@ public final class MainActivity extends Activity {
    });return;
   }set("selected",id);show(0);
  }
- void confirmDelete(JSONObject n){
-  Dialogs.confirm(this,"Удалить сервер?",ServersScreen.name(n),"Удалить",true,()->{
-   for(JSONObject sub:items(prefs.optJSONArray("subs"))){JSONArray nodes=sub.optJSONArray("nodes");for(int i=nodes.length()-1;i>=0;i--)if(n.optString("id").equals(nodes.optJSONObject(i).optString("id")))nodes.remove(i);}
-   prefs.optJSONObject("stars").remove(n.optString("id"));save();servers();
-  });
+ void confirmDelete(JSONObject n){Dialogs.confirm(this,"Удалить сервер?",ServersScreen.name(n),"Удалить",true,()->removeServer(n));}
+ void removeServer(JSONObject n){
+  String id=n.optString("id");
+  if(Vpn.state!=Vpn.OFF&&Vpn.current!=null&&id.equals(Vpn.current.optString("id"))){servers();notice("Сервер используется","Сначала отключите VPN на этом сервере.");return;}
+  Net.PingTask task=pingTasks.get(id);if(task!=null)task.stop();results.remove(id);
+  for(JSONObject sub:items(prefs.optJSONArray("subs"))){JSONArray nodes=sub.optJSONArray("nodes");for(int i=nodes.length()-1;i>=0;i--)if(id.equals(nodes.optJSONObject(i).optString("id")))nodes.remove(i);}
+  if(id.equals(prefs.optString("selected")))prefs.remove("selected");prefs.optJSONObject("stars").remove(id);save();servers();
  }
  void confirmRemoveSubscription(JSONObject sub){
   if(Subscriptions.find(sub.optString("group"))==null)return;

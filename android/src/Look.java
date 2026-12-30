@@ -156,12 +156,12 @@ final class Look {
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
  static final class Swipe extends FrameLayout{
-  final MainActivity a;final LinearLayout content;final int span,slop;final boolean leading;final LinearLayout leftAction,rightAction;
-  float x,y,start;boolean horizontal,vertical,closeTap;android.animation.ValueAnimator motion;
+  final MainActivity a;final LinearLayout content;final int span,slop;final boolean leading;final LinearLayout leftAction,rightAction;final Runnable favorite,delete;
+  float x,y,start;boolean horizontal,vertical,closeTap,armed,allowFullDelete=true;android.animation.ValueAnimator motion;VelocityTracker velocity;
   Swipe(MainActivity a,LinearLayout content,Runnable favorite,Runnable delete){
-   super(a);this.a=a;this.content=content;span=a.dp(82);slop=ViewConfiguration.get(a).getScaledTouchSlop();leading=favorite!=null;setClipChildren(true);
-   leftAction=action(a,"star","В избранное",0xffff9500);if(leading){addView(leftAction,new FrameLayout.LayoutParams(span,-1,Gravity.LEFT));leftAction.setOnClickListener(v->{reset();favorite.run();});}
-   rightAction=action(a,"trash","Удалить",0xffff3b30);rightAction.setContentDescription(leading?"Удалить сервер":"Удалить запись");addView(rightAction,new FrameLayout.LayoutParams(span,-1,Gravity.RIGHT));rightAction.setOnClickListener(v->{reset();delete.run();});
+   super(a);this.a=a;this.content=content;this.favorite=favorite;this.delete=delete;span=a.dp(82);slop=ViewConfiguration.get(a).getScaledTouchSlop();leading=favorite!=null;setClipChildren(true);
+   leftAction=action(a,"star","В избранное",0xffff9500);if(leading){addView(leftAction,new FrameLayout.LayoutParams(-1,-1));leftAction.setOnClickListener(v->complete(1));}
+   rightAction=action(a,"trash","Удалить",0xffff3b30);rightAction.setContentDescription(leading?"Удалить сервер":"Удалить запись");addView(rightAction,new FrameLayout.LayoutParams(-1,-1));rightAction.setOnClickListener(v->complete(-1));
    addView(content,new FrameLayout.LayoutParams(-1,-2));setBackgroundColor(0xff070e23);shift(0);
   }
   static LinearLayout action(MainActivity a,String image,String name,int color){
@@ -170,45 +170,63 @@ final class Look {
   }
   void favoriteState(boolean selected){if(!leading)return;Art icon=new Art(a,selected?"star-off":"star",WHITE);leftAction.removeViewAt(0);leftAction.addView(icon,0,new LinearLayout.LayoutParams(a.dp(25),a.dp(27)));((TextView)leftAction.getChildAt(1)).setText(selected?"Убрать":"В избранное");leftAction.setContentDescription(selected?"Убрать из избранного":"Добавить в избранное");}
   void stopMotion(){if(motion!=null){motion.cancel();motion=null;}}
-  void shift(float amount){
-   amount=Math.max(-span,Math.min(leading?span:0,amount));content.setTranslationX(amount);
-   rightAction.setVisibility(amount<0?VISIBLE:INVISIBLE);rightAction.setClipBounds(new Rect(Math.max(0,span+Math.round(amount)),0,span,getHeight()));
-   if(leading){leftAction.setVisibility(amount>0?VISIBLE:INVISIBLE);leftAction.setClipBounds(new Rect(0,0,Math.min(span,Math.max(0,Math.round(amount))),getHeight()));}
-   invalidate();
+  void paintAction(LinearLayout action,boolean shown,int exposed,boolean left){
+   action.setVisibility(shown?VISIBLE:INVISIBLE);int width=getWidth();action.setClipBounds(left?new Rect(0,0,exposed,getHeight()):new Rect(width-exposed,0,width,getHeight()));
+   float offset=(width-exposed)*.5f*(left?-1:1),alpha=Math.min(1,exposed/(float)a.dp(40));
+   for(int i=0;i<action.getChildCount();i++){View child=action.getChildAt(i);child.setTranslationX(offset);child.setAlpha(alpha);}
   }
-  void settle(float to){stopMotion();motion=android.animation.ValueAnimator.ofFloat(content.getTranslationX(),to);motion.setDuration(150);motion.addUpdateListener(v->shift((Float)v.getAnimatedValue()));motion.start();}
+  void shift(float amount){
+   amount=Math.max(-getWidth(),Math.min(leading?getWidth():0,amount));content.setTranslationX(amount);int exposed=Math.min(getWidth(),Math.round(Math.abs(amount)));
+   paintAction(rightAction,amount<0,exposed,false);if(leading)paintAction(leftAction,amount>0,exposed,true);invalidate();
+  }
+  void drag(float raw){
+   boolean full=raw>0?leading:allowFullDelete;float distance=Math.abs(raw);
+   if(distance>span)distance=span+(distance-span)*(full?.85f:.20f);
+   shift(Math.signum(raw)*distance);boolean next=full&&distance>getWidth()*.65f;
+   if(next&&!armed)performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);armed=next;
+  }
+  void settle(float to){settle(to,null);}
+  void settle(float to,Runnable completion){
+   stopMotion();motion=android.animation.ValueAnimator.ofFloat(content.getTranslationX(),to);motion.setDuration(300);
+   motion.setInterpolator(input->{double rate=10,frequency=4.8;double value=1-Math.exp(-rate*input)*(Math.cos(frequency*input)+rate/frequency*Math.sin(frequency*input));double end=1-Math.exp(-rate)*(Math.cos(frequency)+rate/frequency*Math.sin(frequency));return (float)(value/end);});
+   motion.addUpdateListener(v->shift((Float)v.getAnimatedValue()));motion.addListener(new android.animation.AnimatorListenerAdapter(){boolean cancelled;public void onAnimationCancel(android.animation.Animator animation){cancelled=true;}public void onAnimationEnd(android.animation.Animator animation){if(motion==animation)motion=null;if(!cancelled&&completion!=null)completion.run();}});motion.start();
+  }
+  void complete(int direction){settle(direction*getWidth(),()->{if(a.openSwipe==this)a.openSwipe=null;if(direction>0)favorite.run();else delete.run();});}
   void reset(){if(a.openSwipe==this)a.openSwipe=null;settle(0);}
   void releaseParent(){if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);}
+  void recycleVelocity(){if(velocity!=null){velocity.recycle();velocity=null;}}
+  void beginHorizontal(){horizontal=true;if(a.openSwipe!=null&&a.openSwipe!=this)a.openSwipe.reset();a.openSwipe=this;if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);}
   public boolean onInterceptTouchEvent(MotionEvent e){
    switch(e.getActionMasked()){
     case MotionEvent.ACTION_DOWN:
-     stopMotion();x=e.getX();y=e.getY();start=content.getTranslationX();horizontal=vertical=false;
+     stopMotion();recycleVelocity();velocity=VelocityTracker.obtain();velocity.addMovement(e);x=e.getX();y=e.getY();start=content.getTranslationX();horizontal=vertical=armed=false;
      closeTap=start>0&&x>start||start<0&&x<getWidth()+start;
-     if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
-     return closeTap;
+     if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);return closeTap;
     case MotionEvent.ACTION_MOVE:
      float dx=e.getX()-x,dy=e.getY()-y;
-     if(!vertical&&Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)*1.2f){
-      horizontal=true;if(a.openSwipe!=null&&a.openSwipe!=this)a.openSwipe.reset();a.openSwipe=this;
-      if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);return true;
-     }
+     if(!vertical&&Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)*1.2f){beginHorizontal();return true;}
      if(!horizontal&&Math.abs(dy)>slop){vertical=true;releaseParent();}break;
-    case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:releaseParent();break;
+    case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:releaseParent();recycleVelocity();break;
    }
    return false;
   }
   public boolean onTouchEvent(MotionEvent e){
+   if(velocity!=null)velocity.addMovement(e);
    switch(e.getActionMasked()){
     case MotionEvent.ACTION_MOVE:
-     if(!horizontal&&Math.abs(e.getX()-x)>slop&&Math.abs(e.getX()-x)>Math.abs(e.getY()-y)*1.2f){horizontal=true;if(a.openSwipe!=null&&a.openSwipe!=this)a.openSwipe.reset();a.openSwipe=this;}
-     if(horizontal)shift(start+e.getX()-x);else if(Math.abs(e.getY()-y)>slop){vertical=true;releaseParent();}return true;
+     if(!horizontal&&!vertical&&Math.abs(e.getX()-x)>slop&&Math.abs(e.getX()-x)>Math.abs(e.getY()-y)*1.2f)beginHorizontal();
+     if(horizontal)drag(start+e.getX()-x);else if(Math.abs(e.getY()-y)>slop){vertical=true;releaseParent();}return true;
     case MotionEvent.ACTION_UP:
-     releaseParent();if(closeTap&&!horizontal){reset();return true;}float amount=content.getTranslationX();settle(Math.abs(amount)>span*.35f?Math.signum(amount)*span:0);return true;
-    case MotionEvent.ACTION_CANCEL:releaseParent();settle(Math.abs(start)>span*.5f?Math.signum(start)*span:0);return true;
+     releaseParent();float speed=0;if(velocity!=null){velocity.computeCurrentVelocity(1000);speed=velocity.getXVelocity();}recycleVelocity();
+     if(closeTap&&!horizontal||vertical){reset();return true;}float amount=content.getTranslationX();
+     if(armed){complete(amount>0?1:-1);return true;}
+     boolean quick=Math.abs(speed)>a.dp(600),opening=Math.signum(speed)==Math.signum(amount);
+     settle(quick?(opening?Math.signum(amount)*span:0):Math.abs(amount)>span*.35f?Math.signum(amount)*span:0);return true;
+    case MotionEvent.ACTION_CANCEL:releaseParent();recycleVelocity();if(vertical)reset();else settle(Math.abs(start)>span*.5f?Math.signum(start)*span:0);return true;
    }
    return true;
   }
-  protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);shift(content.getTranslationX());}
-  protected void onDetachedFromWindow(){stopMotion();if(a.openSwipe==this)a.openSwipe=null;super.onDetachedFromWindow();}
+  protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);boolean captions=h>=a.dp(76);leftAction.getChildAt(1).setVisibility(captions?VISIBLE:GONE);rightAction.getChildAt(1).setVisibility(captions?VISIBLE:GONE);shift(content.getTranslationX());}
+  protected void onDetachedFromWindow(){stopMotion();recycleVelocity();if(a.openSwipe==this)a.openSwipe=null;super.onDetachedFromWindow();}
  }
 }
