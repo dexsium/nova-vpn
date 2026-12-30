@@ -133,13 +133,15 @@ public final class Smoke extends Instrumentation{
   JSONObject before=copy(prefs);Net.PingTransport original=Net.pingTransport;java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);AtomicInteger entered=new AtomicInteger();
   try{
    ui(()->{JSONObject first=items(items(prefs.optJSONArray("subs")).get(0).optJSONArray("nodes")).get(0);JSONArray nodes=new JSONArray();for(int i=0;i<32;i++){JSONObject n=copy(first);put(n,"id","scroll-fixture-"+i);put(n,"name","WIFI | Проверка "+i);nodes.put(n);}put(prefs,"subs",new JSONArray().put(obj("name","Проверка прокрутки","group","scroll-fixture","nodes",nodes)));prefs.remove("telegram");put(prefs,"stars",obj());a.show(1);});
-   waitFor(()->a.page.getHeight()>a.scroll.getHeight());ui(()->a.scroll.fullScroll(ScrollView.FOCUS_DOWN));waitFor(()->a.scroll.getScrollY()>a.dp(500));
+   waitFor(()->a.page.getHeight()>a.scroll.getHeight());// Position the list immediately, as after a finished user scroll. fullScroll()
+   // animates and would still move the viewport while a ping is being started.
+   ui(()->a.scroll.scrollTo(0,a.page.getHeight()));waitFor(()->a.scroll.getScrollY()>a.dp(500));
    ScrollView list=a.scroll;LinearLayout page=a.page;int offset=list.getScrollY();
    Net.pingTransport=(node,task)->{entered.incrementAndGet();release.await(6,java.util.concurrent.TimeUnit.SECONDS);return "123 мс";};
    ui(()->{a.serversScreen.pingButtons.get("scroll-fixture-31").get(0).performClick();a.serversScreen.pingButtons.get("scroll-fixture-30").get(0).performClick();});
-   waitFor(()->entered.get()==2);check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"starting two independent pings preserves the scrolled view");release.countDown();
+   waitFor(()->entered.get()==2);check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"starting two independent pings preserves the scrolled view: page="+(a.page==page)+", list="+(a.scroll==list)+", before="+offset+", after="+list.getScrollY());release.countDown();
    waitFor(()->!a.pinging.contains("scroll-fixture-31")&&!a.pinging.contains("scroll-fixture-30"));
-   check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"ping completion updates only buttons and never jumps to the top");shot("27-ping-keeps-scroll");
+   check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"ping completion updates only buttons and never jumps to the top: before="+offset+", after="+list.getScrollY());shot("27-ping-keeps-scroll");
   }finally{release.countDown();Net.pingTransport=original;ui(()->{Data.prefs=before;save();a.show(1);});}
  }
  void testSessionUpgrade()throws Exception{
