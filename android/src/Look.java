@@ -155,6 +155,22 @@ final class Look {
   }
   public void setAlpha(int a){} public void setColorFilter(ColorFilter f){} public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
+ static final class SwipeSymbol extends View{
+  final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);final Path outline=new Path();final RectF bounds=new RectF();
+  SwipeSymbol(Context context,String name){
+   super(context);ink.setColor(WHITE);ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(1.6f);ink.setStrokeCap(Paint.Cap.ROUND);ink.setStrokeJoin(Paint.Join.ROUND);
+   if(name.equals("trash")){
+    outline.moveTo(-8,-6.5f);outline.lineTo(8,-6.5f);outline.addRoundRect(new RectF(-3,-10,3,-6.5f),.9f,.9f,Path.Direction.CW);
+    outline.moveTo(-6.4f,-6.5f);outline.lineTo(-5.7f,9);outline.quadTo(-5.6f,10.5f,-4.1f,10.5f);outline.lineTo(4.1f,10.5f);outline.quadTo(5.6f,10.5f,5.7f,9);outline.lineTo(6.4f,-6.5f);
+    outline.moveTo(-2.4f,-3);outline.lineTo(-2.4f,7);outline.moveTo(2.4f,-3);outline.lineTo(2.4f,7);
+   }else{
+    for(int i=0;i<10;i++){double angle=-Math.PI/2+i*Math.PI/5;float radius=i%2==0?10.4f:4.8f;float x=radius*(float)Math.cos(angle),y=radius*(float)Math.sin(angle);if(i==0)outline.moveTo(x,y);else outline.lineTo(x,y);}outline.close();
+    if(name.equals("star-off")){outline.moveTo(-10,-10);outline.lineTo(10,10);}
+   }
+   outline.computeBounds(bounds,true);
+  }
+  protected void onDraw(Canvas canvas){float scale=Math.min(getWidth(),getHeight())/24f;canvas.save();canvas.translate(getWidth()*.5f,getHeight()*.5f);canvas.scale(scale,scale);canvas.translate(-bounds.centerX(),-bounds.centerY());canvas.drawPath(outline,ink);canvas.restore();}
+ }
  static final class Swipe extends FrameLayout{
   final MainActivity a;final LinearLayout content;final int span,slop;final boolean leading;final FrameLayout leftAction,rightAction;final Runnable favorite,delete;
   float x,y,start;boolean horizontal,vertical,closeTap,armed,allowFullDelete=true;android.animation.ValueAnimator motion;VelocityTracker velocity;
@@ -172,9 +188,9 @@ final class Look {
     int titleTop=top+icon.getMeasuredHeight()+a.dp(4),titleLeft=(width-title.getMeasuredWidth())/2;title.layout(titleLeft,titleTop,titleLeft+title.getMeasuredWidth(),titleTop+title.getMeasuredHeight());
    }};
    box.setBackgroundColor(color);box.setContentDescription(name);box.setFocusable(true);
-   box.addView(new Art(a,image,WHITE),new FrameLayout.LayoutParams(a.dp(25),a.dp(27),Gravity.CENTER));TextView title=label(a,name,11,WHITE);title.setGravity(Gravity.CENTER);title.setMaxLines(2);box.addView(title,new FrameLayout.LayoutParams(a.dp(78),-2,Gravity.CENTER));return box;
+   box.addView(new SwipeSymbol(a,image),new FrameLayout.LayoutParams(a.dp(25),a.dp(27),Gravity.CENTER));TextView title=label(a,name,11,WHITE);title.setGravity(Gravity.CENTER);title.setMaxLines(2);box.addView(title,new FrameLayout.LayoutParams(a.dp(78),-2,Gravity.CENTER));return box;
   }
-  void favoriteState(boolean selected){if(!leading)return;Art icon=new Art(a,selected?"star-off":"star",WHITE);leftAction.removeViewAt(0);leftAction.addView(icon,0,new FrameLayout.LayoutParams(a.dp(25),a.dp(27),Gravity.CENTER));((TextView)leftAction.getChildAt(1)).setText(selected?"Убрать":"В избранное");leftAction.setContentDescription(selected?"Убрать из избранного":"Добавить в избранное");}
+  void favoriteState(boolean selected){if(!leading)return;SwipeSymbol icon=new SwipeSymbol(a,selected?"star-off":"star");leftAction.removeViewAt(0);leftAction.addView(icon,0,new FrameLayout.LayoutParams(a.dp(25),a.dp(27),Gravity.CENTER));((TextView)leftAction.getChildAt(1)).setText(selected?"Убрать":"В избранное");leftAction.setContentDescription(selected?"Убрать из избранного":"Добавить в избранное");}
   void stopMotion(){if(motion!=null){motion.cancel();motion=null;}}
   void paintAction(FrameLayout action,boolean shown,int exposed,boolean left){
    action.setVisibility(shown?VISIBLE:INVISIBLE);int width=getWidth();action.setClipBounds(left?new Rect(0,0,exposed,getHeight()):new Rect(width-exposed,0,width,getHeight()));
