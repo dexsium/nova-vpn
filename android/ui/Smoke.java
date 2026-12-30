@@ -133,10 +133,10 @@ public final class Smoke extends Instrumentation{
   JSONObject before=copy(prefs);String selected=before.optString("selected");
   try{
    ui(()->{JSONObject sub=items(prefs.optJSONArray("subs")).get(0);JSONArray old=sub.optJSONArray("nodes"),next=new JSONArray();JSONObject fixture=copy(old.optJSONObject(0));put(fixture,"id","swipe-full-fixture");put(fixture,"name","WIFI | Проверка жестов");next.put(fixture);for(JSONObject n:items(old))next.put(n);put(sub,"nodes",next);put(prefs,"stars",obj());a.show(1);});
-   Look.Swipe first=find(a.root,Look.Swipe.class);check(first!=null,"full-swipe fixture is present");fullSwipe(first,true);waitFor(()->prefs.optJSONObject("stars").optBoolean("swipe-full-fixture"));
+   Look.Swipe first=find(a.root,Look.Swipe.class);check(first!=null,"full-swipe fixture is present");fullSwipe(first,true);waitFor(()->prefs.optJSONObject("stars").optBoolean("swipe-full-fixture"));ui(()->{});
    Look.Swipe favorite=find(a.root,Look.Swipe.class);check(favorite.leftAction.getContentDescription().toString().contains("Убрать"),"favorite uses the crossed-star action on the next swipe");
    ui(()->favorite.allowFullDelete=false);fullSwipe(favorite,false);waitFor(()->Math.abs(favorite.content.getTranslationX()+a.dp(82))<1);check(Subscriptions.contains(items(prefs.optJSONArray("subs")).get(0),"swipe-full-fixture"),"manual-style rows reveal delete without committing a full swipe");
-   ui(()->favorite.reset());waitFor(()->Math.abs(favorite.content.getTranslationX())<1);ui(()->favorite.allowFullDelete=true);fullSwipe(favorite,false);waitFor(()->!Subscriptions.contains(items(prefs.optJSONArray("subs")).get(0),"swipe-full-fixture"));check(!prefs.optJSONObject("stars").optBoolean("swipe-full-fixture")&&selected.equals(prefs.optString("selected")),"full delete removes only the swiped server and its favorite marker");
+   ui(()->favorite.reset());waitFor(()->Math.abs(favorite.content.getTranslationX())<1);ui(()->favorite.allowFullDelete=true);fullSwipe(favorite,false);waitFor(()->!Subscriptions.contains(items(prefs.optJSONArray("subs")).get(0),"swipe-full-fixture"));ui(()->{});check(!prefs.optJSONObject("stars").optBoolean("swipe-full-fixture")&&selected.equals(prefs.optString("selected")),"full delete removes only the swiped server and its favorite marker");
   }finally{ui(()->{Data.prefs=before;save();a.show(1);});}
  }
  void testLiveCabinet()throws Exception{
@@ -155,7 +155,7 @@ public final class Smoke extends Instrumentation{
    Net.pingTransport=(node,task)->{entered.incrementAndGet();release.await(6,java.util.concurrent.TimeUnit.SECONDS);return "123 мс";};
    ui(()->{a.serversScreen.pingButtons.get("scroll-fixture-31").get(0).performClick();a.serversScreen.pingButtons.get("scroll-fixture-30").get(0).performClick();});
    waitFor(()->entered.get()==2);check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"starting two independent pings preserves the scrolled view: page="+(a.page==page)+", list="+(a.scroll==list)+", before="+offset+", after="+list.getScrollY());release.countDown();
-   waitFor(()->!a.pinging.contains("scroll-fixture-31")&&!a.pinging.contains("scroll-fixture-30"));
+   waitFor(()->!a.pinging.contains("scroll-fixture-31")&&!a.pinging.contains("scroll-fixture-30"));ui(()->{});
    check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"ping completion updates only buttons and never jumps to the top: before="+offset+", after="+list.getScrollY());shot("27-ping-keeps-scroll");
   }finally{release.countDown();Net.pingTransport=original;ui(()->{Data.prefs=before;save();a.show(1);});}
  }
