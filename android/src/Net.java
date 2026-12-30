@@ -142,6 +142,8 @@ final class Net {
             Socket s=socket;if(s!=null)try{s.close();}catch(Exception ignored){}
         }
     }
+    interface PingTransport{String measure(JSONObject node,PingTask task)throws Exception;}
+    static volatile PingTransport pingTransport=Net::ping;
     static String ping(JSONObject n)throws Exception{return ping(n,new PingTask());}
     static String ping(JSONObject n,PingTask task)throws Exception{
         if(task.cancelled)return "Отменено";

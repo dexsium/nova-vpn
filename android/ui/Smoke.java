@@ -49,6 +49,10 @@ public final class Smoke extends Instrumentation{
     check(Color.green(color)>220&&Color.blue(color)>180&&Color.red(color)>70&&Color.red(color)<180,"selected mint stripe touches top, fill and bottom");
    }
   }
+  if(name.equals("06-server-delete")||name.equals("07-server-favorite")){
+   Look.Swipe row=find(a.root,Look.Swipe.class);Rect action=new Rect();View revealed=name.equals("06-server-delete")?row.rightAction:row.leftAction;ui(()->check(revealed.getGlobalVisibleRect(action),"swipe action occupies the exposed strip"));int color=image.getPixel(action.centerX(),action.top+a.dp(2));
+   check(Color.red(color)>240&&(name.equals("06-server-delete")?Color.green(color)<90:Color.green(color)>120&&Color.green(color)<180),"swipe action background is painted after a real drag");
+  }
   if(name.equals("08-vpn-off")){
    Rect bounds=new Rect();ui(()->a.dashboard.orb.getGlobalVisibleRect(bounds));float w=bounds.width(),h=bounds.height(),diameter=Math.min(w*.49f,h*.84f),top=Math.min(w*.16f,Math.max(0,h-diameter)),mapH=Math.min(h,w*.46f),stackH=Math.max(mapH,diameter+top);
    int color=image.getPixel(bounds.centerX(),Math.round(bounds.top+(h-stackH)/2+top+diameter*.5f-diameter*.09f));
@@ -69,6 +73,7 @@ public final class Smoke extends Instrumentation{
    try(InputStream shell=new ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand("am force-stop com.google.android.apps.nexuslauncher"))){byte[] buffer=new byte[512];while(shell.read(buffer)!=-1){}}
    SystemClock.sleep(300);waitForIdleSync();check(a.hasWindowFocus(),"Nova owns the screen before UI checks");checkIcon();
    ui(()->{Cabinet.changed=null;a.foreground=false;});
+   testLiveCabinet();
    ui(()->a.show(4));
    TextView login=findText(a.root,"Войти через Telegram");check(login!=null,"native Telegram sign-in is present");
    Rect loginBounds=new Rect();check(login.isShown()&&login.getHeight()>=a.dp(44)&&login.getGlobalVisibleRect(loginBounds)&&loginBounds.height()>=a.dp(44),"Telegram sign-in button is visible and tappable");
@@ -94,19 +99,66 @@ public final class Smoke extends Instrumentation{
    shot("05-servers");
    Look.Swipe row=find(a.root,Look.Swipe.class);check(row!=null,"swipe server row");
    check(((View)row.getParent()).getBackground() instanceof Look.SubscriptionCard,"subscription header, meter and servers share their card");
-   ui(()->row.content.setTranslationX(-a.dp(82)));shot("06-server-delete");ui(()->row.content.setTranslationX(a.dp(82)));shot("07-server-favorite");ui(()->row.reset());
+   swipe(row,-a.dp(120));waitFor(()->row.content.getTranslationX()<-a.dp(81));check(row.rightAction.isShown(),"left swipe reveals the delete action");shot("06-server-delete");ui(()->row.reset());waitFor(()->Math.abs(row.content.getTranslationX())<1);
+   swipe(row,a.dp(120));waitFor(()->row.content.getTranslationX()>a.dp(81));check(row.leftAction.isShown(),"right swipe reveals the favorite action");check(findText(row.leftAction,"В избранное")!=null,"favorite action has its title and icon");shot("07-server-favorite");
+   tap(row.leftAction);waitFor(()->findText(a.root,"ИЗБРАННЫЕ")!=null);ui(()->{put(prefs,"stars",obj());save();a.servers();});
+   testPingScroll();
    ui(()->a.show(0));shot("08-vpn-off");
    for(int state:new int[]{Cellular.ON,Cellular.OFF,Cellular.UNKNOWN}){
     ui(()->{a.cellular.state=state;a.cellular.local=state!=Cellular.UNKNOWN;a.cellular.external=state==Cellular.OFF;a.dashboard.badgeArea.setVisibility(View.VISIBLE);a.dashboard.badge.setVisibility(View.VISIBLE);a.dashboard.badgeValue.setText(a.cellular.value());a.dashboard.badgeValue.setBackground(a.bg(a.cellular.color(),0,4));});
     shot("09-bs-"+state);ui(()->a.cellular.details());shot("10-bs-dialog-"+state);ui(()->a.closeOverlay());
    }
    ui(()->a.show(1));ui(()->a.add());shot("11-add-subscription");pressBack();
-   testProfileRecovery();testLogin();testJournal();testRoutingJournal();testSubscriptionDesign();
+   testSessionUpgrade();testProfileRecovery();testLogin();testJournal();testRoutingJournal();testSubscriptionDesign();
    Bundle result=new Bundle();result.putString("stream","NOVA_UI_PASS — native sign-in, session, server UI, settings, BS, profile, screenshots\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    failure.printStackTrace();Bundle result=new Bundle();result.putString("stream","NOVA_UI_FAILURE "+failure+"\n");finish(Activity.RESULT_CANCELED,result);
   }
+ }
+
+ void swipe(View view,int delta)throws Exception{
+  Rect bounds=new Rect();ui(()->check(view.getGlobalVisibleRect(bounds),"swipe row is visible"));float x=bounds.centerX(),y=bounds.centerY();long start=SystemClock.uptimeMillis();
+  sendPointerSync(MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,x,y,0));
+  for(int i=1;i<=8;i++){SystemClock.sleep(20);sendPointerSync(MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,x+delta*i/8f,y,0));}
+  sendPointerSync(MotionEvent.obtain(start,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x+delta,y,0));waitForIdleSync();
+ }
+ void tap(View view)throws Exception{Rect bounds=new Rect();ui(()->check(view.getGlobalVisibleRect(bounds),"action is visible"));long now=SystemClock.uptimeMillis();sendPointerSync(MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY(),0));sendPointerSync(MotionEvent.obtain(now,now+30,MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY(),0));waitForIdleSync();}
+ void testLiveCabinet()throws Exception{
+  Cabinet.Reply response=Cabinet.httpsRequest("auth/me","GET",null,null);
+  check(response.code==401,"real Android HTTPS transport receives the account authentication status");
+  System.out.println("NOVA_CABINET_HTTPS_PASS — anonymous request only, no account credentials");
+ }
+ void testPingScroll()throws Exception{
+  JSONObject before=copy(prefs);Net.PingTransport original=Net.pingTransport;java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);AtomicInteger entered=new AtomicInteger();
+  try{
+   ui(()->{JSONObject first=items(items(prefs.optJSONArray("subs")).get(0).optJSONArray("nodes")).get(0);JSONArray nodes=new JSONArray();for(int i=0;i<32;i++){JSONObject n=copy(first);put(n,"id","scroll-fixture-"+i);put(n,"name","WIFI | Проверка "+i);nodes.put(n);}put(prefs,"subs",new JSONArray().put(obj("name","Проверка прокрутки","group","scroll-fixture","nodes",nodes)));prefs.remove("telegram");put(prefs,"stars",obj());a.show(1);});
+   waitFor(()->a.page.getHeight()>a.scroll.getHeight());ui(()->a.scroll.fullScroll(ScrollView.FOCUS_DOWN));waitFor(()->a.scroll.getScrollY()>a.dp(500));
+   ScrollView list=a.scroll;LinearLayout page=a.page;int offset=list.getScrollY();
+   Net.pingTransport=(node,task)->{entered.incrementAndGet();release.await(6,java.util.concurrent.TimeUnit.SECONDS);return "123 мс";};
+   ui(()->{a.serversScreen.pingButtons.get("scroll-fixture-31").get(0).performClick();a.serversScreen.pingButtons.get("scroll-fixture-30").get(0).performClick();});
+   waitFor(()->entered.get()==2);check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"starting two independent pings preserves the scrolled view");release.countDown();
+   waitFor(()->!a.pinging.contains("scroll-fixture-31")&&!a.pinging.contains("scroll-fixture-30"));
+   check(a.page==page&&a.scroll==list&&list.getScrollY()==offset,"ping completion updates only buttons and never jumps to the top");shot("27-ping-keeps-scroll");
+  }finally{release.countDown();Net.pingTransport=original;ui(()->{Data.prefs=before;save();a.show(1);});}
+ }
+ void testSessionUpgrade()throws Exception{
+  JSONObject before=copy(prefs);Cabinet.Transport transport=Cabinet.transport;JSONObject previousUser=Cabinet.user;JSONArray previousPlans=Cabinet.plans;AtomicInteger refreshes=new AtomicInteger(),reads=new AtomicInteger();
+  try{
+   ui(()->{Cabinet.user=null;Cabinet.plans=new JSONArray();prefs.remove("accountCache");put(prefs,"session",obj("access_token","expired-access-fixture","refresh_token","saved-refresh-fixture","expires_at",System.currentTimeMillis()-3600000));save();});disk.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+   ui(()->{prefs=null;init(a);Cabinet.restore();});check(Cabinet.authorized()&&Cabinet.user==null,"old encrypted session restores independently of a profile cache");
+   Cabinet.transport=(path,verb,body,token)->{
+    if(path.equals("auth/refresh")){refreshes.incrementAndGet();check(body.optString("refresh_token").equals("saved-refresh-fixture"),"refresh uses the persisted session credential");return new Cabinet.Reply(200,obj("access_token","renewed-access-fixture","refresh_token","saved-refresh-fixture","expires_in",3600));}
+    if(path.equals("auth/me")){reads.incrementAndGet();check("renewed-access-fixture".equals(token),"expired access is refreshed before the restored profile request");return new Cabinet.Reply(200,obj("id",880,"first_name","Восстановленный профиль"));}
+    return new Cabinet.Reply(200,obj("subscriptions",new JSONArray()));
+   };
+   Cabinet.lastProfileAttempt=0;Cabinet.reload(true);waitFor(()->!Cabinet.busy&&Cabinet.user!=null);check(refreshes.get()==1&&reads.get()==1&&Cabinet.user.optLong("id")==880,"upgraded app loads a persisted account after one refresh");
+   disk.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);Cabinet.user=null;ui(()->{prefs=null;init(a);Cabinet.restore();});check(Cabinet.user!=null&&Cabinet.authorized(),"renewed profile and session survive another process-style restart");
+   check(Cabinet.decodeReply(401,bytes("<html>unauthorized</html>")).code==401,"HTTP authentication status survives a non-JSON error body");
+   ui(()->{put(prefs,"session",obj("access_token","expired-access-fixture","refresh_token","revoked-refresh-fixture","expires_at",1));save();});Cabinet.transport=(p,v,b,t)->new Cabinet.Reply(401,obj());
+   try{Cabinet.api("auth/me");throw new AssertionError("revoked session should require login");}catch(Cabinet.Failure expected){check(expected.code.equals("session"),"revoked session has an explicit recovery state");}
+   check(!Cabinet.authorized()&&Cabinet.user==null,"invalid saved session returns to sign in instead of a broken profile");
+  }finally{waitFor(()->!Cabinet.busy&&!Cabinet.syncing);ui(()->{Data.prefs=before;save();Cabinet.user=previousUser;Cabinet.plans=previousPlans;Cabinet.transport=transport;Cabinet.lastProfileAttempt=0;});}
  }
  void testSubscriptionDesign()throws Exception{
   JSONObject before=copy(prefs);

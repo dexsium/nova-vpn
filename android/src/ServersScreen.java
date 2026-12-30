@@ -9,6 +9,7 @@ import static io.github.dexsium.novavpn.Art.*;
 final class ServersScreen {
  final MainActivity a;
  LinearLayout target; boolean enclosed;
+ final Map<String,List<Look.Action>> pingButtons=new HashMap<>();
  ServersScreen(MainActivity a){this.a=a;}
  static String group(JSONObject node){
   String n=node.optString("name").toUpperCase(Locale.ROOT).replace('‑','-');
@@ -23,7 +24,7 @@ final class ServersScreen {
  }
  void caption(String text){a.gap(target,18);TextView title=a.strong(text.toUpperCase(Locale.ROOT),15);title.setTextColor(Look.LILAC);title.setPadding(a.dp(5),0,0,a.dp(8));target.addView(title);}
  void draw(){
-  a.screen="";a.base(true);target=a.page;enclosed=false;a.page.setPadding(a.dp(12),a.dp(5),a.dp(12),a.dp(24));
+  pingButtons.clear();a.screen="";a.base(true);target=a.page;enclosed=false;a.page.setPadding(a.dp(12),a.dp(5),a.dp(12),a.dp(24));
   LinearLayout header=new LinearLayout(a);header.setGravity(Gravity.CENTER_VERTICAL);
   TextView title=a.strong("Серверы",28);title.setPadding(a.dp(4),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,a.dp(70),1));
   Art plus=new Art(a,"add",Look.LILAC);plus.setContentDescription("Добавить подписку");plus.setOnClickListener(v->a.add());
@@ -100,9 +101,14 @@ final class ServersScreen {
  Look.Action ping(JSONObject n,boolean tg){
   final Look.Action[] ref=new Look.Action[1];ref[0]=new Look.Action(a,"ping",n.optString("kind").equals("olcrtc")?"Интернет":"Пинг",tg,()->a.measure(n,ref[0]));
   String id=n.optString("id");
+  pingButtons.computeIfAbsent(id,k->new ArrayList<>()).add(ref[0]);
   if(a.pinging.contains(id))ref[0].loading(true);
   else if(a.results.containsKey(id))ref[0].result(a.results.get(id),prefs.optJSONObject("ping").optString("Display").equals("icon"));
   return ref[0];
+ }
+ void updatePing(String id){
+  List<Look.Action> buttons=pingButtons.get(id);if(buttons==null)return;
+  for(Look.Action button:buttons){if(a.pinging.contains(id))button.loading(true);else if(a.results.containsKey(id))button.result(a.results.get(id),prefs.optJSONObject("ping").optString("Display").equals("icon"));else button.loading(false);}
  }
  void node(JSONObject n,boolean favorite){
   LinearLayout content=new LinearLayout(a);content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(0,0,a.dp(enclosed?2:7),0);
@@ -114,7 +120,8 @@ final class ServersScreen {
   TextView secondary=a.text(detail,12,Look.SECONDARY);secondary.setMaxLines(2);texts.addView(secondary);main.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
   content.addView(main,new LinearLayout.LayoutParams(0,-2,1));content.addView(ping(n,false),new LinearLayout.LayoutParams(a.dp(n.optString("kind").equals("olcrtc")?86:72),a.dp(29)));
   main.setOnClickListener(v->a.selectNode(n));main.setOnLongClickListener(v->{a.nodeMenu(n);return true;});
-  Look.Swipe wrapper=new Look.Swipe(a,content,()->{JSONObject stars=prefs.optJSONObject("stars");put(stars,n.optString("id"),!stars.optBoolean(n.optString("id")));save();draw();},()->a.confirmDelete(n));
+  Look.Swipe wrapper=new Look.Swipe(a,content,()->{JSONObject stars=prefs.optJSONObject("stars");put(stars,n.optString("id"),!stars.optBoolean(n.optString("id")));save();a.servers();},()->a.confirmDelete(n));
+  wrapper.favoriteState(favorite);
   target.addView(wrapper,new LinearLayout.LayoutParams(-1,-2));
  }
 }

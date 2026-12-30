@@ -24,7 +24,7 @@ final class Art extends View {
    case "mail":c.drawRoundRect(1,4,23,20,2,2,p);c.drawLine(1,5,12,14,p);c.drawLine(12,14,23,5,p);break;
    case "check":p.setStyle(Paint.Style.FILL);c.drawCircle(12,12,11,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);p.setColor(Visuals.PROFILE);Path tick=new Path();tick.moveTo(6,12);tick.lineTo(10,16);tick.lineTo(18,8);c.drawPath(tick,p);break;
    case "card":c.drawRoundRect(1,4,23,20,2,2,p);c.drawLine(1,9,23,9,p);c.drawLine(5,15,10,15,p);break;
-   case "star":Path star=new Path();for(int i=0;i<10;i++){double angle=-Math.PI/2+i*Math.PI/5;float radius=i%2==0?11:5;float x=12+radius*(float)Math.cos(angle),y=12+radius*(float)Math.sin(angle);if(i==0)star.moveTo(x,y);else star.lineTo(x,y);}star.close();c.drawPath(star,p);break;
+   case "star":case "star-off":Path star=new Path();for(int i=0;i<10;i++){double angle=-Math.PI/2+i*Math.PI/5;float radius=i%2==0?11:5;float x=12+radius*(float)Math.cos(angle),y=12+radius*(float)Math.sin(angle);if(i==0)star.moveTo(x,y);else star.lineTo(x,y);}star.close();c.drawPath(star,p);if(name.equals("star-off"))c.drawLine(1,1,23,23,p);break;
    case "warning":Path warn=new Path();warn.moveTo(12,1);warn.lineTo(24,22);warn.lineTo(0,22);warn.close();c.drawPath(warn,p);c.drawLine(12,8,12,14,p);c.drawPoint(12,18,p);break;
    case "globe":c.drawCircle(12,12,11,p);c.drawOval(7,1,17,23,p);c.drawLine(1,12,23,12,p);break;
    case "power":c.drawArc(2,2,22,22,-55,290,false,p);c.drawLine(12,1,12,12,p);break;

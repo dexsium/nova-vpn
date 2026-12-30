@@ -21,10 +21,10 @@ public final class MainActivity extends Activity {
  FrameLayout root,body; LinearLayout shell,nav,page; Art sky; int tab; String screen="";
  final Handler clock=new Handler(Looper.getMainLooper());
  Dashboard dashboard; Cellular cellular;
- TopUpScreen topUp;JournalScreen journalScreen;DiagnosticsScreen diagnosticsScreen;
+ TopUpScreen topUp;JournalScreen journalScreen;DiagnosticsScreen diagnosticsScreen;ServersScreen serversScreen;
  ConnectivityManager.NetworkCallback pathObserver;
  boolean foreground,profileUnlocked,prompting;
- FrameLayout modal,topBar;
+ FrameLayout modal,topBar;Look.Swipe openSwipe;
  ScrollView scroll;
  View topFade;
  TextView largeHeading,compactHeading;
@@ -171,7 +171,12 @@ public final class MainActivity extends Activity {
   LinearLayout title=new LinearLayout(this);title.setGravity(Gravity.CENTER_VERTICAL);Art icon=new Art(this,"warning",0xffffcc80);icon.setPadding(dp(8),dp(8),dp(8),dp(8));icon.setBackground(bg(0x20ffffff,0x446d8ebc,9));LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(dp(42),dp(42));il.rightMargin=dp(14);title.addView(icon,il);title.addView(strong(t,20),new LinearLayout.LayoutParams(0,-2,1));c.addView(title);
   gap(c,14);c.addView(text(message,15,Look.SECONDARY));gap(c,19);c.addView(primary("Понятно",()->closeOverlay()));overlay(c);
  }
- void servers(){new ServersScreen(this).draw();}
+ void servers(){
+  int offset=tab==1&&screen.isEmpty()&&scroll!=null&&serversScreen!=null&&serversScreen.target==page?scroll.getScrollY():0;
+  serversScreen=new ServersScreen(this);serversScreen.draw();
+  ScrollView view=scroll;if(offset>0)view.post(()->{if(scroll==view)view.scrollTo(0,offset);});
+ }
+ void updateServerPing(String id){if(tab==1&&screen.isEmpty()&&serversScreen!=null)serversScreen.updatePing(id);}
  void nodeMenu(JSONObject n){
   boolean star=prefs.optJSONObject("stars").optBoolean(n.optString("id"));
   Dialogs.menu(this,ServersScreen.name(n),new String[]{star?"Убрать из избранного":"Добавить в избранное","Удалить сервер"},-1,index->{if(index==0){put(prefs.optJSONObject("stars"),n.optString("id"),!star);save();servers();}else confirmDelete(n);});
@@ -257,11 +262,11 @@ public final class MainActivity extends Activity {
  void measure(JSONObject n,Look.Action button){
   String id=n.optString("id");Net.PingTask existing=pingTasks.get(id);
   if(existing!=null){existing.stop();return;}
-  if(!pinging.add(id))return;Net.PingTask task=new Net.PingTask();pingTasks.put(id,task);if(button!=null)button.loading(true);
+  if(!pinging.add(id))return;Net.PingTask task=new Net.PingTask();pingTasks.put(id,task);if(button!=null)button.loading(true);updateServerPing(id);
   long started=SystemClock.elapsedRealtime();String attempt=id();String method=prefs.optJSONObject("ping").optString("Method");String stage=method.equals("ICMP")?"ping.icmp":method.equals("TCP")?"ping":"ping.proxy";Journal.record(stage,"Проверка началась","started",n,0,attempt);
-  Net.pings.execute(()->{String value;try{value=Net.ping(n,task);}catch(Exception e){value=PingResult.failure(e,task.cancelled);}
+  Net.pings.execute(()->{String value;try{value=Net.pingTransport.measure(n,task);}catch(Exception e){value=PingResult.failure(e,task.cancelled);}
    String result=task.cancelled?"Отменено":value;Journal.record(stage,result.endsWith("мс")?"Контрольный ответ получен":result,result.endsWith("мс")?"ok":result.equals("Таймаут")?"timeout":task.cancelled?"cancelled":"failed",n,SystemClock.elapsedRealtime()-started,attempt);
-   runOnUiThread(()->{pinging.remove(id);pingTasks.remove(id);results.put(id,result);if(button!=null)button.result(result,prefs.optJSONObject("ping").optString("Display").equals("icon"));if(tab==1&&screen.isEmpty())servers();});
+   runOnUiThread(()->{pinging.remove(id);pingTasks.remove(id);results.put(id,result);if(button!=null)button.result(result,prefs.optJSONObject("ping").optString("Display").equals("icon"));updateServerPing(id);});
   });
  }
  void selectNode(JSONObject n){

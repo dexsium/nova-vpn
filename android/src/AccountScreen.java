@@ -60,7 +60,7 @@ final class AccountScreen {
   JSONObject user=Cabinet.user;
   if(user==null){
    LinearLayout box=a.card(a.page);box.addView(a.text(Cabinet.busy?"Загружаем профиль…":Cabinet.note.isEmpty()?"Не удалось загрузить профиль. Проверьте соединение и повторите попытку.":Cabinet.note,15,GRAY));
-   TextView retry=a.primary(Cabinet.busy?"Загрузка…":"Повторить",()->Cabinet.reload(true));retry.setEnabled(!Cabinet.busy);box.addView(retry);return;
+   TextView retry=a.primary(Cabinet.busy?"Загрузка…":"Повторить",()->Cabinet.reload(true));retry.setEnabled(!Cabinet.busy);box.addView(retry);if(!Cabinet.busy)box.addView(a.flat("Войти заново",()->Dialogs.confirm(a,"Войти в профиль заново?","Текущий сеанс будет закрыт. Подписки, добавленные вручную, останутся.","Выйти",false,()->{Cabinet.logout();a.profile();})));return;
   }
   LinearLayout identity=new LinearLayout(a);identity.setGravity(Gravity.CENTER_VERTICAL);identity.setPadding(a.dp(6),a.dp(3),a.dp(6),a.dp(18));
   String full=displayName(user);
